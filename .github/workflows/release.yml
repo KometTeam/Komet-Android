@@ -38,16 +38,30 @@ jobs:
         with:
           packages: 'ndk;27.0.12077973 cmake;3.22.1'
 
+      - name: kolibri-sdk commit
+        id: sdk
+        run: echo "rev=$(git rev-parse HEAD:external/kolibri-sdk)" >> "$GITHUB_OUTPUT"
+
+      - name: kolibri-sdk AAR cache
+        id: aar
+        uses: actions/cache@v4
+        with:
+          path: external/kolibri-sdk/bindings/kotlin/android/build/repo
+          key: kolibri-aar-${{ steps.sdk.outputs.rev }}-${{ hashFiles('tool/build_kolibri_sdk.sh') }}
+
       - name: Rust
+        if: steps.aar.outputs.cache-hit != 'true'
         run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
 
       - uses: Swatinem/rust-cache@v2
+        if: steps.aar.outputs.cache-hit != 'true'
         with:
           workspaces: |
             external/kolibri-sdk
             external/kolibri-sdk/tools/android-media
 
       - name: libwebrtc cache
+        if: steps.aar.outputs.cache-hit != 'true'
         uses: actions/cache@v4
         with:
           path: ~/.cache/komet-webrtc
@@ -55,6 +69,7 @@ jobs:
           restore-keys: webrtc-
 
       - name: Build kolibri-sdk
+        if: steps.aar.outputs.cache-hit != 'true'
         run: tool/build_kolibri_sdk.sh
 
       - uses: gradle/actions/setup-gradle@v4
