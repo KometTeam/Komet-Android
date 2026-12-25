@@ -87,7 +87,7 @@ jobs:
           fi
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "tag=v$name" >> "$GITHUB_OUTPUT"
-          echo "code=$(( $(git rev-list --count HEAD) + 1000 ))" >> "$GITHUB_OUTPUT"
+          echo "code=$(( $(git rev-list --count HEAD) + 174 ))" >> "$GITHUB_OUTPUT"
 
       - name: Keystore
         env:

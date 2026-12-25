@@ -111,7 +111,7 @@ jobs:
           ./gradlew :app:assembleRelease --stacktrace
           -x lintVitalAnalyzeRelease -x lintVitalRelease
           -Pkomet.versionName=${{ steps.version.outputs.name }}
-          -Pkomet.versionCode=$(( $(git rev-list --count HEAD) + 1000 ))
+          -Pkomet.versionCode=$(( $(git rev-list --count HEAD) + 174 ))
 
       - name: Name the release APKs
         if: github.event_name != 'pull_request'
