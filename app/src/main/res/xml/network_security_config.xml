@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The server's hosts and its CDN (*.oneme.ru) are signed under the Mincifry root, which Android
+    does not ship: downloads of files, voices and round notes trust it there, and only there.
+    Everything else keeps the platform default.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">oneme.ru</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/mincifry_root" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

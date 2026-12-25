@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="story_capture_gallery">Gallery</string>
+    <string name="story_capture_browse">Browse files</string>
+    <string name="story_capture_select_more">Select more photos and videos</string>
+    <string name="story_capture_gallery_permission">Allow access to show your photos and videos here.</string>
+    <string name="story_capture_allow">Allow access</string>
+    <string name="story_capture_retry">Try again</string>
+    <string name="story_capture_gallery_empty">No photos or videos yet</string>
+    <string name="story_capture_video">Video</string>
+    <string name="story_capture_photo">Photo</string>
+    <string name="story_capture_failed">Couldn’t save the recording. Please try again.</string>
+    <string name="story_capture_unavailable">Camera unavailable</string>
+    <string name="story_capture_camera_permission">Allow camera access to take a photo or record a video story.</string>
+    <string name="story_capture_mute">Turn microphone off</string>
+    <string name="story_capture_unmute">Turn microphone on</string>
+    <string name="story_capture_flash">Toggle camera light</string>
+    <string name="story_capture_flip">Switch camera</string>
+    <string name="story_capture_stop">Stop recording</string>
+    <string name="story_capture_record">Record video</string>
+    <string name="story_capture_take_photo">Take photo</string>
+</resources>

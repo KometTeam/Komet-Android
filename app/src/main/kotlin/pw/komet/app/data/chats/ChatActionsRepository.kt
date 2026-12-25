@@ -1,0 +1,122 @@
+package pw.komet.app.data.chats
+
+import android.util.Log
+import pw.komet.app.backend.ApiException
+import pw.komet.app.core.database.KometDatabase
+
+/**
+ * What can be done to a chat as a whole — the original's `ChatsModule` actions: mute, pin,
+ * archive, read, clear, delete, leave. Each writes the server first and the local row after,
+ * as the original does, except the archive, which the server knows nothing about.
+ */
+class ChatActionsRepository(
+    private val accountId: Long,
+    private val database: KometDatabase,
+    private val chats: ChatRepository,
+    private val source: ChatActionsSource,
+) {
+    private val dao = database.chats()
+
+    /** One chat per request, as the original sends it; the number that failed. */
+    suspend fun setMuted(chatIds: Collection<Long>, muted: Boolean): Int {
+        val value = if (muted) MUTE_FOREVER else MUTE_OFF
+        var failed = 0
+        for (chatId in chatIds) {
+            val ok = attempt("mute $chatId") { source.setMuted(chatId, muted) }
+            if (ok) chats.setDontDisturb(listOf(chatId), value) else failed++
+        }
+        return failed
+    }
+
+    /**
+     * Pinning is the all-chats folder's `favorites`; a pin goes to the end of it. Null on
+     * success, else the server's reason.
+     */
+    suspend fun setPinned(chatIds: Collection<Long>, pinned: Boolean): ApiException? {
+        val folder = chats.folderPayloads().firstOrNull { it.resolvedId == ALL_CHATS_FOLDER_ID }
+            ?: return ApiException(pw.komet.app.backend.ApiError.MalformedResponse)
+        return try {
+            chats.replaceFolder(source.setPinned(folder, chatIds, pinned))
+            null
+        } catch (error: ApiException) {
+            error
+        }
+    }
+
+    suspend fun setArchived(chatIds: Collection<Long>, archived: Boolean) {
+        chats.setArchived(chatIds.toList(), archived)
+    }
+
+    /**
+     * CHAT_MARK (50) up to the newest message of every chat given; answers how many the server
+     * did not take. A chat is marked here only once the server has it: marked first, a chat read
+     * with no connection lost its badge on this device alone and got it back at the next login.
+     */
+    suspend fun markRead(chatIds: Collection<Long>): Int {
+        var failed = 0
+        for (chatId in chatIds) {
+            val last = chats.lastMessageOf(chatId) ?: continue
+            val messageId = last.resolvedId?.toLongOrNull() ?: continue
+            val sent = try {
+                chats.sendReadMark(chatId, messageId, last.resolvedTime)
+                true
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                false
+            }
+            if (sent) chats.markChatReadLocal(chatId, last.resolvedTime) else failed++
+        }
+        return failed
+    }
+
+    /** The stored history goes with it. */
+    suspend fun clearHistory(chatId: Long, forAll: Boolean): Boolean {
+        val ok = attempt("clear $chatId") { source.clear(target(chatId), forAll) }
+        if (ok) {
+            database.messages().clearChat(accountId, chatId)
+            chats.clearLastMessage(chatId)
+        }
+        return ok
+    }
+
+    /** Saved messages are never deleted: the server keeps them, and no screen offers it. */
+    suspend fun delete(chatId: Long, forAll: Boolean): Boolean {
+        if (chatId == 0L) return false
+        val ok = attempt("delete $chatId") { source.delete(target(chatId), forAll) }
+        if (ok) forget(chatId)
+        return ok
+    }
+
+    suspend fun leave(chatId: Long): Boolean {
+        val ok = attempt("leave $chatId") { source.leave(target(chatId)) }
+        if (ok) forget(chatId)
+        return ok
+    }
+
+    private fun target(chatId: Long): ChatTarget {
+        val chat = chats.payloadOf(chatId)
+        return ChatTarget(chatId, chat?.type, chat != null && chat.resolvedOwner == accountId, chats.lastEventTimeOf(chatId))
+    }
+
+    private suspend fun attempt(what: String, action: suspend () -> Unit): Boolean = try {
+        action()
+        true
+    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "$what failed", e)
+        false
+    }
+
+    private suspend fun forget(chatId: Long) {
+        database.messages().clearChat(accountId, chatId)
+        database.drafts().delete(accountId, chatId)
+        dao.delete(accountId, chatId)
+    }
+
+    companion object {
+        private const val TAG = "ChatActions"
+        const val MUTE_OFF = 0L
+        const val MUTE_FOREVER = -1L
+    }
+}

@@ -1,0 +1,9 @@
+{
+  "chatId": "404",
+  "message": {
+    "id": 501,
+    "sender": 202,
+    "text": "fixture",
+    "time": 1000
+  }
+}

@@ -1,0 +1,142 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch native cores
+        env:
+          CORES_TOKEN: ${{ secrets.CORES_TOKEN }}
+        run: |
+          git config --global url."https://x-access-token:${CORES_TOKEN}@github.com/".insteadOf "https://github.com/"
+          git submodule update --init --recursive
+          git config --global --unset url."https://x-access-token:${CORES_TOKEN}@github.com/".insteadOf
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'ndk;27.0.12077973 cmake;3.22.1'
+
+      - name: Rust
+        run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            external/kolibri-sdk
+            external/kolibri-sdk/tools/android-media
+
+      - name: libwebrtc cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/komet-webrtc
+          key: webrtc-${{ hashFiles('external/kolibri-sdk/tools/android-media/Cargo.lock') }}
+          restore-keys: webrtc-
+
+      - name: Build kolibri-sdk
+        run: tool/build_kolibri_sdk.sh
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      - name: Native compiler cache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: native-${{ hashFiles('.gitmodules', 'native/*/src/main/cpp/**', 'native/*/build.gradle.kts') }}
+          restore-keys: native-
+          max-size: 500M
+
+      - name: Point CMake at ccache
+        run: echo "KOMET_CCACHE=$(which ccache)" >> "$GITHUB_ENV"
+
+      - name: Assemble debug
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: komet-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 3
+        continue-on-error: true
+
+      - name: Keystore
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KOMET_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::KOMET_KEYSTORE_BASE64 is not set; a release must not be signed with the debug key"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/komet.jks"
+
+      - name: Version
+        id: version
+        if: github.event_name != 'pull_request'
+        run: |
+          tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v0.1.0)
+          echo "name=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "Building ${tag#v}"
+
+      - name: Assemble release
+        if: github.event_name != 'pull_request'
+        env:
+          KOMET_KEYSTORE: ${{ runner.temp }}/komet.jks
+          KOMET_KEYSTORE_PASSWORD: ${{ secrets.KOMET_KEYSTORE_PASSWORD }}
+          KOMET_KEY_ALIAS: ${{ secrets.KOMET_KEY_ALIAS }}
+          KOMET_KEY_PASSWORD: ${{ secrets.KOMET_KEY_PASSWORD }}
+          KOMET_UPDATE_URL: ${{ secrets.KOMET_UPDATE_URL }}
+        run: >
+          ./gradlew :app:assembleRelease --stacktrace
+          -x lintVitalAnalyzeRelease -x lintVitalRelease
+          -Pkomet.versionName=${{ steps.version.outputs.name }}
+          -Pkomet.versionCode=$(( $(git rev-list --count HEAD) + 1000 ))
+
+      - name: Name the release APKs
+        if: github.event_name != 'pull_request'
+        run: |
+          mkdir dist
+          for apk in app/build/outputs/apk/release/*.apk; do
+            abi=$(basename "$apk" .apk | sed 's/^app-//; s/-release$//')
+            cp "$apk" "dist/komet-${{ steps.version.outputs.name }}-$abi.apk"
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: komet-${{ steps.version.outputs.name }}
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 7
+        continue-on-error: true
+
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-reports
+          path: '**/build/reports/tests/'
+          retention-days: 7

@@ -1,0 +1,629 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android-only strings that have no counterpart in the Flutter ARB files. -->
+<resources>
+    <string name="story_add_short">Add story</string>
+    <string name="story_unseen">New stories</string>
+    <string name="story_seen">All stories viewed</string>
+    <string name="story_archive">Story archive</string>
+    <string name="story_archive_active_only">This server only provides active stories. Expired stories are unavailable.</string>
+    <string name="story_archive_no_active">No active stories</string>
+    <string name="story_archive_session_unavailable">The server could not load your stories in this session.</string>
+    <string name="story_archive_empty">Your published stories will appear here</string>
+    <string name="app_name" translatable="false">Komet</string>
+
+    <string name="login_read_terms_notification">Please read the terms of use first</string>
+    <string name="login_connecting">Connecting to the server, one moment…</string>
+    <string name="login_no_connection">No connection to the server. Wait for it to reconnect.</string>
+    <string name="login_session_expired">The session expired, request a new code</string>
+    <string name="password_entry_prompt">Enter your password to finish signing in</string>
+    <string name="login_success_greeting_power">With great power comes great responsibility</string>
+    <string name="login_success_greeting_hands">All in your hands</string>
+    <string name="login_success_greeting_funny">Sometimes funny things can be a criminal offence</string>
+
+    <string name="error_not_connected">No connection to the server</string>
+    <string name="error_timeout">The server did not respond in time</string>
+    <string name="error_malformed_response">The server returned an unexpected response</string>
+    <string name="error_missing_token">The server did not return a token</string>
+    <string name="error_missing_account_id">The server did not return an account id</string>
+    <string name="error_unexpected_auth_response">Unexpected server response while checking the code</string>
+    <string name="error_password_check_unavailable">Could not start the password check</string>
+    <string name="error_generic">Connection error</string>
+
+    <string name="feature_not_ported">Not ported yet</string>
+    <string name="feature_not_ported_named">“%1$s” is not ported yet</string>
+
+    <string name="chats_title">Chats</string>
+    <string name="calls_title">Calls</string>
+    <string name="contacts_title">Contacts</string>
+    <string name="settings_title">Settings</string>
+
+    <string name="chat_folder_all_chats">All chats</string>
+    <string name="chat_title_saved_messages">Saved messages</string>
+    <string name="chat_title_unknown">Chat</string>
+    <string name="chat_no_messages">No messages</string>
+    <string name="chat_activity_sticker">Choosing a sticker…</string>
+    <string name="chat_activity_verb_typing_one">is typing</string>
+    <string name="chat_activity_verb_typing_many">are typing</string>
+    <string name="chat_activity_verb_sticker_one">is choosing a sticker</string>
+    <string name="chat_activity_verb_sticker_many">are choosing stickers</string>
+    <string name="chat_activity_one">%1$s %2$s…</string>
+    <string name="chat_activity_two">%1$s and %2$s %3$s…</string>
+    <string name="chat_activity_many">%1$s and %2$d more %3$s…</string>
+    <string name="chat_unread_separator">Unread messages</string>
+    <string name="chat_waiting_for_network">Waiting for the network…</string>
+    <string name="chat_video_url_failed">Could not get the video link</string>
+    <string name="send_failed_title">Message not sent</string>
+    <string name="send_failed_message">It stays here until it goes through. Retry when the connection is back, or delete it.</string>
+    <string name="send_failed_retry">Try again</string>
+    <string name="send_failed_discard">Delete message</string>
+    <string name="message_copied">Copied</string>
+    <string name="msg_actions_select">Select</string>
+    <string name="msg_delete_for_everyone">Delete for everyone</string>
+    <string name="msg_delete_for_me">Delete for me</string>
+    <string name="msg_edit_title">Edit message</string>
+    <string name="msg_selection_count">%1$d selected</string>
+    <string name="reaction_picker_search_hint">Search emoji…</string>
+    <string name="chat_info_refresh_failed">Could not refresh the information</string>
+    <string name="chat_info_adding_contact">Adding…</string>
+    <string name="chat_info_members_limited">Showing the first %1$d of %2$d</string>
+    <string name="shared_content_title">Shared content</string>
+    <string name="shared_empty_media">No media yet</string>
+    <string name="shared_empty_files">No files yet</string>
+    <string name="shared_empty_voice">No voice messages yet</string>
+    <string name="shared_empty_links">No links yet</string>
+    <string name="shared_voice_open_failed">Could not open the voice message</string>
+    <string name="shared_link_open_failed">Could not open the link</string>
+    <string name="chat_message_edited_at">%1$s edited</string>
+    <string name="control_created">%1$s created the chat</string>
+    <string name="control_added">%1$s added %2$s</string>
+    <string name="control_removed">%1$s removed %2$s</string>
+    <string name="control_renamed">%1$s changed the chat name</string>
+    <string name="control_renamed_to">%1$s changed the chat name to “%2$s”</string>
+    <string name="control_photo_changed">%1$s changed the chat photo</string>
+    <string name="control_left">%1$s left the chat</string>
+    <string name="control_joined">%1$s joined the chat</string>
+    <string name="control_pinned">%1$s pinned a message</string>
+    <string name="chat_draft_prefix">Draft: </string>
+    <string name="chats_empty">No chats yet</string>
+    <string name="chats_mark_all_read">Mark all read</string>
+    <string name="chats_all_marked_read">All chats marked as read</string>
+    <string name="chats_global_search">Global search</string>
+    <string name="chats_create_group">New group</string>
+    <string name="chats_create_channel">New channel</string>
+    <string name="chats_create_contact">New contact</string>
+
+    <string name="calls_create_group_call">Create a group call</string>
+    <string name="calls_filter_missed">Missed</string>
+    <string name="calls_filter_all">All</string>
+    <string name="calls_call_back">Call back</string>
+    <string name="calls_empty">No calls yet</string>
+    <string name="call_status_missed">Missed</string>
+    <string name="call_status_canceled">Canceled</string>
+    <string name="call_status_outgoing">Outgoing</string>
+    <string name="call_status_incoming">Incoming</string>
+
+    <string name="preview_forwarded">Forwarded message</string>
+    <string name="preview_video_note">Video message</string>
+    <string name="preview_sticker">Sticker</string>
+    <string name="preview_attachment_file">File: %1$s</string>
+    <string name="preview_attachment_link">Link: %1$s</string>
+    <string name="preview_attachment_poll">Poll: %1$s</string>
+    <string name="preview_call_group_voice">Group call</string>
+    <string name="preview_call_group_video">Group video call</string>
+    <string name="preview_call_missed_voice">Missed call</string>
+    <string name="preview_call_missed_video">Missed video call</string>
+    <string name="preview_call_voice">Call</string>
+    <string name="preview_call_video">Video call</string>
+    <string name="preview_control_generic">Service message</string>
+    <string name="preview_control_created">Chat created</string>
+    <string name="preview_control_joined">New member</string>
+    <string name="preview_control_left">A member left</string>
+    <string name="preview_control_removed">A member was removed</string>
+    <string name="preview_control_pinned">Pinned message</string>
+    <string name="preview_control_title_changed">Chat name changed</string>
+    <string name="preview_control_title_changed_to">Chat name changed to “%1$s”</string>
+    <string name="preview_control_icon_changed">Chat photo updated</string>
+
+    <string name="date_today">Today</string>
+    <string name="date_yesterday">Yesterday</string>
+    <string name="last_seen_on_date">Last seen %1$s</string>
+    <string name="presence_online">online</string>
+    <string name="presence_offline">offline</string>
+
+    <string name="user_placeholder_name">User %1$d</string>
+    <string name="user_deleted_account">Deleted account</string>
+    <string name="chat_untitled">Untitled</string>
+
+    <string name="search_start_typing">Start typing to search</string>
+    <string name="search_nothing_found">Nothing found</string>
+    <string name="search_section_messages">Messages</string>
+    <string name="search_section_by_phone">By phone number</string>
+
+    <string name="settings_customization">Customization</string>
+    <string name="settings_chat_wallpaper">Chat wallpaper</string>
+    <string name="settings_app_icon">App icon</string>
+    <string name="settings_action_menu">Action menu</string>
+    <string name="settings_sferum">Sign in to Sferum</string>
+    <string name="settings_komet">Komet settings</string>
+    <string name="settings_developer">For developers</string>
+    <string name="settings_debug">Debug</string>
+    <string name="settings_fps_overlay">FPS overlay</string>
+    <string name="settings_fps_overlay_subtitle">Shows the current frame rate over the interface</string>
+    <string name="settings_source">Source</string>
+    <string name="settings_checking_updates">Checking for updates</string>
+    <string name="settings_sign_out">Sign out</string>
+    <string name="settings_sign_out_confirm_title">Sign out?</string>
+    <string name="settings_sign_out_confirm_message">The account data will be removed from this device.</string>
+    <string name="settings_version">Version %1$s (%2$d)</string>
+    <string name="settings_phone_unavailable">Phone unavailable</string>
+    <string name="settings_name_in_max">Name in MAX</string>
+    <string name="settings_qr_code">QR code</string>
+
+    <string name="size_bytes">%1$d B</string>
+    <string name="size_kilobytes">%1$.1f KB</string>
+    <string name="size_megabytes">%1$.1f MB</string>
+    <string name="size_gigabytes">%1$.1f GB</string>
+
+    <string-array name="months_short">
+        <item>Jan</item>
+        <item>Feb</item>
+        <item>Mar</item>
+        <item>Apr</item>
+        <item>May</item>
+        <item>Jun</item>
+        <item>Jul</item>
+        <item>Aug</item>
+        <item>Sep</item>
+        <item>Oct</item>
+        <item>Nov</item>
+        <item>Dec</item>
+    </string-array>
+    <string-array name="months_full">
+        <item>January</item>
+        <item>February</item>
+        <item>March</item>
+        <item>April</item>
+        <item>May</item>
+        <item>June</item>
+        <item>July</item>
+        <item>August</item>
+        <item>September</item>
+        <item>October</item>
+        <item>November</item>
+        <item>December</item>
+    </string-array>
+    <string-array name="months_genitive">
+        <item>January</item>
+        <item>February</item>
+        <item>March</item>
+        <item>April</item>
+        <item>May</item>
+        <item>June</item>
+        <item>July</item>
+        <item>August</item>
+        <item>September</item>
+        <item>October</item>
+        <item>November</item>
+        <item>December</item>
+    </string-array>
+    <string-array name="weekdays_short">
+        <item>Sun</item>
+        <item>Mon</item>
+        <item>Tue</item>
+        <item>Wed</item>
+        <item>Thu</item>
+        <item>Fri</item>
+        <item>Sat</item>
+    </string-array>
+
+    <string name="chat_search_hint">Search…</string>
+    <string name="chat_search_nothing">The search returned nothing…</string>
+    <string name="chat_message_not_loaded">Message is not loaded</string>
+    <string name="reply_quote_message">Message</string>
+    <string name="composer_hint">Message</string>
+    <string name="devices_terminate_confirm_message">Every other device will be signed out of this account.</string>
+    <string name="devices_terminate_confirm">Terminate</string>
+    <string name="chat_settings_tab_folders">Folders</string>
+    <string name="folders_settings_create">Create folder</string>
+    <string name="folders_settings_recommended">Recommended folders</string>
+    <string name="folders_settings_preset_unread">New</string>
+    <string name="folders_settings_preset_personal">Personal</string>
+    <string name="folders_settings_add">Add</string>
+    <string name="folders_settings_reorder_failed">Couldn\'t reorder folders</string>
+    <string name="folders_settings_add_failed">Couldn\'t add the folder</string>
+    <string name="security_show_content">Show content</string>
+    <string name="share_target_label">Send to a chat</string>
+    <string name="forward_picker_title">Forwarding…</string>
+    <string name="forward_picker_search_hint">Search chats</string>
+    <string name="forward_nothing_to_forward">Nothing to forward</string>
+    <string name="chat_forwarded_channel">Channel</string>
+    <string name="pinned_message_pinned">Message pinned</string>
+    <string name="pinned_message_unpinned">Message unpinned</string>
+    <string name="pinned_message_failed">Couldn\'t change the pin</string>
+    <string name="chat_forwarded_channel_unavailable">Channel unavailable</string>
+    <string name="chat_mention_not_found">Profile @%1$s not found</string>
+    <string name="composer_format_strong">Bold</string>
+    <string name="composer_format_emphasized">Italic</string>
+    <string name="composer_format_underline">Underlined</string>
+    <string name="composer_format_strikethrough">Strikethrough</string>
+    <string name="composer_format_quote">Quote</string>
+    <string name="inline_button_unsupported">Button not supported</string>
+    <string name="date_tomorrow">Tomorrow</string>
+    <string name="schedule_title">Send later</string>
+    <string name="schedule_day_today">today</string>
+    <string name="schedule_day_tomorrow">tomorrow</string>
+    <string name="schedule_send_at">Send %1$s at %2$s</string>
+    <string name="schedule_done">Scheduled for %1$s</string>
+    <string name="schedule_failed">Couldn\'t schedule the message</string>
+    <string name="chat_call_missed">Missed call</string>
+    <string name="chat_call_missed_video">Missed video call</string>
+    <string name="chat_call_canceled">Cancelled call</string>
+    <string name="chat_call_canceled_video">Cancelled video call</string>
+    <string name="chat_call_outgoing">Outgoing call</string>
+    <string name="chat_call_outgoing_video">Outgoing video call</string>
+    <string name="chat_call_incoming_video">Incoming video call</string>
+    <string name="chat_call_group_video">Group video call</string>
+    <string name="chat_encryption_toggle_hint">Messages in this chat will be encrypted with the key below</string>
+    <string name="chat_encryption_key_required">Enter an encryption key</string>
+    <string name="chat_encryption_save">Save</string>
+    <string name="chat_encryption_wrong_key">wrong key</string>
+    <string name="chat_encryption_no_key">No encryption key set</string>
+    <string name="chat_encryption_failed">Could not encrypt the message</string>
+    <string name="chat_encryption_too_long">The message is too long. Split it in several</string>
+
+    <plurals name="forward_pending">
+        <item quantity="one">%1$d forwarded message</item>
+        <item quantity="other">%1$d forwarded messages</item>
+    </plurals>
+    <string name="voice_download_failed">Couldn\'t download the voice message</string>
+    <string name="voice_playback_failed">Playback error</string>
+    <string name="voice_no_mic_access">No access to the microphone</string>
+    <string name="voice_record_failed">Couldn\'t start recording</string>
+    <string name="voice_encode_failed">Couldn\'t encode the recording</string>
+    <string name="voice_record_cancel">Cancel</string>
+    <string name="voice_record_slide_hint">‹ slide to cancel</string>
+    <string name="note_no_camera_and_mic">Round videos need access to the camera and the microphone</string>
+    <string name="note_no_camera">No access to the camera</string>
+    <string name="note_camera_unavailable">Camera unavailable</string>
+    <string name="note_camera_not_ready">The camera is not ready yet</string>
+    <string name="note_record_failed">Couldn\'t start recording the round video</string>
+    <string name="note_save_failed">Couldn\'t save the round video</string>
+    <string name="note_record_slide_hint">‹ Slide left to cancel</string>
+    <string name="attach_not_in_encrypted_chat">Photos are not encrypted yet, so they cannot be sent in an encrypted chat</string>
+    <plurals name="chat_members_count">
+        <item quantity="one">%1$d member</item>
+        <item quantity="other">%1$d members</item>
+    </plurals>
+    <plurals name="chat_subscribers_count">
+        <item quantity="one">%1$d subscriber</item>
+        <item quantity="other">%1$d subscribers</item>
+    </plurals>
+    <plurals name="msg_delete_title">
+        <item quantity="one">Delete message?</item>
+        <item quantity="other">Delete %1$d messages?</item>
+    </plurals>
+    <string name="outbox_channel_name">Sending messages</string>
+    <string name="outbox_notification_title">Sending media…</string>
+    <string name="connection_waiting_for_network">Waiting for network...</string>
+    <string name="connection_connecting">Connecting...</string>
+    <string name="connection_updating">Updating...</string>
+    <string name="poll_loading">Loading poll…</string>
+    <string name="poll_single_choice">Single choice</string>
+    <string name="poll_multiple_choice">Multiple choice</string>
+    <string name="poll_vote">Vote</string>
+    <string name="poll_vote_failed">Couldn\'t vote</string>
+    <string name="location_bubble_title">Location</string>
+    <string name="location_bubble_open_map">Open on map</string>
+    <string name="contact_bubble_fallback">Contact</string>
+    <string name="location_no_map_app">No app to open the map</string>
+    <plurals name="poll_votes">
+        <item quantity="one">%1$d vote</item>
+        <item quantity="other">%1$d votes</item>
+    </plurals>
+    <string name="fkm_channel_name">Notification service</string>
+    <string name="fkm_channel_description">Keeps the background connection to the server alive</string>
+    <string name="fkm_title">Komet · notification service</string>
+    <string name="fkm_status_active">Connection active</string>
+    <string name="fkm_status_inactive">Connection inactive</string>
+    <string name="fkm_explain">This notification is what keeps a background connection to the server, so messages arrive without Google push. Tap it to hide it: the connection keeps working without it. To stop the connection itself, use the button below or Settings → Notifications.</string>
+    <string name="fkm_disable">Turn off</string>
+    <string name="notif_mark_read">Mark as read</string>
+    <string name="notif_messages_channel">Messages</string>
+    <string name="notif_new_message">New message</string>
+    <string name="notif_reply_failed_encrypted">Replies to an encrypted chat can only be sent from the chat itself</string>
+    <string name="notifications_network_section_title">When the network is restricted</string>
+    <string name="notifications_background_label">Run in background</string>
+    <string name="notifications_background_subtitle">Stay connected when the internet is unreliable</string>
+    <string name="notifications_battery_label">Battery saving</string>
+    <string name="notifications_battery_subtitle">May block notifications</string>
+    <string name="notifications_system_label">Settings</string>
+    <string name="notifications_system_subtitle">Sounds, vibration, importance</string>
+    <string name="archive_lock_title">Archive passcode</string>
+    <string name="archive_lock_prompt">Enter archive passcode</string>
+    <string name="archive_lock_enable">Set passcode</string>
+    <string name="archive_lock_enabled">Archive passcode set</string>
+    <string name="archive_lock_change">Change passcode</string>
+    <string name="archive_lock_changed">Archive passcode changed</string>
+    <string name="archive_lock_relock">Lock archive</string>
+    <string name="archive_lock_relock_hint">How long the archive stays open after you leave it. Coming back earlier restarts the countdown.</string>
+    <string name="archive_lock_relock_now">Right after leaving</string>
+    <string name="archive_lock_relock_hours">After %1$d h</string>
+    <string name="archive_lock_disable">Remove passcode</string>
+    <string name="archive_lock_disable_title">Remove archive passcode?</string>
+    <string name="archive_lock_disable_message">The archive will open without a passcode.</string>
+    <string name="archive_lock_disable_action">Remove</string>
+    <string name="archive_lock_disabled">Archive passcode removed</string>
+    <string name="archive_lock_on_description">The archive opens only with the passcode and locks again if you stay out of it longer than the chosen time.</string>
+    <string name="archive_lock_off_description">Hide the archive behind a passcode: it will ask for four digits when you open it.</string>
+    <string name="archive_lock_forgot_hint">The archive passcode can\'t be recovered: if you forget it, you\'ll have to clear Komet\'s data. After five wrong attempts input is blocked for five minutes.</string>
+    <string name="share_encrypted_unsupported">Sharing to an encrypted chat is not supported yet. Open the chat and send the message there.</string>
+    <string name="e2ee_forward_blocked">Forwarding is off in an encrypted chat: the server, not your device, would supply the message text.</string>
+    <string name="sticker_panel_pinned">Pinned</string>
+    <string name="sticker_panel_clear_recent">Clear recent</string>
+    <string name="sticker_panel_clear_recent_title">Clear recent stickers?</string>
+    <string name="sticker_panel_clear_recent_body">Recently sent stickers will be removed from the list.</string>
+    <string name="sticker_panel_clear_recent_failed">Couldn\'t clear recent stickers</string>
+    <string name="sticker_pinned">Sticker pinned</string>
+    <string name="sticker_unpinned">Sticker unpinned</string>
+    <string name="sticker_settings_title">Sticker settings</string>
+    <string name="sticker_settings_recent">Recent</string>
+    <string name="sticker_settings_favorites">Favorites</string>
+    <string name="sticker_sets_title">Sticker sets</string>
+    <string name="sticker_sets_search_hint">Search sets</string>
+    <string name="sticker_sets_add">Add</string>
+    <string name="sticker_list_edit">Edit</string>
+    <plurals name="sticker_list_delete_title">
+        <item quantity="one">Delete %1$d sticker?</item>
+        <item quantity="other">Delete %1$d stickers?</item>
+    </plurals>
+    <string name="sticker_list_delete_body">They will disappear from this list on all your devices.</string>
+    <string name="sticker_list_delete">Delete</string>
+    <string name="sticker_list_delete_failed">Couldn\'t delete stickers</string>
+    <string name="sticker_list_selected">Selected: %1$d</string>
+    <string name="sticker_recent_title">Recent stickers</string>
+    <string name="sticker_favorites_title">Favorite stickers</string>
+    <string name="chat_search_counter">%1$d of %2$d</string>
+    <string name="chat_search_jump_to_date">Jump to date</string>
+    <string name="storage_title">Storage</string>
+    <string name="storage_total_caption">Komet takes up on this device</string>
+    <string name="storage_category_photos">Photos and images</string>
+    <string name="storage_category_videos">Videos</string>
+    <string name="storage_category_voice">Voice messages</string>
+    <string name="storage_category_stickers">Stickers</string>
+    <string name="storage_category_database">Messages and chats</string>
+    <string name="storage_category_database_hint">Your chat history, never cleared</string>
+    <string name="storage_scanning">Calculating…</string>
+    <string name="storage_scan_failed">Couldn\'t calculate the used space</string>
+    <string name="storage_empty">The cache is empty</string>
+    <string name="storage_clear">Clear %1$s</string>
+    <string name="storage_nothing_selected">Choose what to clear</string>
+    <string name="storage_cleared">Freed %1$s</string>
+    <string name="storage_clear_failed">Couldn\'t clear the cache</string>
+    <string name="storage_limit_title">Maximum cache size</string>
+    <string name="storage_limit_unlimited">No limit</string>
+    <string name="storage_limit_hint">When the cache outgrows the limit, Komet removes what you haven\'t opened for the longest. Deleted media and messages are never removed by the limit.</string>
+    <string name="chat_settings_title">Chat and folder settings</string>
+    <string name="chat_settings_tab_chats">Chats</string>
+    <string name="chat_settings_auto_download_title">Media auto-download</string>
+    <string name="chat_settings_auto_download_photo">Photos</string>
+    <string name="chat_settings_auto_download_video">Videos</string>
+    <string name="chat_settings_auto_download_voice">Voice messages</string>
+    <string name="chat_settings_auto_download_video_note">Video notes</string>
+    <string name="chat_settings_autoplay_title">Autoplay</string>
+    <string name="chat_settings_autoplay_animoji">Animated emoji</string>
+    <string name="chat_settings_reactions_title">Reactions</string>
+    <string name="chat_settings_double_tap_reaction">Double-tap reaction</string>
+    <string name="chat_settings_double_tap_reaction_hint">Sent when you double-tap a message. Shared with your other devices.</string>
+    <string name="chat_settings_double_tap_reaction_none">Don\'t react</string>
+    <string name="chat_settings_double_tap_reaction_off">Off</string>
+    <string name="chat_settings_double_tap_reaction_failed">Couldn\'t save the reaction</string>
+    <string name="chat_settings_stickers">Recent and favorites</string>
+    <string name="chat_settings_autoplay_video">Videos</string>
+    <string name="chat_settings_autoplay_video_hint">Muted, clips up to a minute when their auto-download is on</string>
+    <string name="chat_settings_autoplay_gif">GIFs</string>
+    <string name="chat_settings_autoplay_video_note">Video messages</string>
+    <string name="chat_wallpaper_sheet_inherit">Default</string>
+    <string name="chat_wallpaper_sheet_apply">Apply</string>
+    <string name="storage_category_files">Files</string>
+    <string name="file_status_download">Download</string>
+    <string name="file_status_downloading">Downloading %1$d%%</string>
+    <string name="file_status_open">Open</string>
+    <string name="file_status_sending">Sending…</string>
+    <string name="file_status_unavailable">File unavailable</string>
+    <string name="chat_settings_archive_on_pull">Pull-down archive</string>
+    <string name="chat_list_archive_pull">Swipe down to go to archive</string>
+    <string name="chat_list_archive_release">Release to go to archive</string>
+    <string name="notifications_mode_on">On</string>
+    <string name="notifications_mode_off">Off</string>
+    <string name="notifications_mode_replies">Replies and mentions</string>
+    <string name="notifications_dialogs_label">Private chats</string>
+    <string name="notifications_groups_label">Groups</string>
+    <string name="notifications_other_label">Other notifications</string>
+    <string name="appearance_animations_title">Animations</string>
+    <string name="appearance_animations_subtitle">Transitions between screens and tabs. Turn off to open everything instantly</string>
+    <string name="font_settings_system">System</string>
+    <string name="update_allow_install">Allow Komet to install apps, then tap Update again</string>
+    <string name="appearance_surface_tint_title">Background tint</string>
+    <string name="appearance_surface_tint_subtitle">How strongly backgrounds and cards take the accent colour</string>
+    <string name="appearance_surface_tint_amoled">The AMOLED theme keeps a black background</string>
+    <string name="chat_settings_chat_list">Chat list</string>
+    <string name="chat_settings_hide_nav_on_scroll">Hide tabs while scrolling</string>
+    <string name="chat_settings_hide_nav_on_scroll_subtitle">The bottom bar leaves as the list scrolls down and comes back as you scroll up</string>
+    <string name="appearance_navigation_title">Navigation</string>
+    <string name="appearance_navigation_subtitle">How calls, contacts and settings are reached</string>
+    <string name="appearance_navigation_tabs">Bottom tabs</string>
+    <string name="appearance_navigation_side_menu">Side menu</string>
+    <string name="tab_bar_back">Back</string>
+    <string name="side_menu_my_profile">My profile</string>
+    <string name="chats_mark_read_failed">Couldn\'t mark as read. Check the connection</string>
+    <string name="max_link_start_bot_confirm">Start the bot “%1$s”? It will get a message from you.</string>
+    <string name="max_link_start_this_bot_confirm">Start this bot? It will get a message from you.</string>
+    <string name="no_app_for_action">No app on this device can do this</string>
+    <string name="bot_location_locating">Locating…</string>
+    <string name="bot_location_accuracy">Accuracy: %1$d m</string>
+    <string name="bot_location_refresh">Update</string>
+    <string name="bot_button_stale">The button is out of date</string>
+    <string name="bot_button_failed">Couldn\'t press the button</string>
+    <string name="bot_button_unconfirmed">Couldn\'t confirm the press</string>
+    <string name="bot_contact_request_message">The bot will receive your phone number.</string>
+    <string name="link_disguised_title">Open this link?</string>
+    <string name="link_disguised_message">The link says %1$s but leads to %2$s.</string>
+    <string name="appearance_tab_calls">Calls in the tab bar</string>
+    <string name="appearance_tab_contacts">Contacts in the tab bar</string>
+    <string name="appearance_bottom_search">Search beside the tabs</string>
+    <string name="appearance_bottom_search_hint">A separate button opens a search field at the bottom of the screen.</string>
+    <string name="appearance_keep_settings_tab">Keep the Settings tab</string>
+    <string name="appearance_keep_settings_tab_hint">When the tab is hidden, open Settings from the ⋮ menu in Chats.</string>
+    <string name="search_clear_query">Clear search query</string>
+    <string name="appearance_compact_bar">Compact tab bar</string>
+    <string name="appearance_show_intermediate_tabs">Show intermediate tabs</string>
+    <string name="appearance_show_intermediate_tabs_hint">Show each tab you pass on the way to the selected tab</string>
+    <string name="appearance_compact_bar_hint">As wide as its tabs and centred; off, it spans the whole screen</string>
+    <string name="appearance_tab_calls_hint">When off, Calls open from the ⋮ menu above the chat list</string>
+    <string name="appearance_tab_contacts_hint">When off, Contacts open from the ⋮ menu above the chat list</string>
+    <string name="web_qr_login_link_warning">This code came as a link, not from your camera. Confirm only if the code is on your own computer\'s screen: whoever sent it gets into your account.</string>
+    <string name="web_qr_scan_not_sign_in">This is not a sign-in code for web or desktop</string>
+    <string name="web_app_close_title">Close application?</string>
+    <string name="web_app_close_subtitle">Application “%1$s” will be closed</string>
+    <string name="web_app_close_accept">Close</string>
+    <string name="web_app_cancel">Cancel</string>
+    <string name="web_app_refresh">Refresh</string>
+    <string name="web_app_error_title">Failed to load</string>
+    <string name="web_app_error_subtitle">Check your connection and try again</string>
+    <string name="web_app_error_retry">Try again</string>
+    <string name="web_app_unsupported">Update Android System WebView to open mini apps</string>
+    <string name="web_app_phone_title">Share phone number?</string>
+    <string name="web_app_phone_share">Share</string>
+    <string name="web_app_phone_decline">Don\'t share</string>
+    <string name="web_app_biometry_title">Enable sign in via face or fingerprint</string>
+    <string name="web_app_biometry_default_reason">It\'s fast and convenient</string>
+    <string name="web_app_biometry_accept">Enable</string>
+    <string name="web_app_biometry_decline">Later</string>
+    <string name="web_app_biometry_settings_title">Sign in with face or fingerprint</string>
+    <string name="web_app_permissions_title">Mini app permissions</string>
+    <string name="web_app_permissions_camera_reason">To use features that use photos and videos</string>
+    <string name="web_app_permissions_mic_reason">To use features that use sound</string>
+    <string name="web_app_permissions_both_reason">To use features that use photos, videos and sound</string>
+    <string name="web_app_permissions_camera_denied">Allow access to camera in device settings</string>
+    <string name="web_app_permissions_mic_denied">Allow microphone access in device settings</string>
+    <string name="web_app_permissions_both_denied">Allow camera and microphone access in device settings</string>
+    <string name="web_app_go_to_settings">Go to settings</string>
+    <string name="web_app_download_title">Downloading file</string>
+    <string name="web_app_download_subtitle">Save file %1$s to device?</string>
+    <string name="web_app_download_accept">Save</string>
+    <string name="web_app_download_saved">Saved to Downloads</string>
+    <string name="web_app_download_failed">Couldn\'t save the file</string>
+    <string name="web_app_open_mini_app">Open mini app</string>
+    <string name="web_app_money_transfer">Transfer money</string>
+    <string name="story_create_action">Add story</string>
+    <string name="story_write_message">Message</string>
+    <string name="story_menu_profile">Go to profile</string>
+    <string name="story_menu_hide">Hide stories from creator</string>
+    <string name="story_menu_show">Don\'t hide stories</string>
+    <string name="story_author_hidden">Stories hidden. You can restore them in the creator\'s profile</string>
+    <string name="story_author_unhidden">Stories from creator are no longer hidden</string>
+    <string name="story_action_failed">Couldn\'t do that, try again</string>
+    <string name="story_menu_save">Save to Gallery</string>
+    <string name="story_menu_report">Report</string>
+    <string name="story_menu_delete">Delete</string>
+    <string name="story_delete_title">Delete story?</string>
+    <string name="story_delete_failed">Failed to delete story</string>
+    <string name="story_reply_sent">Message sent</string>
+    <string name="story_reply_show">View</string>
+    <string name="story_reply_failed">Couldn\'t send the reply</string>
+    <string name="story_reply_encrypted">Encryption is on in this chat — a story can\'t be answered</string>
+    <string name="story_like_failed">Couldn\'t put a reaction</string>
+    <string name="story_unsupported">Update Komet to view this story and use the latest features of the app</string>
+    <string name="story_unavailable">Story no longer available</string>
+    <string name="story_quote_label">Story</string>
+    <string name="story_quote_gone">a story was here</string>
+    <string name="story_saved">Saved to Gallery</string>
+    <string name="story_save_failed">Couldn\'t save</string>
+    <string name="story_profile_show">Show stories</string>
+
+    <string name="frame_trace_title">Frame trace</string>
+    <string name="frame_trace_hint">Start recording, reproduce the slowdown and return here to stop. The last completed recording is saved on this device.</string>
+    <string name="frame_trace_recording">Recording frames. You can leave this screen. Recording stops after 2 minutes or when the app goes into the background.</string>
+    <string name="frame_trace_unsupported">Frame timing requires Android 7 or later.</string>
+    <string name="frame_trace_start">Start recording</string>
+    <string name="frame_trace_stop">Stop recording</string>
+    <string name="frame_trace_saving">Saving…</string>
+    <string name="frame_trace_last">Last recording</string>
+    <string name="frame_trace_export">Save report as JSON</string>
+    <string name="frame_trace_exported">Frame report saved</string>
+    <string name="frame_trace_export_failed">Could not export the frame report</string>
+    <string name="frame_trace_store_failed">Could not save this recording on the device. You can still export it.</string>
+    <string name="frame_trace_fps">%1$.1f FPS</string>
+    <string name="frame_trace_cadence_hint">FPS is estimated from successive frame starts. Pauses over 100 ms are excluded unless a drag or busy frame spans them. Android 7 reports frame durations only.</string>
+    <string name="frame_trace_events">Largest overruns in the event log</string>
+    <string name="frame_trace_missing">Missing Android samples: %1$d. Older events outside the log: %2$d.</string>
+    <string name="frame_trace_chat">Conversation</string>
+    <string name="frame_trace_entry">Record frame timing and compare screens</string>
+    <string name="frame_trace_in_progress">Recording in progress</string>
+    <string name="frame_trace_session">%1$s · %2$.1f s</string>
+    <string name="frame_trace_no_samples">No frames were captured.</string>
+    <string name="frame_trace_active_label">Average FPS during active rendering</string>
+    <string name="frame_trace_times">Mean frame %1$.1f ms · P95 %2$.1f ms · Worst %3$.1f ms</string>
+    <string name="frame_trace_late_summary">%1$d of %2$d frames missed their deadline. Mean overrun across all frames: %3$.2f ms.</string>
+    <string name="frame_trace_timeline">Frame time by second</string>
+    <string name="frame_trace_legacy_timeline">Overruns in the event log</string>
+    <string name="frame_trace_legend">Bars show the mean, dots show the peak. Empty seconds have no frame samples.</string>
+    <string name="frame_trace_legacy_legend">Largest recorded overrun per second. This older trace stores detailed timings only for logged events.</string>
+    <string name="frame_trace_chart_peak">Peak at %1$d s · %2$.1f ms</string>
+    <string name="frame_trace_ms">%1$.1f ms</string>
+    <string name="frame_trace_seconds">%1$d s</string>
+    <string name="frame_trace_top_screens">Top screens by delay</string>
+    <string name="frame_trace_sort_mean">Mean overrun</string>
+    <string name="frame_trace_sort_peak">Peak overrun</string>
+    <string name="frame_trace_sort_late">Late frames</string>
+    <string name="frame_trace_overrun_ms">+%1$.2f ms</string>
+    <string name="frame_trace_percent">%1$.1f%%</string>
+    <string name="frame_trace_screen_counts">%1$d of %2$d frames late</string>
+    <string name="frame_trace_no_events">No deadline overruns in the saved event log.</string>
+    <string name="frame_trace_event_row">%1$.2f s · %2$s\n%3$.1f ms with a %4$.1f ms budget (+%5$.1f ms)</string>
+    <string name="frame_trace_largest_interval">Longest logged frame interval: %1$.1f ms · %2$s at %3$.2f s</string>
+    <string name="frame_trace_second_detail">%1$d s · %2$d frames · Mean %3$.1f ms · Peak %4$.1f ms</string>
+    <string name="frame_trace_second_missing">%1$d s · No frame samples</string>
+    <string name="frame_trace_second_choice">Second of the recording</string>
+    <string name="session_ended_signed_out">You were signed out of the account. Sign in again.</string>
+    <string name="call_out_description">Call the number below from this number to confirm sign-in. Wait for the robot to answer and follow its prompts.</string>
+    <string name="call_out_waiting_number">Getting a number to call…</string>
+    <string name="call_out_tap_to_copy">Tap to copy</string>
+    <string name="call_out_expired">Time to call is up — refresh the number</string>
+    <string name="call_out_dial">Call %1$s</string>
+    <string name="call_out_refresh">Refresh number</string>
+    <string name="call_out_timer">Call within %1$s</string>
+    <string name="call_out_new_number">We got a new number — call it instead</string>
+    <string name="server_probe_answered">The server answered in %1$d ms</string>
+    <string name="channel_post_views">Views</string>
+    <string name="bot_commands">Bot commands</string>
+    <string name="chat_mentions_next">Next mention</string>
+    <string name="call_route_earpiece">Phone</string>
+    <string name="call_route_bluetooth">Bluetooth</string>
+    <string name="call_route_headset">Headphones</string>
+    <string name="call_end_declined">Call declined</string>
+    <string name="call_end_busy">Busy</string>
+    <string name="call_end_no_answer">No answer</string>
+    <string name="call_end_missed">Missed call</string>
+    <string name="call_end_failed">Couldn\'t connect the call</string>
+    <string name="call_incoming_video">Incoming video call</string>
+    <string name="call_channel_incoming">Incoming calls</string>
+    <string name="call_channel_ongoing">Ongoing call</string>
+    <string name="call_microphone_needed">Without the microphone the other side won\'t hear you</string>
+    <string name="call_quality_poor">Poor connection</string>
+    <string name="call_info_quality">Connection quality</string>
+    <string name="call_quality_good">good</string>
+    <string name="call_quality_fair">fair</string>
+    <string name="call_quality_bad">poor</string>
+    <string name="call_info_rtt">Round trip</string>
+    <string name="call_info_loss">Packet loss</string>
+    <string name="call_info_jitter">Jitter</string>
+    <string name="call_info_receive">Receiving</string>
+    <string name="call_info_send">Sending</string>
+    <string name="call_info_available">Available to send</string>
+    <string name="call_info_limited_by">Limited by</string>
+    <string name="call_info_ms">%1$d ms</string>
+    <string name="call_info_kbps">%1$d kbit/s</string>
+    <string name="proxy_direct_calls">Calls bypass the proxy</string>
+    <string name="proxy_direct_calls_hint">Calls may not connect through a proxy. With this on, call audio goes directly, and the other side and the call server see your real IP address.</string>
+</resources>

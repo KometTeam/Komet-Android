@@ -1,0 +1,15 @@
+package pw.komet.app.core.database
+
+object SyncKeys {
+    const val CHAT_MARKER = "chat_marker"
+    const val FOLDERS = "folders"
+    const val FOLDERS_ORDER = "folders_order"
+    const val ADDRESS_BOOK_LOADED = "address_book_loaded"
+    const val PRIVACY = "privacy_user"
+    const val PRIVACY_OVERRIDES = "privacy_overrides"
+    const val PROFILE_INVITE_LINK = "profile_invite_link"
+    const val PROFILE_DELETION = "profile_delete_at"
+}
+
+suspend fun SyncStateDao.put(accountId: Long, key: String, value: String) =
+    put(SyncStateEntity(accountId, key, value))

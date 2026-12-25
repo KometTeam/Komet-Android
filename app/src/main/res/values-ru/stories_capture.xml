@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="story_capture_gallery">Галерея</string>
+    <string name="story_capture_browse">Выбрать файл</string>
+    <string name="story_capture_select_more">Выбрать ещё фото и видео</string>
+    <string name="story_capture_gallery_permission">Разрешите доступ, чтобы здесь появились ваши фото и видео.</string>
+    <string name="story_capture_allow">Разрешить доступ</string>
+    <string name="story_capture_retry">Попробовать ещё раз</string>
+    <string name="story_capture_gallery_empty">Пока нет фото и видео</string>
+    <string name="story_capture_video">Видео</string>
+    <string name="story_capture_photo">Фото</string>
+    <string name="story_capture_failed">Не удалось сохранить съёмку. Попробуйте ещё раз.</string>
+    <string name="story_capture_unavailable">Камера недоступна</string>
+    <string name="story_capture_camera_permission">Разрешите доступ к камере, чтобы снять фото или видео для истории.</string>
+    <string name="story_capture_mute">Выключить микрофон</string>
+    <string name="story_capture_unmute">Включить микрофон</string>
+    <string name="story_capture_flash">Переключить подсветку камеры</string>
+    <string name="story_capture_flip">Сменить камеру</string>
+    <string name="story_capture_stop">Остановить запись</string>
+    <string name="story_capture_record">Записать видео</string>
+    <string name="story_capture_take_photo">Сделать фото</string>
+</resources>

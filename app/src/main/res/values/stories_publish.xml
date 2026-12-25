@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="story_discard_title">Discard this story and return to the camera?</string>
+    <string name="story_discard">Discard</string>
+    <string name="story_publish_title">New story</string>
+    <string name="story_publish_audience">Who can see this story?</string>
+    <string name="story_publish_photo_video">Photo or video</string>
+    <string name="story_publish_choose_media">Choose media</string>
+    <string name="story_publish_preview_failed">Couldn’t open this media</string>
+    <string name="story_publish_crop">Crop</string>
+    <string name="story_publish_draw">Draw</string>
+    <string name="story_publish_adjust">Adjust colors</string>
+    <string name="story_publish_failed">Couldn’t publish the story</string>
+    <string name="story_publish_hours">Visible for %1$d h</string>
+    <string name="story_publish_excluded_count">Hide from (%1$d)</string>
+    <string name="story_publish_loading_exclusions">Loading exclusions…</string>
+    <string name="story_publish_retry_exclusions">Retry loading exclusions</string>
+    <string name="story_publish_pick_limit">Choose a video of up to %1$d seconds.</string>
+    <string name="story_publish_trim">Trim this video to %1$d seconds or less before publishing.</string>
+    <string name="story_publish_text">Text story</string>
+    <string name="story_publish_background">Background color</string>
+    <string name="story_publish_limit">Your account has reached its limit of active stories.</string>
+    <string name="story_publish_check">Publication confirmation is pending. Tap Publish again to check.</string>
+    <string name="story_publish_choose_exclusions">Choose who to hide this story from</string>
+</resources>

@@ -1,0 +1,5 @@
+{
+  "MP4_1080": "https://example.invalid/video-1080.mp4",
+  "MP4_720": "https://example.invalid/video-720.mp4",
+  "HLS": "https://example.invalid/master.m3u8"
+}

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Debug only: a server run on a LAN has a self-signed certificate, and Android ignores
+    user-installed CAs unless an app asks for them. Installing the CA on the phone is enough
+    to reach it; the release build trusts system roots only, plus the Mincifry root for *.oneme.ru.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">oneme.ru</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+            <certificates src="@raw/mincifry_root" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

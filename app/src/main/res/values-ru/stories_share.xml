@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="story_share_loading_settings">Загрузка настроек публикации…</string>
+    <string name="story_share_title">Поделиться историей</string>
+    <string name="story_share_duration">Срок показа</string>
+    <string name="story_share_publishing">Публикация…</string>
+</resources>

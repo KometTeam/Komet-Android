@@ -1,0 +1,43 @@
+package pw.komet.app.core.calls
+
+import kolibri.sdk.CallAudio
+import kolibri.sdk.KolibriClient
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import pw.komet.app.backend.ApiError
+import pw.komet.app.backend.ApiException
+import pw.komet.app.backend.sdk.SdkCalls
+
+/** Calls through the SDK's frames API: the app plays and records the audio itself. */
+class SdkCallBackend(
+    private val client: () -> KolibriClient?,
+    private val calls: SdkCalls,
+) : CallBackend {
+    override fun call(userId: Long, video: Boolean): CallStream =
+        SdkCallStream(active().callsCallFrames(userId, video))
+
+    override fun answer(conversationId: String): CallStream =
+        SdkCallStream(active().callsAnswerFrames(conversationId))
+
+    override suspend fun reject(conversationId: String) {
+        calls.run { callsReject(conversationId) }
+    }
+
+    override suspend fun hangUp(conversationId: String?) {
+        calls.run { callsHangUp(conversationId) }
+    }
+
+    private fun active(): KolibriClient = client() ?: throw ApiException(ApiError.NotConnected)
+}
+
+private class SdkCallStream(private val sdk: CallAudio) : CallStream {
+    override suspend fun started(): String = sdk.operation.await().conversationId
+
+    override val audio: Flow<ShortArray> = sdk.blocks.map { it.samples }
+
+    override fun write(samples: ShortArray): Boolean = sdk.write(samples, timeoutMs = 20)
+
+    override fun setMuted(muted: Boolean) = sdk.setMuted(muted)
+
+    override fun close() = sdk.close()
+}

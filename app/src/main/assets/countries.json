@@ -1,0 +1,3628 @@
+[
+ {
+  "code": "AF",
+  "en": "Afghanistan",
+  "ru": "Афганистан",
+  "phoneCode": "+93",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "AL",
+  "en": "Albania",
+  "ru": "Албания",
+  "phoneCode": "+355",
+  "phoneDigits": 9,
+  "phoneMask": "### ### ###",
+  "phoneGroupSizes": [
+   3,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "DZ",
+  "en": "Algeria",
+  "ru": "Алжир",
+  "phoneCode": "+213",
+  "phoneDigits": 9,
+  "phoneMask": "### ## ## ##",
+  "phoneGroupSizes": [
+   3,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "AD",
+  "en": "Andorra",
+  "ru": "Андорра",
+  "phoneCode": "+376",
+  "phoneDigits": 6,
+  "phoneMask": "######",
+  "phoneGroupSizes": [
+   6
+  ],
+  "phoneGroupSeparators": [
+   "",
+   ""
+  ]
+ },
+ {
+  "code": "AO",
+  "en": "Angola",
+  "ru": "Ангола",
+  "phoneCode": "+244",
+  "phoneDigits": 9,
+  "phoneMask": "### ### ###",
+  "phoneGroupSizes": [
+   3,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "AG",
+  "en": "Antigua and Barbuda",
+  "ru": "Антигуа и Барбуда",
+  "phoneCode": "+1268",
+  "phoneDigits": 7,
+  "phoneMask": "###-####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "AR",
+  "en": "Argentina",
+  "ru": "Аргентина",
+  "phoneCode": "+54",
+  "phoneDigits": 10,
+  "phoneMask": "(##) ####-####",
+  "phoneGroupSizes": [
+   2,
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "(",
+   ") ",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "AM",
+  "en": "Armenia",
+  "ru": "Армения",
+  "phoneCode": "+374",
+  "phoneDigits": 8,
+  "phoneMask": "## ### ###",
+  "phoneGroupSizes": [
+   2,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "AU",
+  "en": "Australia",
+  "ru": "Австралия",
+  "phoneCode": "+61",
+  "phoneDigits": 9,
+  "phoneMask": "### ### ###",
+  "phoneGroupSizes": [
+   3,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "AT",
+  "en": "Austria",
+  "ru": "Австрия",
+  "phoneCode": "+43",
+  "phoneDigits": 11,
+  "phoneMask": "### ########",
+  "phoneGroupSizes": [
+   3,
+   8
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ],
+  "phoneDigitsMin": 10
+ },
+ {
+  "code": "AZ",
+  "en": "Azerbaijan",
+  "ru": "Азербайджан",
+  "phoneCode": "+994",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ## ##",
+  "phoneGroupSizes": [
+   2,
+   3,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "BS",
+  "en": "Bahamas",
+  "ru": "Багамские Острова",
+  "phoneCode": "+1242",
+  "phoneDigits": 7,
+  "phoneMask": "###-####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "BH",
+  "en": "Bahrain",
+  "ru": "Бахрейн",
+  "phoneCode": "+973",
+  "phoneDigits": 8,
+  "phoneMask": "#### ####",
+  "phoneGroupSizes": [
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "BD",
+  "en": "Bangladesh",
+  "ru": "Бангладеш",
+  "phoneCode": "+880",
+  "phoneDigits": 10,
+  "phoneMask": "####-######",
+  "phoneGroupSizes": [
+   4,
+   6
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "BB",
+  "en": "Barbados",
+  "ru": "Барбадос",
+  "phoneCode": "+1246",
+  "phoneDigits": 7,
+  "phoneMask": "###-####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "BY",
+  "en": "Belarus",
+  "ru": "Беларусь",
+  "phoneCode": "+375",
+  "phoneDigits": 9,
+  "phoneMask": "## ###-##-##",
+  "phoneGroupSizes": [
+   2,
+   3,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   "-",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "BE",
+  "en": "Belgium",
+  "ru": "Бельгия",
+  "phoneCode": "+32",
+  "phoneDigits": 9,
+  "phoneMask": "### ## ## ##",
+  "phoneGroupSizes": [
+   3,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "BZ",
+  "en": "Belize",
+  "ru": "Белиз",
+  "phoneCode": "+501",
+  "phoneDigits": 7,
+  "phoneMask": "###-####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "BJ",
+  "en": "Benin",
+  "ru": "Бенин",
+  "phoneCode": "+229",
+  "phoneDigits": 8,
+  "phoneMask": "## ## ## ##",
+  "phoneGroupSizes": [
+   2,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "BT",
+  "en": "Bhutan",
+  "ru": "Бутан",
+  "phoneCode": "+975",
+  "phoneDigits": 8,
+  "phoneMask": "## ### ###",
+  "phoneGroupSizes": [
+   2,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "BO",
+  "en": "Bolivia, Plurinational State of",
+  "ru": "Боливия",
+  "phoneCode": "+591",
+  "phoneDigits": 8,
+  "phoneMask": "########",
+  "phoneGroupSizes": [
+   8
+  ],
+  "phoneGroupSeparators": [
+   "",
+   ""
+  ]
+ },
+ {
+  "code": "BA",
+  "en": "Bosnia and Herzegovina",
+  "ru": "Босния и Герцеговина",
+  "phoneCode": "+387",
+  "phoneDigits": 8,
+  "phoneMask": "## ###-###",
+  "phoneGroupSizes": [
+   2,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "BW",
+  "en": "Botswana",
+  "ru": "Ботсвана",
+  "phoneCode": "+267",
+  "phoneDigits": 8,
+  "phoneMask": "## ### ###",
+  "phoneGroupSizes": [
+   2,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "BR",
+  "en": "Brazil",
+  "ru": "Бразилия",
+  "phoneCode": "+55",
+  "phoneDigits": 11,
+  "phoneMask": "(##) #####-####",
+  "phoneGroupSizes": [
+   2,
+   5,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "(",
+   ") ",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "BN",
+  "en": "Brunei Darussalam",
+  "ru": "Бруней",
+  "phoneCode": "+673",
+  "phoneDigits": 7,
+  "phoneMask": "### ####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "BG",
+  "en": "Bulgaria",
+  "ru": "Болгария",
+  "phoneCode": "+359",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "BF",
+  "en": "Burkina Faso",
+  "ru": "Буркина-Фасо",
+  "phoneCode": "+226",
+  "phoneDigits": 8,
+  "phoneMask": "## ## ## ##",
+  "phoneGroupSizes": [
+   2,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "BI",
+  "en": "Burundi",
+  "ru": "Бурунди",
+  "phoneCode": "+257",
+  "phoneDigits": 8,
+  "phoneMask": "## ## ## ##",
+  "phoneGroupSizes": [
+   2,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "CV",
+  "en": "Cabo Verde",
+  "ru": "Кабо-Верде",
+  "phoneCode": "+238",
+  "phoneDigits": 7,
+  "phoneMask": "### ## ##",
+  "phoneGroupSizes": [
+   3,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "KH",
+  "en": "Cambodia",
+  "ru": "Камбоджа",
+  "phoneCode": "+855",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ],
+  "phoneDigitsMin": 8
+ },
+ {
+  "code": "CM",
+  "en": "Cameroon",
+  "ru": "Камерун",
+  "phoneCode": "+237",
+  "phoneDigits": 9,
+  "phoneMask": "# ## ## ## ##",
+  "phoneGroupSizes": [
+   1,
+   2,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "CA",
+  "en": "Canada",
+  "ru": "Канада",
+  "phoneCode": "+1",
+  "phoneDigits": 10,
+  "phoneMask": "(###) ###-####",
+  "phoneGroupSizes": [
+   3,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "(",
+   ") ",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "CF",
+  "en": "Central African Republic",
+  "ru": "ЦАР",
+  "phoneCode": "+236",
+  "phoneDigits": 8,
+  "phoneMask": "## ## ## ##",
+  "phoneGroupSizes": [
+   2,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "TD",
+  "en": "Chad",
+  "ru": "Чад",
+  "phoneCode": "+235",
+  "phoneDigits": 8,
+  "phoneMask": "## ## ## ##",
+  "phoneGroupSizes": [
+   2,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "CL",
+  "en": "Chile",
+  "ru": "Чили",
+  "phoneCode": "+56",
+  "phoneDigits": 9,
+  "phoneMask": "# #### ####",
+  "phoneGroupSizes": [
+   1,
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "CN",
+  "en": "China",
+  "ru": "Китай (Китайская Народная Республика)",
+  "phoneCode": "+86",
+  "phoneDigits": 11,
+  "phoneMask": "### #### ####",
+  "phoneGroupSizes": [
+   3,
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "CO",
+  "en": "Colombia",
+  "ru": "Колумбия",
+  "phoneCode": "+57",
+  "phoneDigits": 10,
+  "phoneMask": "### ### ####",
+  "phoneGroupSizes": [
+   3,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "KM",
+  "en": "Comoros",
+  "ru": "Коморы",
+  "phoneCode": "+269",
+  "phoneDigits": 7,
+  "phoneMask": "### ####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "CG",
+  "en": "Congo",
+  "ru": "Республика Конго",
+  "phoneCode": "+242",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "CD",
+  "en": "Congo, Democratic Republic of the",
+  "ru": "ДР Конго",
+  "phoneCode": "+243",
+  "phoneDigits": 9,
+  "phoneMask": "### ### ###",
+  "phoneGroupSizes": [
+   3,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "CR",
+  "en": "Costa Rica",
+  "ru": "Коста-Рика",
+  "phoneCode": "+506",
+  "phoneDigits": 8,
+  "phoneMask": "#### ####",
+  "phoneGroupSizes": [
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "HR",
+  "en": "Croatia",
+  "ru": "Хорватия",
+  "phoneCode": "+385",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "CU",
+  "en": "Cuba",
+  "ru": "Куба",
+  "phoneCode": "+53",
+  "phoneDigits": 8,
+  "phoneMask": "########",
+  "phoneGroupSizes": [
+   8
+  ],
+  "phoneGroupSeparators": [
+   "",
+   ""
+  ]
+ },
+ {
+  "code": "CY",
+  "en": "Cyprus",
+  "ru": "Кипр",
+  "phoneCode": "+357",
+  "phoneDigits": 8,
+  "phoneMask": "## ### ###",
+  "phoneGroupSizes": [
+   2,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "CZ",
+  "en": "Czechia",
+  "ru": "Чехия",
+  "phoneCode": "+420",
+  "phoneDigits": 9,
+  "phoneMask": "### ### ###",
+  "phoneGroupSizes": [
+   3,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "CI",
+  "en": "Côte d'Ivoire",
+  "ru": "Кот-д’Ивуар",
+  "phoneCode": "+225",
+  "phoneDigits": 10,
+  "phoneMask": "## ## ## ## ##",
+  "phoneGroupSizes": [
+   2,
+   2,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "DK",
+  "en": "Denmark",
+  "ru": "Дания",
+  "phoneCode": "+45",
+  "phoneDigits": 8,
+  "phoneMask": "## ## ## ##",
+  "phoneGroupSizes": [
+   2,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "DJ",
+  "en": "Djibouti",
+  "ru": "Джибути",
+  "phoneCode": "+253",
+  "phoneDigits": 8,
+  "phoneMask": "## ## ## ##",
+  "phoneGroupSizes": [
+   2,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "DM",
+  "en": "Dominica",
+  "ru": "Доминика",
+  "phoneCode": "+1767",
+  "phoneDigits": 7,
+  "phoneMask": "###-####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "DO",
+  "en": "Dominican Republic",
+  "ru": "Доминиканская Республика",
+  "phoneCode": "+1809",
+  "phoneDigits": 7,
+  "phoneMask": "###-####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "EC",
+  "en": "Ecuador",
+  "ru": "Эквадор",
+  "phoneCode": "+593",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "EG",
+  "en": "Egypt",
+  "ru": "Египет",
+  "phoneCode": "+20",
+  "phoneDigits": 10,
+  "phoneMask": "## #### ####",
+  "phoneGroupSizes": [
+   2,
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "SV",
+  "en": "El Salvador",
+  "ru": "Сальвадор",
+  "phoneCode": "+503",
+  "phoneDigits": 8,
+  "phoneMask": "#### ####",
+  "phoneGroupSizes": [
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "GQ",
+  "en": "Equatorial Guinea",
+  "ru": "Экваториальная Гвинея",
+  "phoneCode": "+240",
+  "phoneDigits": 9,
+  "phoneMask": "### ## ## ##",
+  "phoneGroupSizes": [
+   3,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "ER",
+  "en": "Eritrea",
+  "ru": "Эритрея",
+  "phoneCode": "+291",
+  "phoneDigits": 7,
+  "phoneMask": "### ####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "EE",
+  "en": "Estonia",
+  "ru": "Эстония",
+  "phoneCode": "+372",
+  "phoneDigits": 8,
+  "phoneMask": "#### ####",
+  "phoneGroupSizes": [
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "SZ",
+  "en": "Eswatini",
+  "ru": "Эсватини",
+  "phoneCode": "+268",
+  "phoneDigits": 8,
+  "phoneMask": "## ## ## ##",
+  "phoneGroupSizes": [
+   2,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "ET",
+  "en": "Ethiopia",
+  "ru": "Эфиопия",
+  "phoneCode": "+251",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "FJ",
+  "en": "Fiji",
+  "ru": "Фиджи",
+  "phoneCode": "+679",
+  "phoneDigits": 7,
+  "phoneMask": "### ####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "FI",
+  "en": "Finland",
+  "ru": "Финляндия",
+  "phoneCode": "+358",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ## ##",
+  "phoneGroupSizes": [
+   2,
+   3,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "FR",
+  "en": "France",
+  "ru": "Франция",
+  "phoneCode": "+33",
+  "phoneDigits": 9,
+  "phoneMask": "# ## ## ## ##",
+  "phoneGroupSizes": [
+   1,
+   2,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "GA",
+  "en": "Gabon",
+  "ru": "Габон",
+  "phoneCode": "+241",
+  "phoneDigits": 8,
+  "phoneMask": "## ## ## ##",
+  "phoneGroupSizes": [
+   2,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "GM",
+  "en": "Gambia",
+  "ru": "Гамбия",
+  "phoneCode": "+220",
+  "phoneDigits": 7,
+  "phoneMask": "### ####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "GE",
+  "en": "Georgia",
+  "ru": "Грузия",
+  "phoneCode": "+995",
+  "phoneDigits": 9,
+  "phoneMask": "### ## ## ##",
+  "phoneGroupSizes": [
+   3,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "DE",
+  "en": "Germany",
+  "ru": "Германия",
+  "phoneCode": "+49",
+  "phoneDigits": 11,
+  "phoneMask": "#### #######",
+  "phoneGroupSizes": [
+   4,
+   7
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ],
+  "phoneDigitsMin": 10
+ },
+ {
+  "code": "GH",
+  "en": "Ghana",
+  "ru": "Гана",
+  "phoneCode": "+233",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "GR",
+  "en": "Greece",
+  "ru": "Греция",
+  "phoneCode": "+30",
+  "phoneDigits": 10,
+  "phoneMask": "### ### ####",
+  "phoneGroupSizes": [
+   3,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "GD",
+  "en": "Grenada",
+  "ru": "Гренада",
+  "phoneCode": "+1473",
+  "phoneDigits": 7,
+  "phoneMask": "###-####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "GT",
+  "en": "Guatemala",
+  "ru": "Гватемала",
+  "phoneCode": "+502",
+  "phoneDigits": 8,
+  "phoneMask": "#### ####",
+  "phoneGroupSizes": [
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "GN",
+  "en": "Guinea",
+  "ru": "Гвинея",
+  "phoneCode": "+224",
+  "phoneDigits": 9,
+  "phoneMask": "### ## ## ##",
+  "phoneGroupSizes": [
+   3,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "GW",
+  "en": "Guinea-Bissau",
+  "ru": "Гвинея-Бисау",
+  "phoneCode": "+245",
+  "phoneDigits": 9,
+  "phoneMask": "### ######",
+  "phoneGroupSizes": [
+   3,
+   6
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "GY",
+  "en": "Guyana",
+  "ru": "Гайана",
+  "phoneCode": "+592",
+  "phoneDigits": 7,
+  "phoneMask": "###-####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "HT",
+  "en": "Haiti",
+  "ru": "Гаити",
+  "phoneCode": "+509",
+  "phoneDigits": 8,
+  "phoneMask": "## ## ####",
+  "phoneGroupSizes": [
+   2,
+   2,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "HN",
+  "en": "Honduras",
+  "ru": "Гондурас",
+  "phoneCode": "+504",
+  "phoneDigits": 8,
+  "phoneMask": "####-####",
+  "phoneGroupSizes": [
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "HU",
+  "en": "Hungary",
+  "ru": "Венгрия",
+  "phoneCode": "+36",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "IS",
+  "en": "Iceland",
+  "ru": "Исландия",
+  "phoneCode": "+354",
+  "phoneDigits": 7,
+  "phoneMask": "### ####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "IN",
+  "en": "India",
+  "ru": "Индия",
+  "phoneCode": "+91",
+  "phoneDigits": 10,
+  "phoneMask": "##### #####",
+  "phoneGroupSizes": [
+   5,
+   5
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "ID",
+  "en": "Indonesia",
+  "ru": "Индонезия",
+  "phoneCode": "+62",
+  "phoneDigits": 11,
+  "phoneMask": "### #### ####",
+  "phoneGroupSizes": [
+   3,
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "IR",
+  "en": "Iran, Islamic Republic of",
+  "ru": "Иран",
+  "phoneCode": "+98",
+  "phoneDigits": 10,
+  "phoneMask": "### ### ####",
+  "phoneGroupSizes": [
+   3,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "IQ",
+  "en": "Iraq",
+  "ru": "Ирак",
+  "phoneCode": "+964",
+  "phoneDigits": 10,
+  "phoneMask": "### ### ####",
+  "phoneGroupSizes": [
+   3,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "IE",
+  "en": "Ireland",
+  "ru": "Ирландия",
+  "phoneCode": "+353",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "IL",
+  "en": "Israel",
+  "ru": "Израиль",
+  "phoneCode": "+972",
+  "phoneDigits": 9,
+  "phoneMask": "##-###-####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "IT",
+  "en": "Italy",
+  "ru": "Италия",
+  "phoneCode": "+39",
+  "phoneDigits": 10,
+  "phoneMask": "### ### ####",
+  "phoneGroupSizes": [
+   3,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "JM",
+  "en": "Jamaica",
+  "ru": "Ямайка",
+  "phoneCode": "+1876",
+  "phoneDigits": 7,
+  "phoneMask": "###-####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "JP",
+  "en": "Japan",
+  "ru": "Япония",
+  "phoneCode": "+81",
+  "phoneDigits": 10,
+  "phoneMask": "##-####-####",
+  "phoneGroupSizes": [
+   2,
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "JO",
+  "en": "Jordan",
+  "ru": "Иордания",
+  "phoneCode": "+962",
+  "phoneDigits": 9,
+  "phoneMask": "# #### ####",
+  "phoneGroupSizes": [
+   1,
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "KZ",
+  "en": "Kazakhstan",
+  "ru": "Казахстан",
+  "phoneCode": "+7",
+  "phoneDigits": 10,
+  "phoneMask": "(###) ###-##-##",
+  "phoneGroupSizes": [
+   3,
+   3,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "(",
+   ") ",
+   "-",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "KE",
+  "en": "Kenya",
+  "ru": "Кения",
+  "phoneCode": "+254",
+  "phoneDigits": 9,
+  "phoneMask": "### ######",
+  "phoneGroupSizes": [
+   3,
+   6
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "KI",
+  "en": "Kiribati",
+  "ru": "Кирибати",
+  "phoneCode": "+686",
+  "phoneDigits": 8,
+  "phoneMask": "## ######",
+  "phoneGroupSizes": [
+   2,
+   6
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "KP",
+  "en": "Korea, Democratic People's Republic of",
+  "ru": "КНДР (Корейская Народно-Демократическая Республика)",
+  "phoneCode": "+850",
+  "phoneDigits": 8,
+  "phoneMask": "## ### ###",
+  "phoneGroupSizes": [
+   2,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "KR",
+  "en": "Korea, Republic of",
+  "ru": "Республика Корея",
+  "phoneCode": "+82",
+  "phoneDigits": 10,
+  "phoneMask": "##-####-####",
+  "phoneGroupSizes": [
+   2,
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "KW",
+  "en": "Kuwait",
+  "ru": "Кувейт",
+  "phoneCode": "+965",
+  "phoneDigits": 8,
+  "phoneMask": "#### ####",
+  "phoneGroupSizes": [
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "KG",
+  "en": "Kyrgyzstan",
+  "ru": "Кыргызстан",
+  "phoneCode": "+996",
+  "phoneDigits": 9,
+  "phoneMask": "### ## ## ##",
+  "phoneGroupSizes": [
+   3,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "LA",
+  "en": "Lao People's Democratic Republic",
+  "ru": "Лаос",
+  "phoneCode": "+856",
+  "phoneDigits": 10,
+  "phoneMask": "## ## ### ###",
+  "phoneGroupSizes": [
+   2,
+   2,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ],
+  "phoneDigitsMin": 9
+ },
+ {
+  "code": "LV",
+  "en": "Latvia",
+  "ru": "Латвия",
+  "phoneCode": "+371",
+  "phoneDigits": 8,
+  "phoneMask": "## ### ###",
+  "phoneGroupSizes": [
+   2,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "LB",
+  "en": "Lebanon",
+  "ru": "Ливан",
+  "phoneCode": "+961",
+  "phoneDigits": 8,
+  "phoneMask": "## ### ###",
+  "phoneGroupSizes": [
+   2,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "LS",
+  "en": "Lesotho",
+  "ru": "Лесото",
+  "phoneCode": "+266",
+  "phoneDigits": 8,
+  "phoneMask": "## ### ###",
+  "phoneGroupSizes": [
+   2,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "LR",
+  "en": "Liberia",
+  "ru": "Либерия",
+  "phoneCode": "+231",
+  "phoneDigits": 8,
+  "phoneMask": "## ### ###",
+  "phoneGroupSizes": [
+   2,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "LY",
+  "en": "Libya",
+  "ru": "Ливия",
+  "phoneCode": "+218",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "LI",
+  "en": "Liechtenstein",
+  "ru": "Лихтенштейн",
+  "phoneCode": "+423",
+  "phoneDigits": 7,
+  "phoneMask": "### ####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "LT",
+  "en": "Lithuania",
+  "ru": "Литва",
+  "phoneCode": "+370",
+  "phoneDigits": 8,
+  "phoneMask": "### #####",
+  "phoneGroupSizes": [
+   3,
+   5
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "LU",
+  "en": "Luxembourg",
+  "ru": "Люксембург",
+  "phoneCode": "+352",
+  "phoneDigits": 9,
+  "phoneMask": "### ### ###",
+  "phoneGroupSizes": [
+   3,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "MG",
+  "en": "Madagascar",
+  "ru": "Мадагаскар",
+  "phoneCode": "+261",
+  "phoneDigits": 9,
+  "phoneMask": "## ## ### ##",
+  "phoneGroupSizes": [
+   2,
+   2,
+   3,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "MW",
+  "en": "Malawi",
+  "ru": "Малави",
+  "phoneCode": "+265",
+  "phoneDigits": 9,
+  "phoneMask": "### ## ## ##",
+  "phoneGroupSizes": [
+   3,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "MY",
+  "en": "Malaysia",
+  "ru": "Малайзия",
+  "phoneCode": "+60",
+  "phoneDigits": 10,
+  "phoneMask": "##-#### ####",
+  "phoneGroupSizes": [
+   2,
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "MV",
+  "en": "Maldives",
+  "ru": "Мальдивы",
+  "phoneCode": "+960",
+  "phoneDigits": 7,
+  "phoneMask": "### ####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "ML",
+  "en": "Mali",
+  "ru": "Мали",
+  "phoneCode": "+223",
+  "phoneDigits": 8,
+  "phoneMask": "## ## ## ##",
+  "phoneGroupSizes": [
+   2,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "MT",
+  "en": "Malta",
+  "ru": "Мальта",
+  "phoneCode": "+356",
+  "phoneDigits": 8,
+  "phoneMask": "#### ####",
+  "phoneGroupSizes": [
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "MH",
+  "en": "Marshall Islands",
+  "ru": "Маршалловы Острова",
+  "phoneCode": "+692",
+  "phoneDigits": 7,
+  "phoneMask": "### ####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "MR",
+  "en": "Mauritania",
+  "ru": "Мавритания",
+  "phoneCode": "+222",
+  "phoneDigits": 8,
+  "phoneMask": "## ## ## ##",
+  "phoneGroupSizes": [
+   2,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "MU",
+  "en": "Mauritius",
+  "ru": "Маврикий",
+  "phoneCode": "+230",
+  "phoneDigits": 8,
+  "phoneMask": "#### ####",
+  "phoneGroupSizes": [
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "MX",
+  "en": "Mexico",
+  "ru": "Мексика",
+  "phoneCode": "+52",
+  "phoneDigits": 10,
+  "phoneMask": "## #### ####",
+  "phoneGroupSizes": [
+   2,
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "FM",
+  "en": "Micronesia, Federated States of",
+  "ru": "Микронезия",
+  "phoneCode": "+691",
+  "phoneDigits": 7,
+  "phoneMask": "### ####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "MD",
+  "en": "Moldova, Republic of",
+  "ru": "Молдова",
+  "phoneCode": "+373",
+  "phoneDigits": 8,
+  "phoneMask": "## ### ###",
+  "phoneGroupSizes": [
+   2,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "MC",
+  "en": "Monaco",
+  "ru": "Монако",
+  "phoneCode": "+377",
+  "phoneDigits": 8,
+  "phoneMask": "## ## ## ##",
+  "phoneGroupSizes": [
+   2,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "MN",
+  "en": "Mongolia",
+  "ru": "Монголия",
+  "phoneCode": "+976",
+  "phoneDigits": 8,
+  "phoneMask": "#### ####",
+  "phoneGroupSizes": [
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "ME",
+  "en": "Montenegro",
+  "ru": "Черногория",
+  "phoneCode": "+382",
+  "phoneDigits": 8,
+  "phoneMask": "## ### ###",
+  "phoneGroupSizes": [
+   2,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "MA",
+  "en": "Morocco",
+  "ru": "Марокко",
+  "phoneCode": "+212",
+  "phoneDigits": 9,
+  "phoneMask": "###-###-###",
+  "phoneGroupSizes": [
+   3,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "MZ",
+  "en": "Mozambique",
+  "ru": "Мозамбик",
+  "phoneCode": "+258",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "MM",
+  "en": "Myanmar",
+  "ru": "Мьянма",
+  "phoneCode": "+95",
+  "phoneDigits": 10,
+  "phoneMask": "# ### ### ###",
+  "phoneGroupSizes": [
+   1,
+   3,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ],
+  "phoneDigitsMin": 8
+ },
+ {
+  "code": "NA",
+  "en": "Namibia",
+  "ru": "Намибия",
+  "phoneCode": "+264",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "NR",
+  "en": "Nauru",
+  "ru": "Науру",
+  "phoneCode": "+674",
+  "phoneDigits": 7,
+  "phoneMask": "### ####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "NP",
+  "en": "Nepal",
+  "ru": "Непал",
+  "phoneCode": "+977",
+  "phoneDigits": 10,
+  "phoneMask": "###-#######",
+  "phoneGroupSizes": [
+   3,
+   7
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "NL",
+  "en": "Netherlands",
+  "ru": "Нидерланды",
+  "phoneCode": "+31",
+  "phoneDigits": 9,
+  "phoneMask": "# ## ## ## ##",
+  "phoneGroupSizes": [
+   1,
+   2,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "NZ",
+  "en": "New Zealand",
+  "ru": "Новая Зеландия",
+  "phoneCode": "+64",
+  "phoneDigits": 9,
+  "phoneMask": "##-### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "NI",
+  "en": "Nicaragua",
+  "ru": "Никарагуа",
+  "phoneCode": "+505",
+  "phoneDigits": 8,
+  "phoneMask": "#### ####",
+  "phoneGroupSizes": [
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "NE",
+  "en": "Niger",
+  "ru": "Нигер",
+  "phoneCode": "+227",
+  "phoneDigits": 8,
+  "phoneMask": "## ## ## ##",
+  "phoneGroupSizes": [
+   2,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "NG",
+  "en": "Nigeria",
+  "ru": "Нигерия",
+  "phoneCode": "+234",
+  "phoneDigits": 10,
+  "phoneMask": "### ### ####",
+  "phoneGroupSizes": [
+   3,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "MK",
+  "en": "North Macedonia",
+  "ru": "Северная Македония",
+  "phoneCode": "+389",
+  "phoneDigits": 8,
+  "phoneMask": "## ### ###",
+  "phoneGroupSizes": [
+   2,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "NO",
+  "en": "Norway",
+  "ru": "Норвегия",
+  "phoneCode": "+47",
+  "phoneDigits": 8,
+  "phoneMask": "### ## ###",
+  "phoneGroupSizes": [
+   3,
+   2,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "OM",
+  "en": "Oman",
+  "ru": "Оман",
+  "phoneCode": "+968",
+  "phoneDigits": 8,
+  "phoneMask": "#### ####",
+  "phoneGroupSizes": [
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "PK",
+  "en": "Pakistan",
+  "ru": "Пакистан",
+  "phoneCode": "+92",
+  "phoneDigits": 10,
+  "phoneMask": "### #######",
+  "phoneGroupSizes": [
+   3,
+   7
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "PW",
+  "en": "Palau",
+  "ru": "Палау",
+  "phoneCode": "+680",
+  "phoneDigits": 7,
+  "phoneMask": "### ####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "PA",
+  "en": "Panama",
+  "ru": "Панама",
+  "phoneCode": "+507",
+  "phoneDigits": 8,
+  "phoneMask": "#### ####",
+  "phoneGroupSizes": [
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "PG",
+  "en": "Papua New Guinea",
+  "ru": "Папуа — Новая Гвинея",
+  "phoneCode": "+675",
+  "phoneDigits": 8,
+  "phoneMask": "### ## ###",
+  "phoneGroupSizes": [
+   3,
+   2,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "PY",
+  "en": "Paraguay",
+  "ru": "Парагвай",
+  "phoneCode": "+595",
+  "phoneDigits": 9,
+  "phoneMask": "### ### ###",
+  "phoneGroupSizes": [
+   3,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "PE",
+  "en": "Peru",
+  "ru": "Перу",
+  "phoneCode": "+51",
+  "phoneDigits": 9,
+  "phoneMask": "### ### ###",
+  "phoneGroupSizes": [
+   3,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "PH",
+  "en": "Philippines",
+  "ru": "Филиппины",
+  "phoneCode": "+63",
+  "phoneDigits": 10,
+  "phoneMask": "### ### ####",
+  "phoneGroupSizes": [
+   3,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "PL",
+  "en": "Poland",
+  "ru": "Польша",
+  "phoneCode": "+48",
+  "phoneDigits": 9,
+  "phoneMask": "### ### ###",
+  "phoneGroupSizes": [
+   3,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "PT",
+  "en": "Portugal",
+  "ru": "Португалия",
+  "phoneCode": "+351",
+  "phoneDigits": 9,
+  "phoneMask": "### ### ###",
+  "phoneGroupSizes": [
+   3,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "QA",
+  "en": "Qatar",
+  "ru": "Катар",
+  "phoneCode": "+974",
+  "phoneDigits": 8,
+  "phoneMask": "#### ####",
+  "phoneGroupSizes": [
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "RO",
+  "en": "Romania",
+  "ru": "Румыния",
+  "phoneCode": "+40",
+  "phoneDigits": 9,
+  "phoneMask": "### ### ###",
+  "phoneGroupSizes": [
+   3,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "RU",
+  "en": "Russian Federation",
+  "ru": "Россия",
+  "phoneCode": "+7",
+  "phoneDigits": 10,
+  "phoneMask": "(###) ###-##-##",
+  "phoneGroupSizes": [
+   3,
+   3,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "(",
+   ") ",
+   "-",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "RW",
+  "en": "Rwanda",
+  "ru": "Руанда",
+  "phoneCode": "+250",
+  "phoneDigits": 9,
+  "phoneMask": "### ### ###",
+  "phoneGroupSizes": [
+   3,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "KN",
+  "en": "Saint Kitts and Nevis",
+  "ru": "Сент-Китс и Невис",
+  "phoneCode": "+1869",
+  "phoneDigits": 7,
+  "phoneMask": "###-####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "LC",
+  "en": "Saint Lucia",
+  "ru": "Сент-Люсия",
+  "phoneCode": "+1758",
+  "phoneDigits": 7,
+  "phoneMask": "###-####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "VC",
+  "en": "Saint Vincent and the Grenadines",
+  "ru": "Сент-Винсент и Гренадины",
+  "phoneCode": "+1784",
+  "phoneDigits": 7,
+  "phoneMask": "###-####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "WS",
+  "en": "Samoa",
+  "ru": "Самоа",
+  "phoneCode": "+685",
+  "phoneDigits": 7,
+  "phoneMask": "## #####",
+  "phoneGroupSizes": [
+   2,
+   5
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "SM",
+  "en": "San Marino",
+  "ru": "Сан-Марино",
+  "phoneCode": "+378",
+  "phoneDigits": 10,
+  "phoneMask": "## ## ## ## ##",
+  "phoneGroupSizes": [
+   2,
+   2,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "ST",
+  "en": "Sao Tome and Principe",
+  "ru": "Сан-Томе и Принсипи",
+  "phoneCode": "+239",
+  "phoneDigits": 7,
+  "phoneMask": "### ####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "SA",
+  "en": "Saudi Arabia",
+  "ru": "Саудовская Аравия",
+  "phoneCode": "+966",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "SN",
+  "en": "Senegal",
+  "ru": "Сенегал",
+  "phoneCode": "+221",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ## ##",
+  "phoneGroupSizes": [
+   2,
+   3,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "RS",
+  "en": "Serbia",
+  "ru": "Сербия",
+  "phoneCode": "+381",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "SC",
+  "en": "Seychelles",
+  "ru": "Сейшельские Острова",
+  "phoneCode": "+248",
+  "phoneDigits": 7,
+  "phoneMask": "# ### ###",
+  "phoneGroupSizes": [
+   1,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "SL",
+  "en": "Sierra Leone",
+  "ru": "Сьерра-Леоне",
+  "phoneCode": "+232",
+  "phoneDigits": 8,
+  "phoneMask": "## ######",
+  "phoneGroupSizes": [
+   2,
+   6
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "SG",
+  "en": "Singapore",
+  "ru": "Сингапур",
+  "phoneCode": "+65",
+  "phoneDigits": 8,
+  "phoneMask": "#### ####",
+  "phoneGroupSizes": [
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "SK",
+  "en": "Slovakia",
+  "ru": "Словакия",
+  "phoneCode": "+421",
+  "phoneDigits": 9,
+  "phoneMask": "### ### ###",
+  "phoneGroupSizes": [
+   3,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "SI",
+  "en": "Slovenia",
+  "ru": "Словения",
+  "phoneCode": "+386",
+  "phoneDigits": 8,
+  "phoneMask": "## ### ###",
+  "phoneGroupSizes": [
+   2,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "SB",
+  "en": "Solomon Islands",
+  "ru": "Соломоновы Острова",
+  "phoneCode": "+677",
+  "phoneDigits": 7,
+  "phoneMask": "### ####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "SO",
+  "en": "Somalia",
+  "ru": "Сомали",
+  "phoneCode": "+252",
+  "phoneDigits": 8,
+  "phoneMask": "## ### ###",
+  "phoneGroupSizes": [
+   2,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "ZA",
+  "en": "South Africa",
+  "ru": "ЮАР",
+  "phoneCode": "+27",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "SS",
+  "en": "South Sudan",
+  "ru": "Южный Судан",
+  "phoneCode": "+211",
+  "phoneDigits": 9,
+  "phoneMask": "### ### ###",
+  "phoneGroupSizes": [
+   3,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "ES",
+  "en": "Spain",
+  "ru": "Испания",
+  "phoneCode": "+34",
+  "phoneDigits": 9,
+  "phoneMask": "### ### ###",
+  "phoneGroupSizes": [
+   3,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "LK",
+  "en": "Sri Lanka",
+  "ru": "Шри-Ланка",
+  "phoneCode": "+94",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "SD",
+  "en": "Sudan",
+  "ru": "Судан",
+  "phoneCode": "+249",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "SR",
+  "en": "Suriname",
+  "ru": "Суринам",
+  "phoneCode": "+597",
+  "phoneDigits": 7,
+  "phoneMask": "###-####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "SE",
+  "en": "Sweden",
+  "ru": "Швеция",
+  "phoneCode": "+46",
+  "phoneDigits": 9,
+  "phoneMask": "##-### ## ##",
+  "phoneGroupSizes": [
+   2,
+   3,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "CH",
+  "en": "Switzerland",
+  "ru": "Швейцария",
+  "phoneCode": "+41",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ## ##",
+  "phoneGroupSizes": [
+   2,
+   3,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "SY",
+  "en": "Syrian Arab Republic",
+  "ru": "Сирия",
+  "phoneCode": "+963",
+  "phoneDigits": 9,
+  "phoneMask": "### ### ###",
+  "phoneGroupSizes": [
+   3,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "TJ",
+  "en": "Tajikistan",
+  "ru": "Таджикистан",
+  "phoneCode": "+992",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "TZ",
+  "en": "Tanzania, United Republic of",
+  "ru": "Танзания",
+  "phoneCode": "+255",
+  "phoneDigits": 9,
+  "phoneMask": "### ### ###",
+  "phoneGroupSizes": [
+   3,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "TH",
+  "en": "Thailand",
+  "ru": "Таиланд",
+  "phoneCode": "+66",
+  "phoneDigits": 9,
+  "phoneMask": "##-### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "TL",
+  "en": "Timor-Leste",
+  "ru": "Восточный Тимор",
+  "phoneCode": "+670",
+  "phoneDigits": 8,
+  "phoneMask": "#### ####",
+  "phoneGroupSizes": [
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "TG",
+  "en": "Togo",
+  "ru": "Того",
+  "phoneCode": "+228",
+  "phoneDigits": 8,
+  "phoneMask": "## ## ## ##",
+  "phoneGroupSizes": [
+   2,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "TO",
+  "en": "Tonga",
+  "ru": "Тонга",
+  "phoneCode": "+676",
+  "phoneDigits": 7,
+  "phoneMask": "### ####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "TT",
+  "en": "Trinidad and Tobago",
+  "ru": "Тринидад и Тобаго",
+  "phoneCode": "+1868",
+  "phoneDigits": 7,
+  "phoneMask": "###-####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "TN",
+  "en": "Tunisia",
+  "ru": "Тунис",
+  "phoneCode": "+216",
+  "phoneDigits": 8,
+  "phoneMask": "## ### ###",
+  "phoneGroupSizes": [
+   2,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "TM",
+  "en": "Turkmenistan",
+  "ru": "Туркменистан",
+  "phoneCode": "+993",
+  "phoneDigits": 8,
+  "phoneMask": "## ## ## ##",
+  "phoneGroupSizes": [
+   2,
+   2,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "TV",
+  "en": "Tuvalu",
+  "ru": "Тувалу",
+  "phoneCode": "+688",
+  "phoneDigits": 6,
+  "phoneMask": "######",
+  "phoneGroupSizes": [
+   6
+  ],
+  "phoneGroupSeparators": [
+   "",
+   ""
+  ]
+ },
+ {
+  "code": "TR",
+  "en": "Türkiye",
+  "ru": "Турция",
+  "phoneCode": "+90",
+  "phoneDigits": 10,
+  "phoneMask": "### ### ####",
+  "phoneGroupSizes": [
+   3,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "UG",
+  "en": "Uganda",
+  "ru": "Уганда",
+  "phoneCode": "+256",
+  "phoneDigits": 9,
+  "phoneMask": "### ### ###",
+  "phoneGroupSizes": [
+   3,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "UA",
+  "en": "Ukraine",
+  "ru": "Украина",
+  "phoneCode": "+380",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ## ##",
+  "phoneGroupSizes": [
+   2,
+   3,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "AE",
+  "en": "United Arab Emirates",
+  "ru": "ОАЭ",
+  "phoneCode": "+971",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "GB",
+  "en": "United Kingdom of Great Britain and Northern Ireland",
+  "ru": "Великобритания",
+  "phoneCode": "+44",
+  "phoneDigits": 10,
+  "phoneMask": "#### ######",
+  "phoneGroupSizes": [
+   4,
+   6
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "US",
+  "en": "United States of America",
+  "ru": "США",
+  "phoneCode": "+1",
+  "phoneDigits": 10,
+  "phoneMask": "(###) ###-####",
+  "phoneGroupSizes": [
+   3,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "(",
+   ") ",
+   "-",
+   ""
+  ]
+ },
+ {
+  "code": "UY",
+  "en": "Uruguay",
+  "ru": "Уругвай",
+  "phoneCode": "+598",
+  "phoneDigits": 8,
+  "phoneMask": "#### ####",
+  "phoneGroupSizes": [
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "UZ",
+  "en": "Uzbekistan",
+  "ru": "Узбекистан",
+  "phoneCode": "+998",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ## ##",
+  "phoneGroupSizes": [
+   2,
+   3,
+   2,
+   2
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "VU",
+  "en": "Vanuatu",
+  "ru": "Вануату",
+  "phoneCode": "+678",
+  "phoneDigits": 7,
+  "phoneMask": "### ####",
+  "phoneGroupSizes": [
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "VE",
+  "en": "Venezuela, Bolivarian Republic of",
+  "ru": "Венесуэла",
+  "phoneCode": "+58",
+  "phoneDigits": 10,
+  "phoneMask": "### ### ####",
+  "phoneGroupSizes": [
+   3,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "VN",
+  "en": "Viet Nam",
+  "ru": "Вьетнам",
+  "phoneCode": "+84",
+  "phoneDigits": 10,
+  "phoneMask": "## #### ####",
+  "phoneGroupSizes": [
+   2,
+   4,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "YE",
+  "en": "Yemen",
+  "ru": "Йемен",
+  "phoneCode": "+967",
+  "phoneDigits": 9,
+  "phoneMask": "### ### ###",
+  "phoneGroupSizes": [
+   3,
+   3,
+   3
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "ZM",
+  "en": "Zambia",
+  "ru": "Замбия",
+  "phoneCode": "+260",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ },
+ {
+  "code": "ZW",
+  "en": "Zimbabwe",
+  "ru": "Зимбабве",
+  "phoneCode": "+263",
+  "phoneDigits": 9,
+  "phoneMask": "## ### ####",
+  "phoneGroupSizes": [
+   2,
+   3,
+   4
+  ],
+  "phoneGroupSeparators": [
+   "",
+   " ",
+   " ",
+   ""
+  ]
+ }
+]

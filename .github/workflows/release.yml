@@ -1,0 +1,185 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version name, e.g. 0.2.0'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch native cores
+        env:
+          CORES_TOKEN: ${{ secrets.CORES_TOKEN }}
+        run: |
+          git config --global url."https://x-access-token:${CORES_TOKEN}@github.com/".insteadOf "https://github.com/"
+          git submodule update --init --recursive
+          git config --global --unset url."https://x-access-token:${CORES_TOKEN}@github.com/".insteadOf
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'ndk;27.0.12077973 cmake;3.22.1'
+
+      - name: Rust
+        run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            external/kolibri-sdk
+            external/kolibri-sdk/tools/android-media
+
+      - name: libwebrtc cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/komet-webrtc
+          key: webrtc-${{ hashFiles('external/kolibri-sdk/tools/android-media/Cargo.lock') }}
+          restore-keys: webrtc-
+
+      - name: Build kolibri-sdk
+        run: tool/build_kolibri_sdk.sh
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      - name: Native compiler cache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: native-${{ hashFiles('.gitmodules', 'native/*/src/main/cpp/**', 'native/*/build.gradle.kts') }}
+          restore-keys: native-
+          max-size: 500M
+
+      - name: Point CMake at ccache
+        run: echo "KOMET_CCACHE=$(which ccache)" >> "$GITHUB_ENV"
+
+      - name: Version
+        id: version
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            name="${GITHUB_REF_NAME#v}"
+          else
+            name="${{ inputs.version }}"
+            name="${name#v}"
+          fi
+          # "v0.6.0" typed by hand made the tag vv0.6.0, a version no update check could read.
+          if ! echo "$name" | grep -Eq '^[0-9]+(\.[0-9]+)*(-[A-Za-z0-9.]+)?$'; then
+            echo "::error::'$name' is not a version like 0.6.0"
+            exit 1
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "tag=v$name" >> "$GITHUB_OUTPUT"
+          echo "code=$(( $(git rev-list --count HEAD) + 1000 ))" >> "$GITHUB_OUTPUT"
+
+      - name: Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KOMET_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::KOMET_KEYSTORE_BASE64 is not set; a release must not be signed with the debug key"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/komet.jks"
+
+      - name: Assemble release
+        env:
+          KOMET_KEYSTORE: ${{ runner.temp }}/komet.jks
+          KOMET_KEYSTORE_PASSWORD: ${{ secrets.KOMET_KEYSTORE_PASSWORD }}
+          KOMET_KEY_ALIAS: ${{ secrets.KOMET_KEY_ALIAS }}
+          KOMET_KEY_PASSWORD: ${{ secrets.KOMET_KEY_PASSWORD }}
+          KOMET_UPDATE_URL: ${{ secrets.KOMET_UPDATE_URL }}
+        run: >
+          ./gradlew :app:assembleRelease --stacktrace
+          -Pkomet.versionName=${{ steps.version.outputs.name }}
+          -Pkomet.versionCode=${{ steps.version.outputs.code }}
+
+      - name: Name the APKs
+        run: |
+          mkdir dist
+          for apk in app/build/outputs/apk/release/*.apk; do
+            abi=$(basename "$apk" .apk | sed 's/^app-//; s/-release$//')
+            cp "$apk" "dist/komet-${{ steps.version.outputs.name }}-$abi.apk"
+          done
+          ls -l dist
+
+      # What's new: the annotation of the tag (`git tag -a v0.4.0 -m "…"`), shown in the app's
+      # update sheet and on the GitHub release. checkout turns the tag that started the run into a
+      # lightweight one, whose "contents" are the commit message, so the tag is fetched again; a
+      # lightweight tag (or a run by hand) gives no notes and the release generates its own.
+      - name: Release notes
+        run: |
+          tag="${{ steps.version.outputs.tag }}"
+          : > "$RUNNER_TEMP/notes.txt"
+          git fetch --force origin "refs/tags/$tag:refs/tags/$tag" 2>/dev/null || true
+          if [ "$(git cat-file -t "$tag" 2>/dev/null)" = tag ]; then
+            git tag -l --format='%(contents:subject)%0a%0a%(contents:body)' "$tag" > "$RUNNER_TEMP/notes.txt"
+          fi
+          cat "$RUNNER_TEMP/notes.txt"
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ steps.version.outputs.tag }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/*.apk --clobber
+          elif [ -n "$(tr -d '[:space:]' < "$RUNNER_TEMP/notes.txt")" ]; then
+            gh release create "$tag" dist/*.apk --title "Komet ${{ steps.version.outputs.name }}" --notes-file "$RUNNER_TEMP/notes.txt" --target "${{ github.sha }}"
+          else
+            gh release create "$tag" dist/*.apk --title "Komet ${{ steps.version.outputs.name }}" --generate-notes --target "${{ github.sha }}"
+          fi
+
+      # The in-app updater reads <KOMET_UPDATE_URL>/latest.json. The APKs go up first, then the
+      # manifest (no-cache), so it never names a file that is not there yet. Skipped while the
+      # bucket is not configured.
+      - name: Publish to S3
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.KOMET_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.KOMET_S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.KOMET_S3_REGION || 'us-east-1' }}
+          S3_BUCKET: ${{ secrets.KOMET_S3_BUCKET }}
+          S3_PREFIX: ${{ secrets.KOMET_S3_PREFIX }}
+          S3_ENDPOINT: ${{ secrets.KOMET_S3_ENDPOINT }}
+          S3_ACL: ${{ secrets.KOMET_S3_ACL }}
+          UPDATE_URL: ${{ secrets.KOMET_UPDATE_URL }}
+        run: |
+          if [ -z "$S3_BUCKET" ] || [ -z "$S3_PREFIX" ] || [ -z "$UPDATE_URL" ]; then
+            echo "::notice::S3 is not configured; the update manifest is not published"
+            exit 0
+          fi
+          version="${{ steps.version.outputs.name }}"
+          python3 tool/update_manifest.py --dir dist --version "$version" \
+            --build "${{ steps.version.outputs.code }}" --base-url "$UPDATE_URL" \
+            --notes-file "$RUNNER_TEMP/notes.txt" --out "$RUNNER_TEMP/latest.json"
+          extra=()
+          [ -n "$S3_ENDPOINT" ] && extra+=(--endpoint-url "$S3_ENDPOINT")
+          [ -n "$S3_ACL" ] && extra+=(--acl "$S3_ACL")
+          aws s3 cp dist/ "s3://$S3_BUCKET/$S3_PREFIX/$version/" --recursive \
+            --exclude '*' --include '*.apk' --content-type application/vnd.android.package-archive "${extra[@]}"
+          # A fix for an older line (0.5.1 after 0.6.0) gets its APKs but must not take latest.json
+          # back: users of 0.5.x would be offered 0.5.1 and never 0.6.0 again.
+          if aws s3 cp "s3://$S3_BUCKET/$S3_PREFIX/latest.json" "$RUNNER_TEMP/current.json" "${extra[@]}" >/dev/null 2>&1 &&
+            ! python3 tool/update_manifest.py --newer "$RUNNER_TEMP/latest.json" --than "$RUNNER_TEMP/current.json"; then
+            echo "::notice::latest.json already names a newer version; it is left as it is"
+            exit 0
+          fi
+          aws s3 cp "$RUNNER_TEMP/latest.json" "s3://$S3_BUCKET/$S3_PREFIX/latest.json" \
+            --cache-control no-cache --content-type application/json "${extra[@]}"

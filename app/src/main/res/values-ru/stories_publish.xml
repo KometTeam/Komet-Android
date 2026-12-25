@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="story_discard_title">Удалить этот черновик и вернуться к камере?</string>
+    <string name="story_discard">Удалить черновик</string>
+    <string name="story_publish_title">Новая история</string>
+    <string name="story_publish_audience">Кто сможет видеть историю?</string>
+    <string name="story_publish_photo_video">Фото или видео</string>
+    <string name="story_publish_choose_media">Выбрать файл</string>
+    <string name="story_publish_preview_failed">Не удалось открыть выбранный файл</string>
+    <string name="story_publish_crop">Кадрировать</string>
+    <string name="story_publish_draw">Нарисовать</string>
+    <string name="story_publish_adjust">Настроить цвет</string>
+    <string name="story_publish_failed">Не удалось опубликовать историю</string>
+    <string name="story_publish_hours">На %1$d ч</string>
+    <string name="story_publish_excluded_count">Скрыть от (%1$d)</string>
+    <string name="story_publish_loading_exclusions">Загрузка исключений…</string>
+    <string name="story_publish_retry_exclusions">Загрузить исключения снова</string>
+    <string name="story_publish_pick_limit">Выберите видео длительностью до %1$d с.</string>
+    <string name="story_publish_trim">Перед публикацией сократите видео до %1$d с.</string>
+    <string name="story_publish_text">Текстовая история</string>
+    <string name="story_publish_background">Цвет фона</string>
+    <string name="story_publish_limit">Достигнут лимит активных историй для аккаунта.</string>
+    <string name="story_publish_check">Подтверждение публикации ещё не получено. Нажмите «Опубликовать» для проверки.</string>
+    <string name="story_publish_choose_exclusions">Выбрать, от кого скрыть историю</string>
+</resources>

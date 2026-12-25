@@ -1,0 +1,17 @@
+<resources>
+    <string name="story_edit_audience">Who can see this story?</string>
+    <string name="story_audience_conflict">The exclusion list changed on another device. Reload it to continue.</string>
+    <string name="story_audience_read_failed">Could not load the current audience settings.</string>
+    <string name="story_audience_reload">Reload settings</string>
+    <string name="story_report_default">Use the default report reason</string>
+    <string name="story_stats_views">Views</string>
+    <string name="story_stats_reactions">Reactions</string>
+    <string name="story_stats_no_views">No views yet</string>
+    <string name="story_stats_no_reactions">No reactions yet</string>
+    <string name="story_reply_hint">Reply to story</string>
+    <string name="story_like">Like story</string>
+    <string name="story_statistics_title">Story activity</string>
+    <string name="story_next">Next story</string>
+    <string name="story_previous">Previous story</string>
+    <string name="story_position">Story %1$d of %2$d</string>
+</resources>

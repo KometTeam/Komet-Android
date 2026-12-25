@@ -1,0 +1,17 @@
+<resources>
+    <string name="story_edit_audience">Кто может видеть историю?</string>
+    <string name="story_audience_conflict">Список исключений изменился на другом устройстве. Загрузите его заново, чтобы продолжить.</string>
+    <string name="story_audience_read_failed">Не удалось загрузить текущие настройки аудитории.</string>
+    <string name="story_audience_reload">Загрузить настройки заново</string>
+    <string name="story_report_default">Отправить с причиной по умолчанию</string>
+    <string name="story_stats_views">Просмотры</string>
+    <string name="story_stats_reactions">Реакции</string>
+    <string name="story_stats_no_views">Пока нет просмотров</string>
+    <string name="story_stats_no_reactions">Пока нет реакций</string>
+    <string name="story_reply_hint">Ответить на историю</string>
+    <string name="story_like">Нравится</string>
+    <string name="story_statistics_title">Статистика истории</string>
+    <string name="story_next">Следующая история</string>
+    <string name="story_previous">Предыдущая история</string>
+    <string name="story_position">История %1$d из %2$d</string>
+</resources>

@@ -1,0 +1,9 @@
+[submodule "external/crypto-core"]
+	path = external/crypto-core
+	url = https://github.com/KometTeam/crypto-core.git
+[submodule "external/opus"]
+	path = external/opus
+	url = https://github.com/xiph/opus.git
+[submodule "external/kolibri-sdk"]
+	path = external/kolibri-sdk
+	url = https://github.com/KometTeam/kolibri-sdk.git

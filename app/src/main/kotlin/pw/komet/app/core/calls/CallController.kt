@@ -1,0 +1,219 @@
+package pw.komet.app.core.calls
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** One call's audio in both directions, as the SDK hands it over ([kolibri.sdk.CallAudio]). */
+interface CallStream {
+    /** The conversation id once the call is up: ringing for an outgoing call, answered for an incoming one. */
+    suspend fun started(): String
+
+    val audio: Flow<ShortArray>
+
+    fun write(samples: ShortArray): Boolean
+
+    fun setMuted(muted: Boolean)
+
+    fun close()
+}
+
+interface CallBackend {
+    fun call(userId: Long, video: Boolean): CallStream
+
+    fun answer(conversationId: String): CallStream
+
+    suspend fun reject(conversationId: String)
+
+    suspend fun hangUp(conversationId: String?)
+}
+
+/** The microphone and the loudspeaker of a call; started once the other side is there. */
+interface CallMedia {
+    fun start(stream: CallStream)
+
+    fun stop()
+}
+
+enum class CallPhase { Incoming, Requesting, Ringing, Connecting, Active, Ended }
+
+enum class CallEnd { HungUp, Declined, Busy, NoAnswer, Missed, Failed }
+
+data class CallState(
+    val key: Long,
+    val peerId: Long,
+    val outgoing: Boolean,
+    val video: Boolean,
+    val phase: CallPhase,
+    val conversationId: String? = null,
+    val connectedAt: Long? = null,
+    val muted: Boolean = false,
+    val peerMuted: Boolean = false,
+    val stats: CallStats? = null,
+    val end: CallEnd? = null,
+    val country: String? = null,
+    val inContacts: Boolean? = null,
+) {
+    val live: Boolean get() = phase != CallPhase.Ended
+    val quality: CallQuality? get() = stats?.quality
+}
+
+/**
+ * One call at a time, from the first ring to the line going quiet: what the screen, the
+ * notification and the service follow. A call that ends stays [CallPhase.Ended] for
+ * [lingerMillis], so its screen can say so, then the state clears.
+ */
+class CallController(
+    private val scope: CoroutineScope,
+    private val backend: CallBackend,
+    private val media: CallMedia,
+    private val clock: () -> Long,
+    private val lingerMillis: Long = 1_500,
+) {
+    private val _state = MutableStateFlow<CallState?>(null)
+    val state: StateFlow<CallState?> = _state.asStateFlow()
+
+    private var stream: CallStream? = null
+    private var starting: Job? = null
+    private var clearing: Job? = null
+    private var keys = 0L
+
+    fun call(peerId: Long, video: Boolean = false): Boolean {
+        if (_state.value?.live == true) return false
+        val key = begin(CallState(++keys, peerId, outgoing = true, video = video, phase = CallPhase.Requesting))
+        val opened = runCatching { backend.call(peerId, video) }.getOrElse { return end(key, CallEnd.Failed).let { true } }
+        stream = opened
+        starting = scope.launch {
+            val id = try {
+                opened.started()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                end(key, CallEnd.Failed)
+                return@launch
+            }
+            update(key) { if (it.phase == CallPhase.Requesting) it.copy(conversationId = id, phase = CallPhase.Ringing) else it }
+        }
+        return true
+    }
+
+    fun answer() {
+        val current = _state.value?.takeIf { it.phase == CallPhase.Incoming } ?: return
+        val id = current.conversationId ?: return
+        val opened = runCatching { backend.answer(id) }.getOrElse { return end(current.key, CallEnd.Failed) }
+        stream = opened
+        update(current.key) { it.copy(phase = CallPhase.Connecting) }
+        media.start(opened)
+        starting = scope.launch {
+            try {
+                opened.started()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                end(current.key, CallEnd.Failed)
+                return@launch
+            }
+            update(current.key) { if (it.phase == CallPhase.Connecting) connected(it) else it }
+        }
+    }
+
+    fun decline() {
+        val current = _state.value?.takeIf { it.phase == CallPhase.Incoming } ?: return
+        val id = current.conversationId
+        end(current.key, CallEnd.Declined)
+        if (id != null) scope.launch { runCatching { backend.reject(id) } }
+    }
+
+    fun hangUp() {
+        val current = _state.value?.takeIf { it.live } ?: return
+        if (current.phase == CallPhase.Incoming) return decline()
+        val id = current.conversationId
+        end(current.key, CallEnd.HungUp)
+        scope.launch { runCatching { backend.hangUp(id) } }
+    }
+
+    fun setMuted(muted: Boolean) {
+        val current = _state.value?.takeIf { it.live } ?: return
+        runCatching { stream?.setMuted(muted) }
+        update(current.key) { it.copy(muted = muted) }
+    }
+
+    fun onEvent(event: CallEvent) {
+        val current = _state.value
+        if (event is CallEvent.Incoming) {
+            if (current?.conversationId == event.conversationId) return
+            if (current?.live == true) {
+                scope.launch { runCatching { backend.reject(event.conversationId) } }
+                return
+            }
+            begin(
+                CallState(
+                    ++keys,
+                    event.callerId,
+                    outgoing = false,
+                    video = event.video,
+                    phase = CallPhase.Incoming,
+                    conversationId = event.conversationId,
+                    country = event.country,
+                    inContacts = event.inContacts,
+                ),
+            )
+            return
+        }
+        if (current == null || !current.live || current.conversationId != event.conversationId) return
+        when (event) {
+            is CallEvent.Accepted -> if (current.outgoing && current.phase in RINGING) {
+                stream?.let(media::start)
+                update(current.key) { connected(it) }
+            }
+            is CallEvent.Ended -> end(current.key, endOf(current, event.reason))
+            is CallEvent.PeerMuted -> update(current.key) { it.copy(peerMuted = event.muted) }
+            is CallEvent.Quality -> update(current.key) { it.copy(stats = event.stats) }
+            is CallEvent.Incoming -> Unit
+        }
+    }
+
+    private fun connected(state: CallState) = state.copy(phase = CallPhase.Active, connectedAt = state.connectedAt ?: clock())
+
+    private fun begin(state: CallState): Long {
+        clearing?.cancel()
+        _state.value = state
+        return state.key
+    }
+
+    private fun end(key: Long, reason: CallEnd) {
+        if (_state.value?.key != key || _state.value?.live != true) return
+        starting?.cancel()
+        media.stop()
+        stream?.let { runCatching { it.close() } }
+        stream = null
+        update(key) { it.copy(phase = CallPhase.Ended, end = reason) }
+        clearing = scope.launch {
+            delay(lingerMillis)
+            _state.update { if (it?.key == key) null else it }
+        }
+    }
+
+    private inline fun update(key: Long, crossinline change: (CallState) -> CallState) {
+        _state.update { if (it?.key == key) change(it) else it }
+    }
+
+    private companion object {
+        val RINGING = setOf(CallPhase.Requesting, CallPhase.Ringing)
+
+        fun endOf(state: CallState, reason: String?): CallEnd = when (reason?.uppercase()) {
+            "REJECTED" -> if (state.outgoing) CallEnd.Declined else CallEnd.Missed
+            "BUSY" -> CallEnd.Busy
+            "TIMEOUT", "MISSED" -> if (state.outgoing) CallEnd.NoAnswer else CallEnd.Missed
+            "CANCELED" -> if (state.phase == CallPhase.Incoming) CallEnd.Missed else CallEnd.HungUp
+            else -> if (state.phase == CallPhase.Incoming) CallEnd.Missed else CallEnd.HungUp
+        }
+    }
+}

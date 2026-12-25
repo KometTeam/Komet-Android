@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="story_share_loading_settings">Loading publication settings…</string>
+    <string name="story_share_title">Share story</string>
+    <string name="story_share_duration">Story duration</string>
+    <string name="story_share_publishing">Publishing…</string>
+</resources>

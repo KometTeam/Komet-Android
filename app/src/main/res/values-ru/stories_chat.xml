@@ -1,0 +1,5 @@
+<resources>
+    <string name="story_link_blocked">Эта ссылка заблокирована в целях безопасности</string>
+    <string name="story_link_sticker">Наклейка со ссылкой</string>
+    <string name="story_link_label">Подпись (необязательно)</string>
+</resources>

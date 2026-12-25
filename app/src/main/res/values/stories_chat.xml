@@ -1,0 +1,5 @@
+<resources>
+    <string name="story_link_blocked">This link was blocked for your safety</string>
+    <string name="story_link_sticker">Link sticker</string>
+    <string name="story_link_label">Label (optional)</string>
+</resources>

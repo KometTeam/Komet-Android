@@ -1,0 +1,20 @@
+*.iml
+.gradle/
+.kotlin/
+.idea/
+.DS_Store
+build/
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+*.jks
+*.keystore
+.claude/settings.local.json
+
+# Internal notes, kept on disk only
+CLAUDE.md
+KNOWN_ISSUES.md
+KOLIBRI_SDK_*.md
+PORTING_PLAN.md
+.codex-attachments/
