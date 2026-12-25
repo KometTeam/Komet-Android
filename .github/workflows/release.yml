@@ -149,6 +149,13 @@ jobs:
           fi
           cat "$RUNNER_TEMP/notes.txt"
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: komet-${{ steps.version.outputs.name }}
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -156,10 +163,17 @@ jobs:
           tag="${{ steps.version.outputs.tag }}"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/*.apk --clobber
-          elif [ -n "$(tr -d '[:space:]' < "$RUNNER_TEMP/notes.txt")" ]; then
-            gh release create "$tag" dist/*.apk --title "Komet ${{ steps.version.outputs.name }}" --notes-file "$RUNNER_TEMP/notes.txt" --target "${{ github.sha }}"
           else
-            gh release create "$tag" dist/*.apk --title "Komet ${{ steps.version.outputs.name }}" --generate-notes --target "${{ github.sha }}"
+            # A tag already pushed is named alone: with --target the API refuses the workflow's token
+            # whenever the tagged commit changes a workflow file.
+            target=()
+            git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null || target=(--target "${{ github.sha }}")
+            if [ -n "$(tr -d '[:space:]' < "$RUNNER_TEMP/notes.txt")" ]; then
+              notes=(--notes-file "$RUNNER_TEMP/notes.txt")
+            else
+              notes=(--generate-notes)
+            fi
+            gh release create "$tag" dist/*.apk --title "Komet ${{ steps.version.outputs.name }}" "${notes[@]}" "${target[@]}"
           fi
 
       # The in-app updater reads <KOMET_UPDATE_URL>/latest.json. The APKs go up first, then the
