@@ -1,5 +1,6 @@
 package pw.komet.app.frontend.chats.info
 
+import pw.komet.app.frontend.calls.call.rememberCallsReachable
 import pw.komet.app.frontend.calls.call.rememberStartCall
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.DropdownMenu
@@ -484,6 +485,7 @@ fun ChatInfoScreen(
                 type = type,
                 bot = peer?.bot == true,
                 callable = fallback?.isSavedMessages != true && chatId != 0L && startCall != null,
+                callEnabled = rememberCallsReachable(),
                 canAddContact = peer != null &&
                     !peer.saved && !peer.bot && !peer.deleted &&
                     peer.id != account.accountId,
@@ -1054,6 +1056,7 @@ private fun ProfileActions(
     bot: Boolean,
     /** Saved messages is the account itself: there is nobody to call. */
     callable: Boolean = true,
+    callEnabled: Boolean = true,
     canAddContact: Boolean,
     addingContact: Boolean,
     expandedStyle: Boolean = false,
@@ -1103,8 +1106,8 @@ private fun ProfileActions(
                 ProfileAction(
                     Symbols.call,
                     stringResource(R.string.contact_profile_action_call),
-                    onCall,
-                    Modifier.weight(1f),
+                    { if (callEnabled) onCall() },
+                    Modifier.weight(1f).graphicsLayer { alpha = if (callEnabled) 1f else 0.38f },
                     containerColor,
                     contentColor,
                     labelColor,

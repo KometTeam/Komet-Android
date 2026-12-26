@@ -1,5 +1,6 @@
 package pw.komet.app.frontend.chats.chat.note
 
+import pw.komet.app.ui.format.formatDurationMillis
 import pw.komet.app.frontend.widgets.LayoutRef
 import pw.komet.app.frontend.chats.chat.autoplay.AutoplayClip
 import pw.komet.app.frontend.chats.chat.autoplay.AutoplaySurface
@@ -416,10 +417,7 @@ private suspend fun AwaitPointerEventScope.awaitRelease(id: PointerId) {
 }
 
 /** "m:ss", as the original's `formatSecondsMmSs`. */
-private fun formatClock(ms: Long): String {
-    val seconds = (ms / 1000).coerceAtLeast(0)
-    return "%d:%02d".format(seconds / 60, seconds % 60)
-}
+private fun formatClock(ms: Long): String = formatDurationMillis(ms)
 
 private val BASE_SIZE = 210.dp
 private const val EXPANDED_SCALE = 1.7f

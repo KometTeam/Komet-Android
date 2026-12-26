@@ -1,5 +1,6 @@
 package pw.komet.app.frontend.calls
 
+import pw.komet.app.frontend.calls.call.rememberCallsReachable
 import pw.komet.app.frontend.calls.call.rememberStartCall
 import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.tween
@@ -65,6 +66,7 @@ fun CallsScreen(bottomContentPadding: Dp, onBack: (() -> Unit)? = null) {
     val account = LocalAccountSession.current
     val showNotification = LocalShowNotification.current
     val startCall = rememberStartCall()
+    val reachable = rememberCallsReachable()
     val viewModel = viewModel { CallsViewModel(account) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -138,6 +140,7 @@ fun CallsScreen(bottomContentPadding: Dp, onBack: (() -> Unit)? = null) {
                         ),
                         onDelete = { deleted += item.entry.id },
                         onCallBack = { startCall?.invoke(item.entry.peerId) ?: showNotification(notPorted) },
+                        callEnabled = reachable,
                     )
                 }
             }
@@ -175,6 +178,7 @@ private fun CallItem(
     modifier: Modifier = Modifier,
     onDelete: () -> Unit,
     onCallBack: () -> Unit,
+    callEnabled: Boolean = true,
 ) {
     val cs = MaterialTheme.colorScheme
     val call = item.entry
@@ -200,7 +204,7 @@ private fun CallItem(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onCallBack)
+            .clickable(enabled = callEnabled, onClick = onCallBack)
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -276,6 +280,7 @@ private fun CallItem(
                         text = { Text(stringResource(R.string.calls_call_back), color = cs.onSurface) },
                         leadingIcon = { SymbolIcon(Symbols.call, color = cs.onSurface, size = 20.dp) },
                         onClick = { menuOpen = false; onCallBack() },
+                        enabled = callEnabled,
                     )
                 }
             }

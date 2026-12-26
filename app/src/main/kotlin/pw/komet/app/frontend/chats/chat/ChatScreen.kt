@@ -1,5 +1,6 @@
 package pw.komet.app.frontend.chats.chat
 
+import pw.komet.app.frontend.calls.call.rememberCallsReachable
 import pw.komet.app.frontend.calls.call.rememberStartCall
 import pw.komet.app.backend.sdk.SdkRuntime
 import pw.komet.app.data.chats.ButtonPress
@@ -2054,8 +2055,9 @@ private fun ChatHeaderBar(
                 }
             }
             if (meta?.type == "DIALOG" && !meta.isSavedMessages && onCall != null) {
-                IconButton(onClick = onCall) {
-                    SymbolIcon(Symbols.call, color = cs.onSurface)
+                val reachable = rememberCallsReachable()
+                IconButton(onClick = onCall, enabled = reachable) {
+                    SymbolIcon(Symbols.call, color = if (reachable) cs.onSurface else cs.onSurface.copy(alpha = DisabledAlpha))
                 }
             }
             ChatOverflowMenu(controller, onSearch)
@@ -2064,6 +2066,7 @@ private fun ChatHeaderBar(
 }
 
 private val NarrowHeader = 400.dp
+private const val DisabledAlpha = 0.38f
 
 @Composable
 private fun chatFallbackTitle(isSavedMessages: Boolean): String = stringResource(

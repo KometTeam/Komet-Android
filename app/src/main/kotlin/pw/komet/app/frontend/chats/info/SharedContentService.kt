@@ -182,7 +182,7 @@ private fun parseSharedItem(
             ?: attach.thumbnail?.ifEmpty { null },
         host = attach.host?.ifEmpty { null },
         size = attach.resolvedSize,
-        durationMs = if (duration in 1..86_400) duration * 1000L else duration,
+        durationMs = duration,
         fileId = attach.resolvedFileId,
     )
 }

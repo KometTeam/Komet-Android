@@ -1,5 +1,6 @@
 package pw.komet.app.frontend.chats.info
 
+import pw.komet.app.ui.format.formatDurationMillis
 import pw.komet.app.frontend.chats.chat.rememberMediaImage
 import android.content.Intent
 import android.net.Uri
@@ -482,10 +483,7 @@ private fun monthGroups(
     }.toList()
 }
 
-private fun formatDuration(value: Long): String {
-    val seconds = (value / 1000L).coerceAtLeast(0L)
-    return "%d:%02d".format(seconds / 60L, seconds % 60L)
-}
+private fun formatDuration(value: Long): String = formatDurationMillis(value)
 
 /** A row whose size the server left out reads as a plain file, not as "0 B". */
 @Composable

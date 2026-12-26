@@ -1,5 +1,6 @@
 package pw.komet.app.frontend.chats.chat.voice
 
+import pw.komet.app.ui.format.formatSeconds
 import pw.komet.app.R
 
 import pw.komet.app.core.config.ChatPreferences
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -117,7 +119,7 @@ internal fun VoiceContent(
         }
         Spacer(Modifier.height(2.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.widthIn(min = 32.dp), contentAlignment = Alignment.Center) {
                 val shownSeconds by remember(playback, voice.audioId, voice.durationMs) {
                     derivedStateOf {
                         val position = playback.positionOf(voice)
@@ -125,7 +127,7 @@ internal fun VoiceContent(
                     }
                 }
                 Text(
-                    text = "%d:%02d".format(shownSeconds / 60, shownSeconds % 60),
+                    text = formatSeconds(shownSeconds),
                     color = textColor.copy(alpha = 0.7f),
                     fontSize = 11.sp,
                     lineHeight = 13.2.sp,

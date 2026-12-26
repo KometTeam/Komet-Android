@@ -1,5 +1,7 @@
 package pw.komet.app.frontend.calls.call
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import pw.komet.app.backend.Api
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -51,4 +53,11 @@ fun rememberStartCall(): ((peerId: Long) -> Unit)? {
             }
         }
     }
+}
+
+/** A call needs the server: every call button is disabled while the account is not signed in on a connection. */
+@Composable
+fun rememberCallsReachable(): Boolean {
+    val authorized by Api.authorized.collectAsStateWithLifecycle()
+    return authorized
 }

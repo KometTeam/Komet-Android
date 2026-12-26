@@ -79,7 +79,7 @@ class SharedContentServiceTest {
                         ContentAttachmentPayload(
                             type = "AUDIO",
                             audioId = JsonPrimitive(43L),
-                            duration = JsonPrimitive(9L),
+                            duration = JsonPrimitive(37_120L),
                             fileUrl = "https://example.invalid/voice.ogg",
                         ),
                     ),
@@ -93,7 +93,7 @@ class SharedContentServiceTest {
         assertEquals("synthetic.pdf", file.title)
         assertEquals(42L, file.fileId)
         assertEquals(4096L, file.size)
-        assertEquals(9_000L, voice.durationMs)
+        assertEquals(37_120L, voice.durationMs)
         assertEquals("https://example.invalid/voice.ogg", voice.url)
     }
 }

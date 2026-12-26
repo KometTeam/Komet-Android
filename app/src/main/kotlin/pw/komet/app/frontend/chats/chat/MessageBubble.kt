@@ -1,5 +1,6 @@
 package pw.komet.app.frontend.chats.chat
 
+import pw.komet.app.ui.format.formatDurationMillis
 import pw.komet.app.data.contacts.ContactRef
 import pw.komet.app.frontend.widgets.LayoutRef
 import pw.komet.app.ui.theme.AvatarFill
@@ -1383,10 +1384,7 @@ private fun singleMediaSize(m: MediaAttach, maxBubbleWidth: Dp, captioned: Boole
 
 private val CaptionedMediaMinWidth = 200.dp
 
-private fun formatDuration(ms: Long): String {
-    val totalSeconds = (ms / 1000).toInt()
-    return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
-}
+private fun formatDuration(ms: Long): String = formatDurationMillis(ms)
 
 // ---- shared pieces ----
 

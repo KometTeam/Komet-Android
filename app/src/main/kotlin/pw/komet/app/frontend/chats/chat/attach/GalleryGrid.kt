@@ -1,5 +1,6 @@
 package pw.komet.app.frontend.chats.chat.attach
 
+import pw.komet.app.ui.format.formatDurationMillis
 import pw.komet.app.frontend.widgets.TraceScroll
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -294,10 +295,7 @@ private fun LimitedAccessBanner(onPickMore: () -> Unit) {
     }
 }
 
-internal fun formatDurationMmSs(ms: Long): String {
-    val totalSeconds = (ms / 1000).toInt()
-    return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
-}
+internal fun formatDurationMmSs(ms: Long): String = formatDurationMillis(ms)
 
 /** The tiles own their gesture; a ripple under a photo is not what the original draws. */
 internal fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier =
