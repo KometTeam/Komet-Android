@@ -19,6 +19,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -69,7 +70,7 @@ import pw.komet.app.data.crypto.Encryption
 import pw.komet.app.data.crypto.MAX_ENCRYPTED_MESSAGE_LENGTH
 import java.io.File
 
-enum class EncryptionFailure { NoKey, TooLong, Failed, PhotoNoKey, PhotoFailed, VideoRefused, FileRefused }
+enum class EncryptionFailure { NoKey, TooLong, AwaitingPeer, Failed, PhotoNoKey, PhotoFailed, VideoRefused, FileRefused }
 
 enum class PinResult { Pinned, Unpinned, Failed }
 
@@ -297,8 +298,9 @@ class ChatController(
             window.flatMapLatest { messageDao.observeLatest(myId, chatId, it) },
             outbox.observeChat(chatId),
             crypto.revision,
-        ) { stored, pending, revision ->
-            val history = parseRows(stored.asReversed(), revision)
+            snapshotFlow { dialogPeer },
+        ) { stored, pending, revision, peer ->
+            val history = parseRows(stored.asReversed(), revision to peer)
             history + pending.filterNot { outbox.wasAnswered(it.cid) }.map { decrypted(pendingMessage(it)) }
         }.flowOn(Dispatchers.Default).collect { merged ->
             messages = merged
@@ -312,7 +314,7 @@ class ChatController(
      * window. Storing unchanged history — every history page and every reconnect rewrites
      * rows the cache already holds — would otherwise rebuild every visible bubble.
      */
-    private suspend fun parseRows(rows: List<MessageEntity>, revision: Int): List<ChatMessage> {
+    private suspend fun parseRows(rows: List<MessageEntity>, revision: Any): List<ChatMessage> {
         if (parsedRevision != revision) {
             parsedRevision = revision
             parsed = emptyMap()
@@ -335,10 +337,15 @@ class ChatController(
      * Ciphertext is what the outbox and the cache hold, so the plaintext is produced here,
      * once per row, and travels with the memoised message the bubble renders.
      */
+    /** A dialog's other side: only its texts may start or move an end-to-end session. */
+    private val dialogPeer: Long?
+        get() = meta?.takeIf { it.type == "DIALOG" }?.otherId?.takeIf { it > 0 && it != myId }
+
     private suspend fun decrypted(message: ChatMessage): ChatMessage {
-        if (!crypto.isEnabled(chatId)) return message
+        val peer = dialogPeer
+        if (peer == null && !crypto.isEnabled(chatId) && !crypto.e2ee.isOn(chatId)) return message
         val reply = message.reply?.let { quote ->
-            when (val text = crypto.decrypt(chatId, quote.text)) {
+            when (val text = crypto.decrypt(chatId, quote.text, quote.senderId, peer)) {
                 is Decryption.Text -> quote.copy(
                     text = text.value,
                     formats = emptyList(),
@@ -352,7 +359,7 @@ class ChatController(
                 Decryption.Plain -> quote
             }
         }
-        return when (val text = crypto.decrypt(chatId, message.text)) {
+        return when (val text = crypto.decrypt(chatId, message.text, message.senderId, peer)) {
             is Decryption.Text -> message.copy(
                 text = text.value,
                 formats = emptyList(),
@@ -517,7 +524,7 @@ class ChatController(
     private val encryptedSearch = EncryptedSearch { before, limit ->
         messageDao.before(account.accountId, chatId, before, limit).mapNotNull { row ->
             val message = parseChatMessage(ChatEntityMapper.toMessagePayload(row)) ?: return@mapNotNull null
-            val text = when (val opened = crypto.decrypt(chatId, message.text)) {
+            val text = when (val opened = crypto.decrypt(chatId, message.text, message.senderId, dialogPeer)) {
                 is Decryption.Text -> opened.value
                 Decryption.Plain -> message.text
                 Decryption.WrongKey -> null
@@ -926,6 +933,11 @@ class ChatController(
      * fails stops the rest, so nothing goes out in an order the sender did not see.
      */
     private fun sendEncrypted(context: Context, attachments: List<PendingAttachment>, caption: String) {
+        if (crypto.e2ee.isActive(chatId)) {
+            PickedMediaStore.release(attachments)
+            encryptionFailure = EncryptionFailure.PhotoFailed
+            return
+        }
         val photos = attachments.filter { it.kind == PendingAttachmentKind.PHOTO }
         val refused = attachments - photos.toSet()
         PickedMediaStore.release(refused)
@@ -962,6 +974,8 @@ class ChatController(
                     withContext(Dispatchers.Main) { encryptionFailure = EncryptionFailure.TooLong }
                 }
                 Encryption.NoKey -> withContext(Dispatchers.Main) { encryptionFailure = EncryptionFailure.NoKey }
+                Encryption.TooLong -> withContext(Dispatchers.Main) { encryptionFailure = EncryptionFailure.TooLong }
+                Encryption.AwaitingPeer -> withContext(Dispatchers.Main) { encryptionFailure = EncryptionFailure.AwaitingPeer }
                 Encryption.Failed -> withContext(Dispatchers.Main) { encryptionFailure = EncryptionFailure.Failed }
             }
         }
@@ -1084,6 +1098,8 @@ class ChatController(
                 encryptionFailure = EncryptionFailure.TooLong
             }
             Encryption.NoKey -> encryptionFailure = EncryptionFailure.NoKey
+            Encryption.TooLong -> encryptionFailure = EncryptionFailure.TooLong
+            Encryption.AwaitingPeer -> encryptionFailure = EncryptionFailure.AwaitingPeer
             Encryption.Failed -> encryptionFailure = EncryptionFailure.Failed
         }
         restoreComposer(text, ranges)
@@ -1414,7 +1430,7 @@ class ChatController(
 
     /** Written and read only by the flow that maps stored rows, which runs serially. */
     private var parsed = emptyMap<String, Pair<String, ChatMessage>>()
-    private var parsedRevision = -1
+    private var parsedRevision: Any? = null
     private var fillingGap = false
 
     companion object {

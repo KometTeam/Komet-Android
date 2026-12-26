@@ -94,7 +94,7 @@ import pw.komet.app.R
 import pw.komet.app.data.complaints.ComplaintTarget
 import pw.komet.app.frontend.widgets.ComplaintCard
 import pw.komet.app.frontend.LocalAccountSession
-import pw.komet.app.frontend.chats.chat.ChatEncryptionScreen
+import pw.komet.app.frontend.chats.chat.pushEncryptionScreen
 import pw.komet.app.frontend.chats.chat.ChatScreen
 import pw.komet.app.frontend.chats.chat.viewer.AccountMediaViewerSource
 import pw.komet.app.frontend.chats.chat.viewer.MediaViewerOverlay
@@ -496,9 +496,7 @@ fun ChatInfoScreen(
                 onLeave = { confirming = ChatInfoConfirm.Leave },
                 encrypted = chatId in encryptedChats,
                 onEncryption = {
-                    navigator?.push("ChatEncryption") {
-                        ChatEncryptionScreen(chatId = chatId, onBack = { navigator.pop() })
-                    }
+                    pushEncryptionScreen(navigator, chatId, type)
                 },
                 onAddContact = addContact@{
                     val profile = details?.peer ?: return@addContact

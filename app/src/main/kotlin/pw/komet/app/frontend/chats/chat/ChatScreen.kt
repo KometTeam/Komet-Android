@@ -451,6 +451,7 @@ fun ChatScreen(
             when (failure) {
                 EncryptionFailure.NoKey -> R.string.chat_encryption_no_key
                 EncryptionFailure.TooLong -> R.string.chat_encryption_too_long
+                EncryptionFailure.AwaitingPeer -> R.string.e2ee_awaiting_peer
                 EncryptionFailure.Failed -> R.string.chat_encryption_failed
                 EncryptionFailure.PhotoNoKey -> R.string.chat_media_send_no_encryption_key
                 EncryptionFailure.PhotoFailed -> R.string.chat_media_send_photo_encrypt_failed
@@ -1367,6 +1368,9 @@ fun ChatScreen(
             }
         }
         if (!controller.search.active && !joinable && !botStartDue && !readOnlyChannel) {
+        if (controller.meta?.type == "DIALOG") {
+            E2eeBanner(chatId, controller.meta?.title.orEmpty()) { pushEncryptionScreen(navigator, chatId, "DIALOG") }
+        }
         MentionPanel(controller.mentions, onSelect = controller::insertMention)
         BotCommandPanel(botCommands) { command ->
             controller.onComposerChanged(TextFieldValue("/" + command.name))

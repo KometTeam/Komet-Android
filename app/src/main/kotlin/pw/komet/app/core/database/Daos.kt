@@ -284,6 +284,33 @@ interface SyncStateDao {
     suspend fun clear(accountId: Long)
 }
 
+@Dao
+interface E2eeDao {
+    @Query("SELECT * FROM e2ee_sessions WHERE accountId = :accountId")
+    suspend fun sessions(accountId: Long): List<E2eeSessionEntity>
+
+    @Query("SELECT * FROM e2ee_sessions WHERE accountId = :accountId AND chatId = :chatId")
+    suspend fun session(accountId: Long, chatId: Long): E2eeSessionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putSession(session: E2eeSessionEntity)
+
+    @Query("DELETE FROM e2ee_sessions WHERE accountId = :accountId AND chatId = :chatId")
+    suspend fun deleteSession(accountId: Long, chatId: Long)
+
+    @Query("SELECT * FROM e2ee_texts WHERE accountId = :accountId AND chatId = :chatId AND wire = :wire")
+    suspend fun text(accountId: Long, chatId: Long, wire: String): E2eeTextEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putText(text: E2eeTextEntity)
+
+    @Query("DELETE FROM e2ee_sessions WHERE accountId = :accountId")
+    suspend fun clearSessions(accountId: Long)
+
+    @Query("DELETE FROM e2ee_texts WHERE accountId = :accountId")
+    suspend fun clearTexts(accountId: Long)
+}
+
 /**
  * [MessageDao.markDeleted] in slices: the ids come from a server push, and SQLite refuses a
  * statement with more variables than it allows — a push naming tens of thousands of messages

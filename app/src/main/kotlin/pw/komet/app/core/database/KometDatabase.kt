@@ -20,8 +20,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ChatSettingsEntity::class,
         SyncStateEntity::class,
         WebAppValueEntity::class,
+        E2eeSessionEntity::class,
+        E2eeTextEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class KometDatabase : RoomDatabase() {
@@ -43,6 +45,8 @@ abstract class KometDatabase : RoomDatabase() {
 
     abstract fun webAppValues(): WebAppValueDao
 
+    abstract fun e2ee(): E2eeDao
+
     /** Drops everything an account owns; the account row itself goes last. */
     suspend fun eraseAccount(accountId: Long) = withTransaction {
         outbox().clear(accountId)
@@ -54,6 +58,8 @@ abstract class KometDatabase : RoomDatabase() {
         contacts().clear(accountId)
         syncState().clear(accountId)
         webAppValues().clear(accountId)
+        e2ee().clearSessions(accountId)
+        e2ee().clearTexts(accountId)
         accounts().delete(accountId)
     }
 
@@ -111,6 +117,23 @@ abstract class KometDatabase : RoomDatabase() {
             }
         }
 
+        /** End-to-end sessions of dialogs and the plaintexts their spent message keys gave. */
+        internal val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `e2ee_sessions` (`accountId` INTEGER NOT NULL, `chatId` INTEGER NOT NULL, " +
+                        "`peerId` INTEGER NOT NULL, `phase` TEXT NOT NULL, `state` BLOB, `peerPublic` BLOB, " +
+                        "`verified` INTEGER NOT NULL, `offerText` TEXT, `offerMessageId` TEXT, `updated` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`accountId`, `chatId`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `e2ee_texts` (`accountId` INTEGER NOT NULL, `chatId` INTEGER NOT NULL, " +
+                        "`wire` TEXT NOT NULL, `kind` INTEGER NOT NULL, `sealed` BLOB, " +
+                        "PRIMARY KEY(`accountId`, `chatId`, `wire`))",
+                )
+            }
+        }
+
         @Volatile
         private var instance: KometDatabase? = null
 
@@ -128,6 +151,7 @@ abstract class KometDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
+                    MIGRATION_7_8,
                 )
                 .build()
     }

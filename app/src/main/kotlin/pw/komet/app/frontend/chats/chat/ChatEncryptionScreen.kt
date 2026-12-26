@@ -68,7 +68,7 @@ fun ChatEncryptionScreen(chatId: Long, onBack: () -> Unit) {
 
     LaunchedEffect(chatId) {
         password = crypto.password(chatId).orEmpty()
-        enabled = crypto.isEnabled(chatId)
+        enabled = crypto.passwordEnabled(chatId)
         loading = false
     }
 

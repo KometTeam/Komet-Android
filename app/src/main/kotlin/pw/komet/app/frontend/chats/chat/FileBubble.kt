@@ -106,7 +106,7 @@ internal fun FileContent(
     val account = LocalAccountSession.current
     val showNotification = LocalShowNotification.current
     val wrongKey = stringResource(R.string.file_bubble_wrong_key)
-    val encryptedChats by account.crypto.encryptedChats.collectAsState()
+    val encryptedChats by account.crypto.passwordChats.collectAsState()
     val sealedPhoto = available && chatId in encryptedChats && EncryptedPhotos.holdsImage(file.name)
     val photoRequest = remember(chatId, message.id, file.fileId) {
         FileDownloadRequest(

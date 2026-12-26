@@ -133,7 +133,7 @@ internal fun ChatOverflowMenu(controller: ChatController, onSearch: () -> Unit) 
                     cs.onSurface,
                 ) {
                     close {
-                        navigator?.push("ChatEncryption") { ChatEncryptionScreen(chatId = chatId, onBack = { navigator.pop() }) }
+                        pushEncryptionScreen(navigator, chatId, type)
                     }
                 }
             }

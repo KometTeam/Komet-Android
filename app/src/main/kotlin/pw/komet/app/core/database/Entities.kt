@@ -152,3 +152,34 @@ data class WebAppValueEntity(
     val key: String,
     val value: String,
 )
+
+/**
+ * An end-to-end session of one dialog: its phase, the ratchet [state] sealed by the account's local
+ * key, the peer's identity key and whether it was checked in person.
+ */
+@Entity(tableName = "e2ee_sessions", primaryKeys = ["accountId", "chatId"])
+class E2eeSessionEntity(
+    val accountId: Long,
+    val chatId: Long,
+    val peerId: Long,
+    val phase: String,
+    val state: ByteArray?,
+    val peerPublic: ByteArray?,
+    val verified: Boolean,
+    val offerText: String?,
+    val offerMessageId: String?,
+    val updated: Long,
+)
+
+/**
+ * What one end-to-end ciphertext turned out to be, keyed by the ciphertext's hash: a message key
+ * is spent once, so the plaintext is kept, sealed by the account's local key.
+ */
+@Entity(tableName = "e2ee_texts", primaryKeys = ["accountId", "chatId", "wire"])
+class E2eeTextEntity(
+    val accountId: Long,
+    val chatId: Long,
+    val wire: String,
+    val kind: Int,
+    val sealed: ByteArray?,
+)

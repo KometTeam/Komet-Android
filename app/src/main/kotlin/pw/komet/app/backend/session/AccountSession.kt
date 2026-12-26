@@ -82,6 +82,7 @@ import pw.komet.app.data.chats.ScheduledRepository
 import pw.komet.app.data.contacts.ContactRepository
 import pw.komet.app.data.crypto.ChatCryptoService
 import pw.komet.app.data.crypto.EncryptedPhotos
+import pw.komet.app.data.crypto.SdkE2eeTransport
 import pw.komet.app.data.links.LinkResolver
 import pw.komet.app.data.chats.PollRepository
 import pw.komet.app.data.chats.SdkTranscriptionSource
@@ -166,6 +167,7 @@ class AccountSession(
     val searchSource: SearchSource = SdkSearchSource(sdk)
     val sharedContentSource: SharedContentSource = SdkSharedContent(sdk)
     val crypto = ChatCryptoService(accountId, database)
+        .also { it.e2ee.transport = SdkE2eeTransport(sdk, accountId, database, chats, messageActions) }
     val encryptedPhotos = EncryptedPhotos(scope, crypto)
     val notifier = MessageNotifier(context, scope, accountId, chats, contacts, crypto, privacy)
 

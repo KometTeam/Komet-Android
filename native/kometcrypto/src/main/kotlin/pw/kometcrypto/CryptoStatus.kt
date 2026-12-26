@@ -12,6 +12,15 @@ enum class CryptoStatus(private val code: Int) {
     BufferTooSmall(-7),
     InvalidArgument(-8),
     OutOfMemory(-9),
+    BadSignature(-10),
+    BadState(-11),
+    TooManySkipped(-12),
+    Replay(-13),
+    BadPeer(-14),
+    UnsupportedVersion(-15),
+    HandshakeMessage(-16),
+    TooLong(-17),
+    AwaitingPeer(-18),
     ;
 
     companion object {

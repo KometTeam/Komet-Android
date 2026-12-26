@@ -28,6 +28,11 @@ sealed interface Encryption {
 
     data object NoKey : Encryption
 
+    data object TooLong : Encryption
+
+    /** An end-to-end session moved from another device: the peer has to write once first. */
+    data object AwaitingPeer : Encryption
+
     data object Failed : Encryption
 }
 
@@ -64,13 +69,22 @@ class ChatCryptoService(
     database: KometDatabase,
     private val cipher: MessageCipher = NativeMessageCipher,
     secrets: SecretStorage = KeystoreSecretStorage,
+    e2eeCore: E2eeCore = NativeE2eeCore,
 ) {
     private val store = ChatEncryptionStore(accountId, database, secrets)
     private val keys = ConcurrentHashMap<Long, ByteArray>()
     private val derivation = Mutex()
     private val changes = MutableStateFlow(0)
+    private val encrypted = MutableStateFlow<Set<Long>>(emptySet())
 
-    val encryptedChats: StateFlow<Set<Long>> = store.encryptedChats
+    /** Dialogs' end-to-end sessions; the password mode below is what groups have. */
+    val e2ee = E2eeService(accountId, database, e2eeCore, secrets, onChange = ::changed)
+
+    /** Every chat that must not get plaintext: a password set, or a live end-to-end session. */
+    val encryptedChats: StateFlow<Set<Long>> = encrypted.asStateFlow()
+
+    /** Chats encrypted with a password only. */
+    val passwordChats: StateFlow<Set<Long>> = store.encryptedChats
 
     /**
      * Bumped whenever a key or a switch changes, so what is already on screen is decrypted
@@ -80,10 +94,18 @@ class ChatCryptoService(
 
     suspend fun hydrate() {
         store.hydrate()
+        e2ee.hydrate()
+        changed()
+    }
+
+    private fun changed() {
+        encrypted.value = store.encryptedChats.value + e2ee.activeChats()
         changes.value++
     }
 
-    fun isEnabled(chatId: Long): Boolean = store.isEnabled(chatId)
+    fun isEnabled(chatId: Long): Boolean = store.isEnabled(chatId) || e2ee.isActive(chatId)
+
+    fun passwordEnabled(chatId: Long): Boolean = store.isEnabled(chatId)
 
     suspend fun password(chatId: Long): String? = store.password(chatId)
 
@@ -96,7 +118,7 @@ class ChatCryptoService(
             store.save(chatId, password, enabled)
             keys.remove(chatId)
         }
-        changes.value++
+        changed()
     }
 
     /** Called when a chat opens, so the first message is not typed into a second of waiting. */
@@ -104,7 +126,16 @@ class ChatCryptoService(
         key(chatId)
     }
 
+    /** An end-to-end session goes first; a password-only chat seals with its key. */
     suspend fun encrypt(chatId: Long, plaintext: String): Encryption {
+        if (e2ee.isActive(chatId)) {
+            return when (val sealed = e2ee.encryptText(chatId, plaintext)) {
+                is E2eeEncryption.Text -> Encryption.Text(sealed.wire)
+                E2eeEncryption.TooLong -> Encryption.TooLong
+                E2eeEncryption.AwaitingPeer -> Encryption.AwaitingPeer
+                E2eeEncryption.Failed -> Encryption.Failed
+            }
+        }
         val key = key(chatId) ?: return Encryption.NoKey
         return runCatching { Encryption.Text(cipher.encrypt(plaintext, key)) }
             .getOrElse { Encryption.Failed }
@@ -122,8 +153,20 @@ class ChatCryptoService(
         return sealed.value.takeIf { it.length <= MAX_ENCRYPTED_MESSAGE_LENGTH }
     }
 
-    suspend fun decrypt(chatId: Long, text: String): Decryption {
-        if (text.isEmpty() || !isEnabled(chatId)) return Decryption.Plain
+    /**
+     * [senderId] and [peerId] (a dialog's other side) let an end-to-end text be read for the first time,
+     * which spends its key; without them only what was read before is answered.
+     */
+    suspend fun decrypt(chatId: Long, text: String, senderId: Long? = null, peerId: Long? = null): Decryption {
+        if (text.isEmpty()) return Decryption.Plain
+        when (val read = e2ee.read(chatId, senderId, peerId, text)) {
+            is E2eeRead.Text -> return Decryption.Text(read.value)
+            is E2eeRead.Handshake -> return Decryption.Text(read.label)
+            is E2eeRead.File -> return Decryption.Text("")
+            E2eeRead.Unreadable -> return Decryption.WrongKey
+            E2eeRead.NotE2ee -> Unit
+        }
+        if (!store.isEnabled(chatId)) return Decryption.Plain
         val key = key(chatId) ?: return whenEncrypted(text)
         return try {
             Decryption.Text(cipher.decrypt(text, key))
@@ -169,7 +212,7 @@ class ChatCryptoService(
 
     private suspend fun key(chatId: Long): ByteArray? {
         keys[chatId]?.let { return it }
-        if (!isEnabled(chatId)) return null
+        if (!store.isEnabled(chatId)) return null
         return derivation.withLock {
             keys[chatId] ?: withContext(Dispatchers.Default) {
                 val password = store.password(chatId)?.takeIf { it.isNotEmpty() }

@@ -14,6 +14,7 @@ import pw.komet.app.data.chats.ChatFolder
 import pw.komet.app.data.chats.ChatPreview
 import pw.komet.app.data.chats.MessagePreview
 import pw.komet.app.data.crypto.Decryption
+import pw.komet.app.data.crypto.E2eePhase
 
 data class ChatListUiState(
     val loading: Boolean = true,
@@ -26,6 +27,7 @@ data class ChatListUiState(
 class ChatListViewModel(account: AccountSession) : ViewModel() {
     private val chats = account.chats
     private val crypto = account.crypto
+    private val myId = account.accountId
     private val contacts = account.contacts
 
     private val rows: Flow<ChatListUiState> = combine(
@@ -72,20 +74,25 @@ class ChatListViewModel(account: AccountSession) : ViewModel() {
     /** A row shows what the chat shows: the plaintext, or that the key does not fit. */
     private suspend fun readable(list: ChatListUiState): ChatListUiState {
         val encrypted = crypto.encryptedChats.value
-        if (encrypted.isEmpty()) return list
+        fun ChatPreview.wantsReading() = id in encrypted || (peerId != null && !isSavedMessages)
         return list.copy(
             chatsByFolder = list.chatsByFolder.mapValues { (_, chats) ->
-                chats.map { if (it.id in encrypted) decrypted(it) else it }
+                chats.map { if (it.wantsReading()) decrypted(it) else it }
             },
-            archived = list.archived.map { if (it.id in encrypted) decrypted(it) else it },
+            archived = list.archived.map { if (it.wantsReading()) decrypted(it) else it },
             encryptedChats = encrypted,
         )
     }
 
     private suspend fun decrypted(chat: ChatPreview): ChatPreview {
+        val session = crypto.e2ee.info(chat.id)
+        if (session?.phase == E2eePhase.Established && session.verified && !chat.isVerified) {
+            return decrypted(chat.copy(isVerified = true))
+        }
         if (chat.draft != null) return chat
         val text = (chat.preview as? MessagePreview.Text)?.text ?: return chat
-        return when (val result = crypto.decrypt(chat.id, text)) {
+        val sender = if (chat.ownStatus != null) myId else chat.peerId
+        return when (val result = crypto.decrypt(chat.id, text, sender, chat.peerId)) {
             is Decryption.Text -> chat.copy(preview = MessagePreview.Text(result.value))
             Decryption.WrongKey -> chat.copy(preview = MessagePreview.Unreadable)
             Decryption.Plain -> chat
