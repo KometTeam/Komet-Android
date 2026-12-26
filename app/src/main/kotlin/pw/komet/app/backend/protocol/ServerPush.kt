@@ -97,10 +97,12 @@ sealed interface ServerPush {
         override val rawOpcode = opcode.wireValue
     }
 
+    /** [ownKnown] false: the push carries only the counters, and the account's own reaction stays as stored. */
     data class ReactionsChanged(
         val chatId: Long,
         val messageId: String,
-        val info: ReactionInfoPayload?,
+        val info: ReactionInfoPayload,
+        val ownKnown: Boolean,
     ) : ServerPush {
         override val opcode = Opcode.NOTIF_MSG_REACTIONS_CHANGED
         override val rawOpcode = opcode.wireValue
@@ -195,8 +197,12 @@ internal object ServerPushDecoder {
             } ?: return ServerPush.Unsupported(rawOpcode, payload)
             return ServerPush.CommentReactions(chatId, postId, messageId, info, own)
         }
+        data.reactionInfo?.let { return ServerPush.ReactionsChanged(chatId, messageId, it, ownKnown = true) }
         if (own) return ServerPush.Unsupported(rawOpcode, payload)
-        return ServerPush.ReactionsChanged(chatId, messageId, data.reactionInfo)
+        val counters = decode<ReactionInfoPayload>(payload)
+            ?.takeIf { "counters" in payload || "totalCount" in payload }
+            ?: return ServerPush.Unsupported(rawOpcode, payload)
+        return ServerPush.ReactionsChanged(chatId, messageId, counters, ownKnown = false)
     }
 
     private inline fun <reified T> decode(payload: JsonObject): T? = try {

@@ -204,9 +204,11 @@ class MessageActionRepository(
      * Reactions live inside the stored message payload, the same place the server puts
      * them, so history and pushes keep overwriting one representation.
      */
-    suspend fun storeReactions(chatId: Long, messageId: String, info: ReactionInfoPayload?) {
+    suspend fun storeReactions(chatId: Long, messageId: String, info: ReactionInfoPayload?, ownKnown: Boolean = true) {
         val stored = messages.byId(accountId, messageId) ?: return
-        val payload = ChatEntityMapper.toMessagePayload(stored).withReactions(info)
+        val current = ChatEntityMapper.toMessagePayload(stored)
+        val merged = if (ownKnown) info else info?.copy(yourReaction = current.reactionInfo?.yourReaction)
+        val payload = current.withReactions(merged)
         ChatEntityMapper.toMessageEntity(payload, accountId, chatId)
             ?.let { messages.upsert(listOf(it)) }
     }

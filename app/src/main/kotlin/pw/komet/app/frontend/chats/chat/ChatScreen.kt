@@ -584,7 +584,11 @@ fun ChatScreen(
     val notePlayback = remember { VideoNotePlayback.shared(context) }
     val inlineAutoplay = remember { InlineAutoplay(context, scope, controller::videoSources, notePlayback, chatId) }
     val postViews = if (controller.meta?.type == "CHANNEL" && !preview) {
-        remember(chatId) { PostViews(scope, chatId, SdkPostViews(SdkRuntime.calls)) }
+        remember(account, chatId) {
+            PostViews(scope, chatId, SdkPostViews(SdkRuntime.calls), SdkPostReactions(SdkRuntime.calls)) { id, info ->
+                account.messageActions.storeReactions(chatId, id.toString(), info)
+            }
+        }
     } else {
         null
     }

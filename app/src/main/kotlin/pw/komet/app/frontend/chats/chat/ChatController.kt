@@ -1290,7 +1290,7 @@ class ChatController(
 
     private suspend fun onNotifReactions(push: ServerPush.ReactionsChanged) {
         if (push.chatId != chatId) return
-        account.messageActions.storeReactions(chatId, push.messageId, push.info)
+        account.messageActions.storeReactions(chatId, push.messageId, push.info, push.ownKnown)
     }
 
     /**

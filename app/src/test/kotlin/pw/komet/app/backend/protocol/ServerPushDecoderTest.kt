@@ -49,6 +49,22 @@ class ServerPushDecoderTest {
     }
 
     @Test
+    fun `a post's counters keep the own reaction and an own change sets it`() {
+        val counters = ServerPushDecoder.decode(
+            Opcode.NOTIF_MSG_REACTIONS_CHANGED.wireValue,
+            """{"chatId":-7,"messageId":"55","totalCount":4,"counters":[{"reaction":"👍","count":4}]}""",
+        ) as ServerPush.ReactionsChanged
+        assertEquals(4, counters.info.resolvedTotal)
+        assertEquals(false, counters.ownKnown)
+        val mine = ServerPushDecoder.decode(
+            Opcode.NOTIF_OWN_REACTION_CHANGED.wireValue,
+            """{"chatId":-7,"messageId":"55","reactionInfo":{"yourReaction":"👍","totalCount":4}}""",
+        ) as ServerPush.ReactionsChanged
+        assertEquals("👍", mine.info.yourReaction)
+        assertTrue(mine.ownKnown)
+    }
+
+    @Test
     fun `mark fixture decodes read state`() {
         val push = decodeFixture(Opcode.NOTIF_MARK, "mark.json") as ServerPush.Mark
 

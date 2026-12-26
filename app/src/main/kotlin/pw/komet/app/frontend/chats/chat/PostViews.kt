@@ -9,7 +9,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import pw.komet.app.backend.Api
+import pw.komet.app.backend.protocol.ReactionInfoPayload
 import pw.komet.app.backend.sdk.SdkCalls
+import pw.komet.app.data.chats.SdkMessageActions
 
 /** How many times each post of a channel was seen; posts the server names nothing for are left out. */
 fun interface PostViewsSource {
@@ -24,17 +26,33 @@ class SdkPostViews(private val sdk: SdkCalls) : PostViewsSource {
         }.toMap()
 }
 
+/** A post's reactions, which a channel's history leaves out; null when the server names none. */
+fun interface PostReactionsSource {
+    suspend fun reactions(chatId: Long, messageId: Long): ReactionInfoPayload?
+}
+
+class SdkPostReactions(private val sdk: SdkCalls) : PostReactionsSource {
+    override suspend fun reactions(chatId: Long, messageId: Long): ReactionInfoPayload? =
+        sdk.run { messagesGetReactions(chatId, messageId) }.reactionInfo?.let(SdkMessageActions::reactions)
+}
+
 /**
  * The original's `ChannelViews`: each post's counter is asked for as its bubble shows, gathered
  * for 300 ms and sent 50 at a time (`messagesStats`). Deviation: a post is asked once per opened
  * chat, not again after a minute — the SDK has no read-only form, so every ask counts a view.
  * A refusal stops asking for the rest of the chat. Main thread only.
+ * The same posts' reactions are asked one by one after their counters (MAX asks 180 for the posts
+ * it shows) and handed to [storeReactions]; a refusal there stops only the reactions.
  */
 class PostViews(
     private val scope: CoroutineScope,
     private val chatId: Long,
     private val source: PostViewsSource,
+    private val reactions: PostReactionsSource? = null,
+    private val storeReactions: suspend (Long, ReactionInfoPayload) -> Unit = { _, _ -> },
 ) {
+    private var reactionsRefused = false
+    private val stopped get() = refused && (reactions == null || reactionsRefused)
     private val counts = mutableStateMapOf<Long, Long>()
     private val asked = HashSet<Long>()
     private val queue = LinkedHashSet<Long>()
@@ -45,29 +63,46 @@ class PostViews(
 
     fun want(messageId: String) {
         val id = messageId.toLongOrNull()?.takeIf { it > 0 } ?: return
-        if (refused || !asked.add(id)) return
+        if (stopped || !asked.add(id)) return
         queue += id
         if (flush == null) flush = scope.launch { drain() }
     }
 
     private suspend fun drain() {
         try {
-            while (queue.isNotEmpty() && !refused) {
+            while (queue.isNotEmpty() && !stopped) {
                 delay(BATCH_DELAY_MILLIS)
                 val batch = queue.take(BATCH_SIZE)
                 queue.removeAll(batch.toSet())
                 Api.authorized.first { it }
-                try {
-                    counts.putAll(source.views(chatId, batch))
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    refused = true
-                    queue.clear()
+                if (!refused) {
+                    try {
+                        counts.putAll(source.views(chatId, batch))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        refused = true
+                    }
                 }
+                askReactions(batch)
+                if (stopped) queue.clear()
             }
         } finally {
             flush = null
+        }
+    }
+
+    private suspend fun askReactions(batch: List<Long>) {
+        val source = reactions ?: return
+        for (id in batch) {
+            if (reactionsRefused) return
+            try {
+                source.reactions(chatId, id)?.let { storeReactions(id, it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                reactionsRefused = true
+            }
         }
     }
 
