@@ -34,6 +34,14 @@ android {
     namespace = "pw.komet.app"
     compileSdk = 36
 
+    lint {
+        error += "NewApi"
+        if (providers.gradleProperty("komet.lintApiOnly").isPresent) {
+            checkOnly += "NewApi"
+            checkDependencies = false
+        }
+    }
+
     defaultConfig {
         applicationId = "pw.komet.app"
         minSdk = 23
