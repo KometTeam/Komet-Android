@@ -238,7 +238,7 @@ private val UNREAD_TOP_INSET = 44.dp
 
 private const val UNREAD_SEARCH_PAGES = 15
 
-private class MessageActionsRequest(
+internal class MessageActionsRequest(
     val item: MessageItem,
     val bounds: BubbleBounds,
     val tapPoint: Offset,
@@ -588,6 +588,10 @@ fun ChatScreen(
     } else {
         null
     }
+    val commentCounts = if (meta?.commentsEnabled == true && !preview) {
+        remember(account, chatId) { CommentCounts(scope) { account.comments.counts(chatId, it) } }
+    } else null
+
     DisposableEffect(inlineAutoplay) { onDispose { inlineAutoplay.release() } }
 
     val chatView = LocalView.current
@@ -770,6 +774,27 @@ fun ChatScreen(
             is TextTarget.Url -> if (target.claimedHost != null) disguisedLink = target else openLink(target.url)
             is TextTarget.Mention -> onSenderTap(target.userId)
             is TextTarget.Nickname -> openMention(target.name)
+        }
+    }
+
+    fun openComments(post: ChatMessage) {
+        val target = navigator ?: return
+        val counts = commentCounts ?: return
+        val postId = post.id.toLongOrNull() ?: return
+        target.push("Comments") {
+            DisposableEffect(counts, postId) {
+                onDispose { counts.want(postId, refresh = true) }
+            }
+            CommentsScreen(
+                chatId, viewerSourceName, post,
+                onSenderTap = ::onSenderTap,
+                onTextTarget = ::onTextTarget,
+                onFileDownload = ::onFileDownload,
+                voicePlayback = voicePlayback,
+                notePlayback = notePlayback,
+                reactionAllowed = controller::reactionAllowed,
+                onBack = { target.pop() },
+            )
         }
     }
 
@@ -1127,6 +1152,8 @@ fun ChatScreen(
                                 chatType = chatType,
                                 otherReadTime = controller.otherReadTime,
                                 maxBubbleWidth = maxBubbleWidth,
+                                commentCounts = commentCounts,
+                                onCommentsTap = ::openComments,
                                 onMediaTap = ::onMediaTap,
                                 uploadProgress = controller.uploadProgress(item.message),
                                 onSenderTap = ::onSenderTap,
@@ -1635,6 +1662,7 @@ fun ChatScreen(
                 chatType = chatType,
                 otherReadTime = controller.otherReadTime,
                 maxBubbleWidth = request.maxBubbleWidth,
+                commentCounts = commentCounts,
                 voicePlayback = voicePlayback,
                 notePlayback = notePlayback,
                 noteMaxWidth = request.noteMaxWidth,
@@ -2073,7 +2101,7 @@ private fun headerStatus(controller: ChatController, sessionState: SessionState)
 }
 
 @Composable
-private fun senderLabel(message: ChatMessage, myId: Long): String {
+internal fun senderLabel(message: ChatMessage, myId: Long): String {
     if (message.senderId == myId) return stringResource(R.string.playback_pill_you)
     val contacts = observedContacts()
     return contacts.get(message.senderId)?.name
@@ -2081,7 +2109,7 @@ private fun senderLabel(message: ChatMessage, myId: Long): String {
 }
 
 @Composable
-private fun ComposerContextBar(
+internal fun ComposerContextBar(
     icon: Int,
     title: String,
     subtitle: String,
@@ -2238,7 +2266,7 @@ private fun DeleteMessagesSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FailedMessageSheet(
+internal fun FailedMessageSheet(
     onRetry: () -> Unit,
     onDiscard: () -> Unit,
     onDismiss: () -> Unit,
@@ -2556,14 +2584,14 @@ private fun ComposerBar(
  * its top — the two meet at 6 dp corners 2 dp apart, the field's top corners easing there over
  * 250 ms — and the accent button stands beside it, changing its shape (`ComposerActionButton`).
  */
-private val FieldHeight = 48.dp
-private val FieldRadius = 24.dp
-private val CardRadius = 20.dp
-private val JoinRadius = 6.dp
-private val JoinGap = 2.dp
-private val ComposerSide = 8.dp
-private val ComposerBottom = 10.dp
-private val ButtonGap = 8.dp
+internal val FieldHeight = 48.dp
+internal val FieldRadius = 24.dp
+internal val CardRadius = 20.dp
+internal val JoinRadius = 6.dp
+internal val JoinGap = 2.dp
+internal val ComposerSide = 8.dp
+internal val ComposerBottom = 10.dp
+internal val ButtonGap = 8.dp
 
 /**
  * The fade the list goes under at the bottom (Telegram's blurred one, made a plain fade of the

@@ -18,6 +18,37 @@ class ServerPushDecoderTest {
     }
 
     @Test
+    fun `a post id on the message or its reply routes only to comments`() {
+        for (field in listOf(""""postId":"101"""", """"link":{"type":"REPLY","postId":101}""")) {
+            val payload = """{"chatId":-7,"message":{"id":55,"text":"comment",$field}}"""
+            val push = ServerPushDecoder.decode(Opcode.NOTIF_MESSAGE.wireValue, payload) as ServerPush.Comment
+            assertEquals(101L, push.postId)
+            assertEquals("55", push.message.resolvedId)
+        }
+    }
+
+    @Test
+    fun `a comment delete or reaction cannot mutate channel history`() {
+        val deletion = ServerPushDecoder.decode(
+            Opcode.NOTIF_MSG_DELETE.wireValue,
+            """{"chat":{"id":-7},"postId":101,"messageIds":[55,"56"]}""",
+        )
+        assertEquals(ServerPush.CommentsDeleted(-7, 101, setOf("55", "56")), deletion)
+        val counters = ServerPushDecoder.decode(
+            Opcode.NOTIF_MSG_REACTIONS_CHANGED.wireValue,
+            """{"chatId":-7,"postId":101,"messageId":"55","counters":[{"reaction":"👍","count":3}]}""",
+        ) as ServerPush.CommentReactions
+        assertEquals(3, counters.info.resolvedTotal)
+        assertEquals(false, counters.own)
+        val mine = ServerPushDecoder.decode(
+            Opcode.NOTIF_OWN_REACTION_CHANGED.wireValue,
+            """{"chatId":-7,"postId":101,"messageId":"55","reactionInfo":{"yourReaction":"👍"}}""",
+        ) as ServerPush.CommentReactions
+        assertEquals("👍", mine.info.yourReaction)
+        assertTrue(mine.own)
+    }
+
+    @Test
     fun `mark fixture decodes read state`() {
         val push = decodeFixture(Opcode.NOTIF_MARK, "mark.json") as ServerPush.Mark
 

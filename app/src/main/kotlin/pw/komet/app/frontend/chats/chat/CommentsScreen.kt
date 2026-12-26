@@ -1,0 +1,378 @@
+package pw.komet.app.frontend.chats.chat
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
+import pw.komet.app.R
+import pw.komet.app.backend.text
+import pw.komet.app.data.chats.CommentThread
+import pw.komet.app.frontend.LocalAccountSession
+import pw.komet.app.frontend.chats.chat.note.VideoNotePlayback
+import pw.komet.app.frontend.chats.chat.viewer.AccountMediaViewerSource
+import pw.komet.app.frontend.chats.chat.viewer.MediaViewerOverlay
+import pw.komet.app.frontend.chats.chat.viewer.MediaViewerRequest
+import pw.komet.app.frontend.chats.chat.voice.VoicePlayback
+import pw.komet.app.frontend.chats.label
+import pw.komet.app.frontend.widgets.ConfirmCard
+import pw.komet.app.frontend.widgets.LayoutRef
+import pw.komet.app.frontend.widgets.LocalShowNotification
+import pw.komet.app.frontend.widgets.SymbolIcon
+import pw.komet.app.frontend.widgets.Symbols
+import pw.komet.app.frontend.widgets.safeBarsPadding
+import pw.komet.app.frontend.widgets.unclippedBounds
+import pw.komet.app.ui.format.TextTarget
+import pw.komet.app.ui.theme.UnboundedFontFamily
+
+@Composable
+internal fun CommentsScreen(
+    chatId: Long,
+    channelName: String,
+    post: ChatMessage,
+    onSenderTap: (Long) -> Unit,
+    onTextTarget: (TextTarget) -> Unit,
+    onFileDownload: (ChatMessage, FileAttach) -> Unit,
+    voicePlayback: VoicePlayback,
+    notePlayback: VideoNotePlayback,
+    reactionAllowed: (ChatMessage, String) -> Boolean,
+    onBack: () -> Unit,
+) {
+    val account = LocalAccountSession.current
+    val myId = account.accountId
+    val model = viewModel {
+        CommentsViewModel(CommentThread(chatId, post.id.toLong()), myId, account.comments, account.contacts::resolve)
+    }
+    val context = LocalContext.current
+    val notify = LocalShowNotification.current
+    LaunchedEffect(model) {
+        model.start()
+        model.failures.collect { notify(it.text(context)) }
+    }
+    val rights by remember(account, chatId) { account.chatAdmin.rightsFlow(chatId) }
+        .collectAsStateWithLifecycle(account.chatAdmin.rightsOf(chatId))
+    val reactions by account.animoji.animojis.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val cs = MaterialTheme.colorScheme
+    val list = rememberLazyListState()
+    val viewport = remember { LayoutRef(Rect.Zero) }
+    val items = remember(model.messages) { buildItems(model.messages, 0L, emptyList()).asReversed() }
+    val last = remember { LayoutRef<String?>(null) }
+    val latest = model.messages.lastOrNull()
+    SideEffect {
+        if (latest != null && latest.id != last.value) {
+            if (last.value == null || latest.sending || list.firstVisibleItemIndex == 0) list.requestScrollToItem(0)
+            last.value = latest.id
+        }
+    }
+    var menu by remember { mutableStateOf<MessageActionsRequest?>(null) }
+    var deleting by remember { mutableStateOf<ChatMessage?>(null) }
+    var failed by remember { mutableStateOf<String?>(null) }
+    var viewer by remember { mutableStateOf<MediaViewerRequest?>(null) }
+    val original = remember(post) { post.copy(keyboard = null) }
+    val unavailable = stringResource(R.string.reaction_unavailable)
+    fun react(message: ChatMessage, emoji: String) {
+        if (reactionAllowed(message, emoji)) model.react(message, emoji) else notify(unavailable)
+    }
+    fun showMedia(message: ChatMessage, index: Int, origin: Rect?) {
+        val media = message.media.filterNot { it.isNote }
+        if (media.isEmpty()) return
+        viewer = MediaViewerRequest(
+            chatId, message.id, message.senderId, message.time, message.text.ifEmpty { null },
+            media, media.indexOf(message.media[index]).coerceAtLeast(0), origin,
+            channelName.takeIf { message.id == post.id },
+        )
+    }
+    Box(Modifier.fillMaxSize().background(cs.surface)) {
+        Column(Modifier.fillMaxSize().safeBarsPadding(WindowInsetsSides.Horizontal).imePadding()) {
+            CommentsHeader(channelName, onBack)
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val width = minOf(maxWidth * 0.75f, 560.dp)
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().onGloballyPositioned { viewport.value = it.unclippedBounds() },
+                    state = list,
+                    reverseLayout = true,
+                    verticalArrangement = Arrangement.Top,
+                    contentPadding = PaddingValues(vertical = 8.dp),
+                ) {
+                    items(items, key = { it.key }) { item ->
+                        when (item) {
+                            is MessageItem -> MessageBubble(
+                                message = item.message,
+                                prev = item.prev,
+                                next = item.next,
+                                myId = myId,
+                                chatId = chatId,
+                                chatType = "CHAT",
+                                otherReadTime = 0L,
+                                maxBubbleWidth = width,
+                                hidden = menu?.item?.identity == item.identity,
+                                onSenderTap = onSenderTap,
+                                onTextTarget = onTextTarget,
+                                onFileDownload = onFileDownload,
+                                onMediaTap = ::showMedia,
+                                onFailedTap = { failed = it.id },
+                                onLongPress = { message, bounds, point ->
+                                    if (!message.sending && !message.failed) {
+                                        menu = MessageActionsRequest(item, bounds, point, width, width)
+                                    }
+                                },
+                                onReplyTap = { _, reply ->
+                                    val index = items.indexOfFirst { it is MessageItem && it.message.id == reply.messageId }
+                                    if (index >= 0) scope.launch { list.animateScrollToItem(index) }
+                                },
+                                onReactionTap = ::react,
+                                voicePlayback = voicePlayback,
+                                notePlayback = notePlayback,
+                                onNoteTap = { row, note -> notePlayback.toggle(chatId, row.id, note, row.senderId, row.time) },
+                            )
+                            is DateItem -> DateSeparator(item.dayStartMs)
+                            is GapItem, UnreadItem -> Unit
+                        }
+                    }
+                    item("page") {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            when (model.page) {
+                                CommentPage.Loading -> CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp))
+                                CommentPage.More -> LaunchedEffect(model) { model.more() }
+                                CommentPage.Retry -> TextButton(onClick = model::more) {
+                                    Text(stringResource(R.string.send_failed_retry))
+                                }
+                                CommentPage.End -> Unit
+                            }
+                        }
+                    }
+                    item("post") {
+                        MessageBubble(
+                            message = original, prev = null, next = null, myId = myId, chatType = "CHANNEL",
+                            otherReadTime = 0L, maxBubbleWidth = width, chatId = chatId,
+                            onTextTarget = onTextTarget, onMediaTap = ::showMedia, onFileDownload = onFileDownload,
+                            voicePlayback = voicePlayback, notePlayback = notePlayback,
+                            onNoteTap = { row, note -> notePlayback.toggle(chatId, row.id, note, row.senderId, row.time) },
+                        )
+                    }
+                }
+            }
+            CommentComposer(
+                value = model.composer,
+                myId = myId,
+                reply = model.reply,
+                edit = model.editing,
+                saving = model.saving,
+                onChange = model::change,
+                onCancel = model::cancelContext,
+                onSubmit = model::submit,
+            )
+        }
+        menu?.let { request ->
+            val row = request.item
+            val message = row.message
+            val mine = message.senderId == myId
+            val clipboard = LocalClipboardManager.current
+            val copied = stringResource(R.string.message_copied)
+            val allowed = reactions.map { it.emoji }.filter { reactionAllowed(message, it) }
+            MessageActionsOverlay(
+                bounds = request.bounds,
+                viewport = viewport.value,
+                tapPoint = request.tapPoint,
+                actions = buildList {
+                    add(MessageAction(Symbols.reply, stringResource(R.string.msg_actions_reply)) { model.replyTo(message) })
+                    if (message.text.isNotEmpty()) {
+                        add(MessageAction(Symbols.content_copy, stringResource(R.string.msg_actions_copy)) {
+                            clipboard.setText(AnnotatedString(message.text))
+                            notify(copied)
+                        })
+                        if (mine) add(MessageAction(Symbols.edit, stringResource(R.string.msg_actions_edit)) { model.edit(message) })
+                    }
+                    if (mine || rights?.isAdmin == true) {
+                        add(MessageAction(Symbols.delete, stringResource(R.string.msg_actions_delete), destructive = true) {
+                            deleting = message
+                        })
+                    }
+                },
+                quickReactions = allowed.take(6),
+                allReactions = allowed,
+                yourReaction = message.yourReaction,
+                onReact = { react(message, it) },
+                loadReaders = null,
+                onReaderTap = onSenderTap,
+                onDismiss = { menu = null },
+            ) {
+                MessageBubble(
+                    message, row.prev, row.next, myId, "CHAT", 0L, request.maxBubbleWidth, chatId,
+                    voicePlayback = voicePlayback, notePlayback = notePlayback,
+                )
+            }
+        }
+        deleting?.let { message ->
+            ConfirmCard(
+                title = stringResource(R.string.chat_screen_delete_message_title),
+                message = stringResource(R.string.chat_screen_delete_message_confirm),
+                confirmLabel = stringResource(R.string.msg_delete_for_everyone),
+                cancelLabel = stringResource(R.string.chat_info_action_cancel),
+                destructive = true,
+                onConfirm = { deleting = null; model.delete(message) },
+                onDismiss = { deleting = null },
+            )
+        }
+        failed?.let { id ->
+            FailedMessageSheet(
+                onRetry = { failed = null; model.retry(id) },
+                onDiscard = { failed = null; model.discard(id) },
+                onDismiss = { failed = null },
+            )
+        }
+        viewer?.let { request ->
+            MediaViewerOverlay(request, remember(account) { AccountMediaViewerSource(account) }, onClose = { viewer = null })
+        }
+    }
+}
+
+@Composable
+private fun CommentsHeader(channelName: String, onBack: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val back = stringResource(R.string.tab_bar_back)
+    Row(
+        Modifier.fillMaxWidth().background(cs.surfaceContainerHigh).safeBarsPadding(WindowInsetsSides.Top)
+            .heightIn(min = 56.dp).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack) {
+            SymbolIcon(Symbols.arrow_back, cs.onSurface, Modifier.clearAndSetSemantics { contentDescription = back })
+        }
+        Column {
+            Text(
+                stringResource(R.string.comments_title),
+                color = cs.onSurface, style = MaterialTheme.typography.titleMedium,
+                fontFamily = UnboundedFontFamily, fontWeight = FontWeight.W600,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                channelName, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CommentComposer(
+    value: TextFieldValue,
+    myId: Long,
+    reply: ChatMessage?,
+    edit: ChatMessage?,
+    saving: Boolean,
+    onChange: (TextFieldValue) -> Unit,
+    onCancel: () -> Unit,
+    onSubmit: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val target = edit ?: reply
+    LaunchedEffect(edit?.id, reply?.id) {
+        if (target != null) {
+            focus.requestFocus()
+            keyboard?.show()
+        }
+    }
+    val top = if (target == null) FieldRadius else JoinRadius
+    Row(
+        Modifier.fillMaxWidth().safeBarsPadding(WindowInsetsSides.Bottom)
+            .padding(start = ComposerSide, end = ComposerSide, bottom = ComposerBottom),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Column(Modifier.weight(1f)) {
+            if (target != null) {
+                Box(Modifier.background(cs.surfaceContainerHighest, RoundedCornerShape(CardRadius, CardRadius, JoinRadius, JoinRadius))) {
+                    ComposerContextBar(
+                        icon = if (edit == null) Symbols.reply else Symbols.edit,
+                        title = if (edit == null) senderLabel(target, myId) else stringResource(R.string.msg_edit_title),
+                        subtitle = target.text.ifEmpty { target.attachPreview?.label().orEmpty() },
+                        onClose = onCancel,
+                    )
+                }
+                Spacer(Modifier.height(JoinGap))
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                readOnly = saving,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
+                cursorBrush = SolidColor(cs.primary),
+                maxLines = 6,
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).heightIn(min = FieldHeight)
+                    .background(cs.surfaceContainerHighest, RoundedCornerShape(top, top, FieldRadius, FieldRadius))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                decorationBox = { input ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (value.text.isEmpty()) Text(stringResource(R.string.composer_hint_comment), color = cs.onSurfaceVariant)
+                        input()
+                    }
+                },
+            )
+        }
+        Spacer(Modifier.width(ButtonGap))
+        val label = stringResource(if (edit == null) R.string.chat_send_confirm_action else R.string.msg_actions_edit)
+        val enabled = value.text.isNotBlank() && !saving
+        FilledIconButton(onClick = onSubmit, enabled = enabled, modifier = Modifier.size(FieldHeight)) {
+            SymbolIcon(
+                if (edit == null) Symbols.send else Symbols.check,
+                if (enabled) cs.onPrimary else cs.onSurfaceVariant,
+                Modifier.clearAndSetSemantics { contentDescription = label },
+            )
+        }
+    }
+}

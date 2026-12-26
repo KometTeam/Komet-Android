@@ -12,6 +12,8 @@ import pw.komet.app.data.chats.SdkChatSource
 import pw.komet.app.data.chats.SdkReadMarks
 import pw.komet.app.data.chats.SdkChatMembers
 import pw.komet.app.data.chats.SdkScheduledSource
+import pw.komet.app.data.chats.CommentRepository
+import pw.komet.app.data.chats.SdkComments
 import pw.komet.app.data.chats.SdkOutboxDelivery
 import pw.komet.app.data.media.CacheUploadPreparation
 import pw.komet.app.data.chats.SdkForwardSender
@@ -120,6 +122,7 @@ class AccountSession(
     )
     val members = ChatMembersRepository(contacts, source = SdkChatMembers(sdk))
     val scheduled = ScheduledRepository(SdkScheduledSource(sdk))
+    val comments = CommentRepository(scope, SdkComments(sdk))
     val drafts = DraftRepository(scope, accountId, database)
     val outbox = OutboxRepository(
         scope,

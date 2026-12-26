@@ -16,8 +16,7 @@ class SdkHistorySource(private val sdk: SdkCalls) : HistorySource {
         } else {
             sdk.run { messagesHistory(chatId, from, backward.coerceIn(1, MAX_PAGE)) }.items
         }
-        items.mapNotNull { runCatching { SdkWire.decode(it.rawMsgpackHex, ContentMessagePayload.serializer()) }.getOrNull() }
-            .distinctBy { it.resolvedId }
+        SdkWire.history(items)
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {

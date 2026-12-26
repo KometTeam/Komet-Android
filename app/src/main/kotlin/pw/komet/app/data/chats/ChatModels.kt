@@ -77,6 +77,7 @@ data class ChatMeta(
     val pinned: PinnedMessage? = null,
     val canPin: Boolean = false,
     val lastMentionId: Long = 0L,
+    val commentsEnabled: Boolean = false,
 )
 
 const val ALL_CHATS_FOLDER_ID = "all.chat.folder"

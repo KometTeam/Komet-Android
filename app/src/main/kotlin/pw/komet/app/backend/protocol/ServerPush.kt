@@ -25,6 +25,40 @@ sealed interface ServerPush {
         override val rawOpcode = opcode.wireValue
     }
 
+    sealed interface CommentEvent : ServerPush {
+        val chatId: Long
+        val postId: Long
+    }
+
+    data class Comment(
+        override val chatId: Long,
+        override val postId: Long,
+        val message: ContentMessagePayload,
+    ) : CommentEvent {
+        override val opcode = Opcode.NOTIF_MESSAGE
+        override val rawOpcode = opcode.wireValue
+    }
+
+    data class CommentsDeleted(
+        override val chatId: Long,
+        override val postId: Long,
+        val messageIds: Set<String>,
+    ) : CommentEvent {
+        override val opcode = Opcode.NOTIF_MSG_DELETE
+        override val rawOpcode = opcode.wireValue
+    }
+
+    data class CommentReactions(
+        override val chatId: Long,
+        override val postId: Long,
+        val messageId: String,
+        val info: ReactionInfoPayload,
+        val own: Boolean,
+    ) : CommentEvent {
+        override val opcode = if (own) Opcode.NOTIF_OWN_REACTION_CHANGED else Opcode.NOTIF_MSG_REACTIONS_CHANGED
+        override val rawOpcode = opcode.wireValue
+    }
+
     data class Mark(
         val chatId: Long,
         val userId: Long,
@@ -94,7 +128,7 @@ internal object ServerPushDecoder {
             Opcode.NOTIF_MARK -> decodeMark(rawOpcode, payload)
             Opcode.NOTIF_PRESENCE -> decodePresence(rawOpcode, payload)
             Opcode.NOTIF_MSG_DELETE -> decodeMessagesDeleted(rawOpcode, payload)
-            Opcode.NOTIF_MSG_REACTIONS_CHANGED -> decodeReactionsChanged(rawOpcode, payload)
+            Opcode.NOTIF_MSG_REACTIONS_CHANGED, Opcode.NOTIF_OWN_REACTION_CHANGED -> decodeReactionsChanged(rawOpcode, payload)
             Opcode.NOTIF_TYPING -> decodeTyping(rawOpcode, payload)
             else -> ServerPush.Unsupported(rawOpcode, payload)
         }
@@ -104,6 +138,10 @@ internal object ServerPushDecoder {
         val data = decode<NotificationMessagePayload>(payload) ?: return ServerPush.Unsupported(rawOpcode, payload)
         val chatId = data.chatId.asLong() ?: return ServerPush.Unsupported(rawOpcode, payload)
         val message = data.message ?: return ServerPush.Unsupported(rawOpcode, payload)
+        val raw = payload["message"] as? JsonObject
+        val postId = payload["postId"].longValue() ?: raw?.get("postId").longValue()
+            ?: (raw?.get("link") as? JsonObject)?.get("postId").longValue()
+        if (postId != null && postId != 0L) return ServerPush.Comment(chatId, postId, message)
         return ServerPush.Message(chatId, message)
     }
 
@@ -132,6 +170,8 @@ internal object ServerPushDecoder {
         val chatId = data.chatId.asLong() ?: data.chat?.id.asLong()
             ?: return ServerPush.Unsupported(rawOpcode, payload)
         val ids = data.messageIds.mapNotNullTo(LinkedHashSet()) { it.asText() }
+        val postId = payload["postId"].longValue()
+        if (postId != null && postId != 0L) return ServerPush.CommentsDeleted(chatId, postId, ids)
         return ServerPush.MessagesDeleted(chatId, ids)
     }
 
@@ -147,6 +187,15 @@ internal object ServerPushDecoder {
             ?: return ServerPush.Unsupported(rawOpcode, payload)
         val chatId = data.chatId.asLong() ?: return ServerPush.Unsupported(rawOpcode, payload)
         val messageId = data.messageId?.asText() ?: return ServerPush.Unsupported(rawOpcode, payload)
+        val postId = payload["postId"].longValue()
+        val own = rawOpcode == Opcode.NOTIF_OWN_REACTION_CHANGED.wireValue
+        if (postId != null && postId != 0L) {
+            val info = data.reactionInfo ?: decode<ReactionInfoPayload>(payload)?.takeIf {
+                !own && ("counters" in payload || it.resolvedTotal == 0 && "totalCount" in payload)
+            } ?: return ServerPush.Unsupported(rawOpcode, payload)
+            return ServerPush.CommentReactions(chatId, postId, messageId, info, own)
+        }
+        if (own) return ServerPush.Unsupported(rawOpcode, payload)
         return ServerPush.ReactionsChanged(chatId, messageId, data.reactionInfo)
     }
 

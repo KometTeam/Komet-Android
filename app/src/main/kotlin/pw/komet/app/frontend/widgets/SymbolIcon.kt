@@ -21,6 +21,7 @@ import pw.komet.app.R
 
 object Symbols {
     const val chat_bubble = 0xe0cb
+    const val mode_comment = 0xe253
     const val call = 0xf0d4
     const val person_pin = 0xe55a
     const val width_normal = 0xf8f6

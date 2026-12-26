@@ -100,6 +100,7 @@ object ChatListParser {
             pinned = pinnedMessage(chat.pinnedMessage),
             canPin = canPinMessages(type, chat, myId),
             lastMentionId = chat.lastMentionMessageId.longValue()?.takeIf { it > 0 } ?: 0L,
+            commentsEnabled = type == "CHANNEL" && "COMMENTS" in chat.enabledOptions(),
         )
     }
 

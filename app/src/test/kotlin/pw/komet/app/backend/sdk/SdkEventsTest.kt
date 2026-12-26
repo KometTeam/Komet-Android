@@ -3,6 +3,7 @@ package pw.komet.app.backend.sdk
 import kolibri.sdk.KolibriEvent
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -19,6 +20,52 @@ class SdkEventsTest {
         assertTrue(events.read(mark("read_mark.changed", generation = 1, sequence = 4)) is SdkSignal.Push)
         assertNull(events.read(mark("packet", generation = 1, sequence = 4)))
         assertTrue(events.read(mark("read_mark.changed", generation = 2, sequence = 4)) is SdkSignal.Push)
+    }
+
+    @Test
+    fun aCommentIsNeverDeliveredAsAChannelPostEvenWhenThePacketComesFirst() {
+        val message = "84" + text("id") + "08" + text("sender") + "07" + text("time") + "0a" + text("text") + text("hello")
+        val data = buildJsonObject {
+            put("profile", "android")
+            put("generation", "1")
+            put("chat_id", "-5")
+            put("post_id", "6")
+            put("message", buildJsonObject {
+                put("id", buildJsonObject { put("kind", "integer"); put("value", "8") })
+                put("raw_msgpack_hex", message)
+            })
+            put("packet", buildJsonObject {
+                put("opcode", 128)
+                put("command", 0)
+                put("sequence", 17)
+                put("payload_bytes", 0)
+                put("payload_hex", "83" + text("chatId") + "fb" + text("postId") + "06" + text("message") + message)
+            })
+        }
+        val comment = KolibriEvent("comment.received", "1", data)
+        val packet = KolibriEvent("packet", "2", data)
+        for ((first, second) in listOf(comment to packet, packet to comment)) {
+            val events = SdkEvents()
+            val push = (events.read(first) as SdkSignal.Push).push as ServerPush.Comment
+            assertEquals(-5L, push.chatId)
+            assertEquals(6L, push.postId)
+            assertEquals("hello", push.message.text)
+            assertEquals("8", push.message.resolvedId)
+            assertEquals(7L, push.message.resolvedSender)
+            assertNull(events.read(second))
+        }
+        val typedOnly = KolibriEvent("comment.received", "3", JsonObject(data - "packet"))
+        assertTrue((SdkEvents().read(typedOnly) as SdkSignal.Push).push is ServerPush.Comment)
+        val fields = buildJsonObject {
+            put("id", buildJsonObject { put("kind", "integer"); put("value", "8") })
+            put("text", "hello")
+            put("time", "10")
+            put("sender", "7")
+        }
+        val noRaw = KolibriEvent("comment.received", "4", JsonObject(data - "packet" + ("message" to fields)))
+        val push = (SdkEvents().read(noRaw) as SdkSignal.Push).push as ServerPush.Comment
+        assertEquals("hello", push.message.text)
+        assertEquals(7L, push.message.resolvedSender)
     }
 
     @Test

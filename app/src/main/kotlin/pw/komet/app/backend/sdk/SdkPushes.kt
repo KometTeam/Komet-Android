@@ -1,13 +1,16 @@
 package pw.komet.app.backend.sdk
 
+import kolibri.sdk.EventCommentReceived
 import kolibri.sdk.EventConfigChanged
 import kolibri.sdk.KolibriEvent
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import pw.komet.app.backend.ApiException
 import pw.komet.app.backend.Opcode
+import pw.komet.app.backend.protocol.ContentMessagePayload
 import pw.komet.app.backend.protocol.ServerPush
 import pw.komet.app.backend.protocol.ServerPushDecoder
 
@@ -19,6 +22,24 @@ import pw.komet.app.backend.protocol.ServerPushDecoder
  */
 object SdkPushes {
     fun of(event: KolibriEvent): ServerPush? {
+        if (event.kind == "comment.received") {
+            val comment = runCatching { event.decodeData(EventCommentReceived.serializer()) }.getOrNull()
+            if (comment != null) {
+                val chatId = comment.chatId.toLongOrNull() ?: return null
+                val postId = comment.postId.toLongOrNull()?.takeIf { it > 0L } ?: return null
+                val item = comment.message
+                val message = if (item.rawMsgpackHex == null && comment.packet?.payloadHex == null) {
+                    ContentMessagePayload(
+                        id = JsonPrimitive(item.id.value),
+                        text = item.text,
+                        sender = item.sender?.let(::JsonPrimitive),
+                        time = item.time?.let(::JsonPrimitive),
+                        cid = item.clientId?.let(::JsonPrimitive),
+                    )
+                } else runCatching { SdkWire.message(item) }.getOrNull()
+                if (message != null) return ServerPush.Comment(chatId, postId, message)
+            }
+        }
         if (event.kind == "config.changed") {
             val change = runCatching { event.decodeData(EventConfigChanged.serializer()) }.getOrNull() ?: return null
             return ServerPushDecoder.decode(Opcode.NOTIF_CONFIG.wireValue, SdkLogin.configPush(change.config).toString())
@@ -30,6 +51,7 @@ object SdkPushes {
         } catch (_: ApiException) {
             return null
         }
-        return ServerPushDecoder.decode(opcode, payload.toString())
+        val push = ServerPushDecoder.decode(opcode, payload.toString())
+        return push.takeUnless { event.kind == "comment.received" && it !is ServerPush.Comment }
     }
 }

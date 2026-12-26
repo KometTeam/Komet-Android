@@ -54,6 +54,17 @@ class ChatListParserTest {
         ChatListParser.parse(chat, MY_ID, config, emptyMap(), ::contact, now = 1_000L)
 
     @Test
+    fun onlyAChannelWithCommentsEnabledOffersThreads() {
+        val channel = ChatPayload(type = "CHANNEL", options = mapOf("COMMENTS" to JsonPrimitive(true)))
+        fun enabled(chat: ChatPayload) = ChatListParser.meta(chat, -5, MY_ID, ::contact).commentsEnabled
+        assertTrue(enabled(channel))
+        assertFalse(enabled(channel.copy(options = emptyMap())))
+        assertFalse(enabled(channel.copy(options = mapOf("COMMENTS" to JsonPrimitive(false)))))
+        assertFalse(enabled(channel.copy(type = "CHAT")))
+        assertFalse(enabled(channel.copy(type = "DIALOG")))
+    }
+
+    @Test
     fun dialogTakesNameAndAvatarFromTheResolvedPeer() {
         val parsed = parse(dialog(lastMessage = message(text = "hello")))!!
 

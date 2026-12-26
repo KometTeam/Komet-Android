@@ -146,7 +146,7 @@ class BubbleBounds(val row: Rect, val bubble: Rect)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun MessageBubble(
+internal fun MessageBubble(
     message: ChatMessage,
     prev: ChatMessage?,
     next: ChatMessage?,
@@ -181,6 +181,8 @@ fun MessageBubble(
     onBubbleBounds: ((Rect) -> Unit)? = null,
     onRowBounds: ((Rect) -> Unit)? = null,
     drawFill: Boolean = true,
+    commentCounts: CommentCounts? = null,
+    onCommentsTap: (ChatMessage) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
 
@@ -236,7 +238,7 @@ fun MessageBubble(
     val isRoundNote = message.media.size == 1 && message.media.first().isNote
     val sticker = message.sticker
     val jumboAnimoji = remember(message.text, message.formats, message.encryption) { jumboAnimojiOf(message) }
-    val bubbleless = isRoundNote || sticker != null || jumboAnimoji != null
+    val bubbleless = commentCounts == null && (isRoundNote || sticker != null || jumboAnimoji != null)
     val coordinates = remember(identity) { BubbleCoordinates() }
     val targets = remember(message.id) { BubbleTapTargets() }
     val currentDoubleTap by rememberUpdatedState(onDoubleTap)
@@ -335,7 +337,12 @@ fun MessageBubble(
                     InlineKeyboardRows(keyboard) { onInlineButton(message, keyboard, it) }
                 },
             ) {
-            Column(
+            BubbleBody(
+                counts = commentCounts,
+                message = message,
+                outgoing = isMe,
+                onCommentsTap = onCommentsTap,
+                onLongPress = { point -> onLongPress(message, coordinates.bounds(), point) },
                 modifier = Modifier
                     .widthIn(max = if (isRoundNote) noteMaxWidth else maxBubbleWidth)
                     .clip(if (bubbleless) RoundedCornerShape(0.dp) else corners)

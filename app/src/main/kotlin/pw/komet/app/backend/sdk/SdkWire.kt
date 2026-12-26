@@ -4,6 +4,7 @@ import java.math.BigInteger
 import java.nio.ByteBuffer
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
+import kolibri.sdk.Message
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
@@ -13,6 +14,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import pw.komet.app.backend.ApiError
 import pw.komet.app.backend.ApiException
+import pw.komet.app.backend.protocol.ContentMessagePayload
 import pw.komet.app.backend.protocol.ProtocolJson
 
 /**
@@ -22,6 +24,12 @@ import pw.komet.app.backend.protocol.ProtocolJson
  * `{"$bin":…}`, extensions `{"$ext":…,"data":…}`, map keys strings, 64 levels at most.
  */
 object SdkWire {
+    fun message(item: Message): ContentMessagePayload =
+        decode(item.rawMsgpackHex, ContentMessagePayload.serializer())
+
+    fun history(items: List<Message>): List<ContentMessagePayload> =
+        items.mapNotNull { runCatching { message(it) }.getOrNull() }.distinctBy { it.resolvedId }
+
     fun decode(hex: String?): JsonElement {
         val bytes = hex?.let(::fromHex) ?: malformed()
         val buffer = ByteBuffer.wrap(bytes)

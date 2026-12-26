@@ -60,6 +60,7 @@ data class ContentMessagePayload(
     val reactionInfo: ReactionInfoPayload? = null,
     val elements: List<MessageElementPayload> = emptyList(),
     val delayedAttributes: DelayedAttributesPayload? = null,
+    val cid: JsonElement? = null,
 ) {
     val resolvedId: String? get() = id.textValue()
     /** Set only on a scheduled message: when the server is to send it. */
