@@ -59,7 +59,7 @@ class FoldersRepository(private val chats: ChatRepository, private val source: F
     fun editable(): List<ChatFolderPayload> {
         val order = chats.folderOrder().withIndex().associate { it.value to it.index }
         return chats.folderPayloads()
-            .filterNot { it.resolvedId == ALL_CHATS_FOLDER_ID }
+            .filterNot { it.resolvedId == ALL_CHATS_FOLDER_ID || it.resolvedId == ARCHIVE_FOLDER_ID }
             .sortedBy { order[it.resolvedId] ?: Int.MAX_VALUE }
     }
 

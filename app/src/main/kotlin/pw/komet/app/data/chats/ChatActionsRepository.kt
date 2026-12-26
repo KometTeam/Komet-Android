@@ -1,13 +1,20 @@
 package pw.komet.app.data.chats
 
 import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import pw.komet.app.backend.ApiError
 import pw.komet.app.backend.ApiException
+import pw.komet.app.backend.asApiError
 import pw.komet.app.core.database.KometDatabase
 
 /**
  * What can be done to a chat as a whole — the original's `ChatsModule` actions: mute, pin,
  * archive, read, clear, delete, leave. Each writes the server first and the local row after,
- * as the original does, except the archive, which the server knows nothing about.
+ * as the original does, except the archive, shown at once and settled by the server's answer.
  */
 class ChatActionsRepository(
     private val accountId: Long,
@@ -16,6 +23,7 @@ class ChatActionsRepository(
     private val source: ChatActionsSource,
 ) {
     private val dao = database.chats()
+    private val archiveMove = Mutex()
 
     /** One chat per request, as the original sends it; the number that failed. */
     suspend fun setMuted(chatIds: Collection<Long>, muted: Boolean): Int {
@@ -43,8 +51,53 @@ class ChatActionsRepository(
         }
     }
 
-    suspend fun setArchived(chatIds: Collection<Long>, archived: Boolean) {
-        chats.setArchived(chatIds.toList(), archived)
+    /**
+     * The server's archive folder (the SDK creates it on first use); the chats move at once and
+     * go back if the server refuses. Null on success.
+     */
+    suspend fun setArchived(chatIds: Collection<Long>, archived: Boolean): ApiError? {
+        val ids = chatIds.distinct()
+        if (ids.isEmpty()) return null
+        moveArchiveToServer()?.let { return it }
+        chats.expectArchive(ids, archived)
+        return try {
+            source.setArchived(ids, archived)?.let { apply(it) }
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "archive $ids failed", e)
+            e.asApiError()
+        } finally {
+            withContext(NonCancellable) { chats.settleArchive(ids) }
+        }
+    }
+
+    /**
+     * Once per account: the chats this device archived when the archive was its own go into the
+     * server's, and from then on the server's is the archive. Tried again at every LOGIN until
+     * it succeeds; null once done.
+     */
+    suspend fun moveArchiveToServer(): ApiError? = archiveMove.withLock {
+        if (chats.archiveOnServer) return null
+        val local = chats.localArchivedIds()
+        if (local.isNotEmpty()) {
+            try {
+                source.setArchived(local, true)?.let { apply(it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "moving the archive failed", e)
+                return e.asApiError()
+            }
+        }
+        chats.archiveMovedToServer()
+        null
+    }
+
+    private suspend fun apply(change: ArchiveChange) {
+        chats.replaceFolder(change.folder)
+        change.order?.takeIf { it.isNotEmpty() }?.let { chats.setFolderOrder(it) }
     }
 
     /**

@@ -14,12 +14,17 @@ import pw.komet.app.backend.sdk.SdkCalls
 /** The chat a whole-chat action names: its id, kind (`DIALOG`, `CHAT`, `CHANNEL`), whether it is one's own, its last event. */
 data class ChatTarget(val chatId: Long, val type: String?, val owned: Boolean, val lastEventTime: Long)
 
+data class ArchiveChange(val folder: ChatFolderPayload, val order: List<String>?)
+
 /** Whole-chat actions on the server; failures are thrown. */
 interface ChatActionsSource {
     suspend fun setMuted(chatId: Long, muted: Boolean)
 
     /** [allChats] is the all-chats folder as stored; the answer is that folder after the change. */
     suspend fun setPinned(allChats: ChatFolderPayload, chatIds: Collection<Long>, pinned: Boolean): ChatFolderPayload
+
+    /** The archive folder after the change and the folder order when the server named one; null when nothing changed. */
+    suspend fun setArchived(chatIds: Collection<Long>, archived: Boolean): ArchiveChange?
 
     suspend fun clear(chat: ChatTarget, forAll: Boolean)
 
@@ -30,7 +35,7 @@ interface ChatActionsSource {
 
 /**
  * The same through the SDK, which names each kind of chat apart: a pin per chat (the answer is
- * the whole pinned list), delete and leave by the chat's type. Deleting a group or channel one
+ * the whole pinned list), the archive as its folder, delete and leave by the chat's type. Deleting a group or channel one
  * does not own, and Saved messages, it refuses before sending (see `KOLIBRI_SDK_GAPS.md`).
  */
 class SdkChatActions(private val sdk: SdkCalls) : ChatActionsSource {
@@ -45,6 +50,12 @@ class SdkChatActions(private val sdk: SdkCalls) : ChatActionsSource {
             pinnedIds = sdk.run { chatsSetPinned(chatId, if (pinned) 1 else 0) }.pinnedChatIds.mapNotNull(String::toLongOrNull)
         }
         return allChats.copy(favorites = pinnedIds.map(::JsonPrimitive))
+    }
+
+    override suspend fun setArchived(chatIds: Collection<Long>, archived: Boolean): ArchiveChange? {
+        val ids = chatIds.distinct().toLongArray()
+        val receipt = sdk.run { if (archived) chatsArchive(ids) else chatsUnarchive(ids) }.receipt ?: return null
+        return ArchiveChange(SdkFolders.payload(receipt.rawMsgpackHex, receipt.folder), receipt.order)
     }
 
     override suspend fun clear(chat: ChatTarget, forAll: Boolean) {

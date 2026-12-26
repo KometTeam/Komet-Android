@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -55,6 +56,8 @@ import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
+import pw.komet.app.backend.text
 import pw.komet.app.R
 import pw.komet.app.core.config.ChatPreferences
 import pw.komet.app.core.config.ChatPreferences.Flag
@@ -172,7 +175,10 @@ private fun ChatsSettingsPage() {
     val archiveGate = rememberArchiveGate()
     var archiveOrigin by remember { mutableStateOf<Offset?>(null) }
     var pickingReaction by remember { mutableStateOf(false) }
-    val privacy by LocalAccountSession.current.privacy.settings.collectAsStateWithLifecycle()
+    val account = LocalAccountSession.current
+    val privacy by account.privacy.settings.collectAsStateWithLifecycle()
+    val showNotification = LocalShowNotification.current
+    val context = LocalContext.current
     val doubleTap = privacy.doubleTapReaction
 
     val scroll = rememberScrollState()
@@ -186,6 +192,19 @@ private fun ChatsSettingsPage() {
         SectionLabel(stringResource(R.string.chat_list_archive))
         SettingsCard {
             PreferenceToggle(Flag.ARCHIVE_ON_PULL, Symbols.archive, R.string.chat_settings_archive_on_pull, R.string.komet_settings_archive_on_pull_subtitle)
+            SettingsDivider()
+            SettingsToggleTile(
+                icon = Symbols.unarchive,
+                label = stringResource(R.string.chat_settings_return_from_archive),
+                subtitle = stringResource(R.string.chat_settings_return_from_archive_subtitle),
+                value = privacy.returnChatsFromArchive,
+                onChanged = { on ->
+                    account.scope.launch(Dispatchers.Main) {
+                        account.privacy.updateLocally(mapOf(PrivacySettings.RETURN_CHATS_FROM_ARCHIVE to JsonPrimitive(on)))
+                            ?.let { showNotification(it.text(context)) }
+                    }
+                },
+            )
             SettingsDivider()
             SettingsNavTile(
                 modifier = Modifier.pressOrigin { archiveOrigin = it },

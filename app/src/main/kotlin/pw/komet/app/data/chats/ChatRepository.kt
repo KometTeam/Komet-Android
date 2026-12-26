@@ -102,7 +102,11 @@ class ChatRepository(
 
     private val archivedPayloads = MutableStateFlow<Map<Long, ChatPayload>>(emptyMap())
 
-    /** Kept apart from [chats]: the archive is small and not in any folder. Local only. */
+    /**
+     * Kept apart from [chats]: the archive is small and not in any folder. It is the server's
+     * hidden folder [ARCHIVE_FOLDER_ID], mirrored into the rows' `archived` flag once the
+     * device's own archive from before has been moved there ([archiveMovedToServer]).
+     */
     val archivedChats: StateFlow<List<ChatPreview>> = combine(
         dao.observeArchived(accountId),
         contacts.revision,
@@ -126,6 +130,50 @@ class ChatRepository(
     /** A chat this account has just created: in the list at once, before any push names it. */
     suspend fun storeCreated(chat: ChatPayload) {
         writeMutex.withLock { store(listOf(chat), config = null) }
+    }
+
+    @Volatile
+    var archiveOnServer = false
+        private set
+
+    private val pendingArchive = MutableStateFlow<Map<Long, Boolean>>(emptyMap())
+
+    /** The archive as the server holds it, with the changes still on their way; null before the move. */
+    private fun serverArchive(folders: List<ChatFolderPayload> = _folderPayloads.value): Set<Long>? {
+        if (!archiveOnServer) return null
+        val ids = folders.firstOrNull { it.resolvedId == ARCHIVE_FOLDER_ID }?.includedChatIds().orEmpty().toMutableSet()
+        pendingArchive.value.forEach { (id, archived) -> if (archived) ids += id else ids -= id }
+        return ids
+    }
+
+    private suspend fun applyArchive(folders: List<ChatFolderPayload> = _folderPayloads.value) {
+        val ids = serverArchive(folders) ?: return
+        writeMutex.withLock { dao.setArchiveMembership(accountId, ids.toList()) }
+    }
+
+    private suspend fun applyFolderState(folders: List<ChatFolderPayload>) {
+        applyFavorites(folders)
+        applyArchive(folders)
+    }
+
+    /** The device's archive from before the server kept one; empty once it has been moved. */
+    suspend fun localArchivedIds(): List<Long> = dao.archivedIds(accountId)
+
+    suspend fun archiveMovedToServer() {
+        database.syncState().put(accountId, SyncKeys.ARCHIVE_ON_SERVER, "1")
+        archiveOnServer = true
+        applyArchive()
+    }
+
+    /** Shown at once, before the server's answer; [settleArchive] drops it again. */
+    suspend fun expectArchive(chatIds: Collection<Long>, archived: Boolean) {
+        pendingArchive.update { it + chatIds.associateWith { archived } }
+        applyArchive()
+    }
+
+    suspend fun settleArchive(chatIds: Collection<Long>) {
+        pendingArchive.update { it - chatIds.toSet() }
+        applyArchive()
     }
 
     fun hold(ids: Collection<Long>) {
@@ -163,7 +211,7 @@ class ChatRepository(
             .let { list -> if (list.any { it.resolvedId == folder.resolvedId }) list else list + folder }
         _folderPayloads.value = updated
         persistFolders(updated, _folderOrder.value)
-        applyFavorites(updated)
+        applyFolderState(updated)
     }
 
     /** Pinning lives in the all-chats folder's `favorites`; `favIndex` is its 1-based place. */
@@ -185,7 +233,7 @@ class ChatRepository(
             _folderPayloads.value = folders
             _folderOrder.value = order
             persistFolders(folders, order)
-            applyFavorites(folders)
+            applyFolderState(folders)
             return
         }
         payload["folder"]?.let {
@@ -253,6 +301,7 @@ class ChatRepository(
                 ProtocolJson.decodeFromString(ListSerializer(String.serializer()), raw)
             }.getOrDefault(emptyList())
         }
+        archiveOnServer = sync.value(accountId, SyncKeys.ARCHIVE_ON_SERVER) != null
         val hasChats = dao.count(accountId) > 0
         if (hasChats) _loaded.value = true
         return hasChats
@@ -506,7 +555,7 @@ class ChatRepository(
             _folderPayloads.value = folders
             _folderOrder.value = order
             persistFolders(folders, order)
-            applyFavorites(folders)
+            applyFolderState(folders)
         }
         _loaded.value = true
 
@@ -548,6 +597,7 @@ class ChatRepository(
         val contactIds = contacts.savedContactIds
         payloads.mapNotNull(FolderParser::parse)
             .filterNot(FolderParser::isAllFolder)
+            .filterNot { it.id == ARCHIVE_FOLDER_ID }
             .sortedBy { orderIndex[it.id] ?: Int.MAX_VALUE }
             .forEach { folder ->
                 val ids = chats
@@ -646,21 +696,15 @@ class ChatRepository(
      * to be wiped by every page after the first.
      */
     /**
-     * The archive flag and the mute deadline are written under the same mutex as every
-     * read-modify-write of a chat row: written beside one, they were overwritten by the row it had
-     * read a moment before — an archived chat came back out of the (local-only) archive when a
-     * message for it was being applied, and stayed out.
+     * The mute deadline is written under the same mutex as every read-modify-write of a chat
+     * row: written beside one, it was overwritten by the row it had read a moment before.
      */
-    suspend fun setArchived(chatIds: List<Long>, archived: Boolean) {
-        writeMutex.withLock { dao.setArchived(accountId, chatIds, archived) }
-    }
-
     suspend fun setDontDisturb(chatIds: List<Long>, until: Long) {
         writeMutex.withLock { dao.setDontDisturb(accountId, chatIds, until) }
     }
 
     private suspend fun store(chats: List<ChatPayload>, config: Map<String, ChatConfigPayload>?) {
-        val archived = dao.archivedIds(accountId).toSet()
+        val archived = serverArchive() ?: dao.archivedIds(accountId).toSet()
         val entities = chats.mapNotNull { chat ->
             val chatConfig = if (config != null) {
                 config[chat.resolvedId.toString()]

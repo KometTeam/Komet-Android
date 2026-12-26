@@ -33,8 +33,8 @@ import pw.komet.app.frontend.widgets.LocalScreenNavigator
 /**
  * The archive, the original's `ChatListScreen(archiveMode: true)`: archived chats only, no
  * folders, the same multi-select with "unarchive" in place of "archive" and no pinning. It
- * closes itself once the last chat leaves it. The archive is the device's own: the server has
- * no notion of it, as in the original.
+ * closes itself once the last chat leaves it. The archive is the server's hidden folder, shared
+ * with the account's other devices (deviation: the original keeps it on the device).
  */
 @Composable
 fun ArchiveScreen(onBack: () -> Unit) {

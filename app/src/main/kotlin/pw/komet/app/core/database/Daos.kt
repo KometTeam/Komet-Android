@@ -26,6 +26,10 @@ interface ChatDao {
     @Query("UPDATE chats SET archived = :archived WHERE accountId = :accountId AND id IN (:ids)")
     suspend fun setArchived(accountId: Long, ids: List<Long>, archived: Boolean)
 
+    /** The archive as the server's folder names it: [ids] in it, every other chat out. */
+    @Query("UPDATE chats SET archived = CASE WHEN id IN (:ids) THEN 1 ELSE 0 END WHERE accountId = :accountId")
+    suspend fun setArchiveMembership(accountId: Long, ids: List<Long>)
+
     @Query("UPDATE chats SET dontDisturbUntil = :value WHERE accountId = :accountId AND id IN (:ids)")
     suspend fun setDontDisturb(accountId: Long, ids: List<Long>, value: Long)
 

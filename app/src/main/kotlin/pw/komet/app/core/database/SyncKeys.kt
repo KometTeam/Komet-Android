@@ -9,6 +9,7 @@ object SyncKeys {
     const val PRIVACY_OVERRIDES = "privacy_overrides"
     const val PROFILE_INVITE_LINK = "profile_invite_link"
     const val PROFILE_DELETION = "profile_delete_at"
+    const val ARCHIVE_ON_SERVER = "archive_on_server"
 }
 
 suspend fun SyncStateDao.put(accountId: Long, key: String, value: String) =

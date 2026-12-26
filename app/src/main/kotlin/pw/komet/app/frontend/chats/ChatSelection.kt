@@ -112,14 +112,18 @@ fun rememberChatListActions(selection: ChatSelectionState? = null): ChatListActi
                 val ids = targets.map { it.id }
                 selection?.clear()
                 Haptics.longPress(haptics)
-                account.scope.launch { account.chatActions.setArchived(ids, archived) }
+                account.scope.launch(Dispatchers.Main) {
+                    account.chatActions.setArchived(ids, archived)?.let { showNotification(it.text(context)) }
+                }
                 val message = resources.getQuantityString(
                     if (archived) R.plurals.undo_chats_archived else R.plurals.undo_chats_unarchived,
                     ids.size,
                     ids.size,
                 )
                 showUndo(message, onCommit = {}, onUndo = {
-                    account.scope.launch { account.chatActions.setArchived(ids, !archived) }
+                    account.scope.launch(Dispatchers.Main) {
+                        account.chatActions.setArchived(ids, !archived)?.let { showNotification(it.text(context)) }
+                    }
                 })
             },
             pin = { targets, pinned ->

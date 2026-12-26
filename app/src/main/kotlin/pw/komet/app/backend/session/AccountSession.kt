@@ -255,6 +255,7 @@ class AccountSession(
         stories.applyServerConfig(payload.config.server)
         scope.launch { stories.refresh() }
         chats.applyLoginSnapshot(payload)
+        scope.launch { chatActions.moveArchiveToServer() }
         privacy.applyLogin(payload.config.user)
         notifier.catchUp(payload)
         calls.load()

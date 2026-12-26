@@ -80,3 +80,6 @@ data class ChatMeta(
 )
 
 const val ALL_CHATS_FOLDER_ID = "all.chat.folder"
+
+/** The archive is this hidden folder on the server, as MAX's Android client keeps it. */
+const val ARCHIVE_FOLDER_ID = "chat.archive.folder"
