@@ -502,7 +502,7 @@ fun ChatListScreen(
                         archivePull.enabled = true
                         archivePull.onReveal { listState.requestScrollToItem(0) }
                         LaunchedEffect(listState, maxCollapse) {
-                            snapshotFlow { archivePull.scrolledAway(listState, maxCollapse) }
+                            snapshotFlow { archivePull.scrolledAway(listState, maxCollapse, rowKey = "archive") }
                                 .collect { if (it) archivePull.hide() }
                         }
                     } else if (archivePage) {

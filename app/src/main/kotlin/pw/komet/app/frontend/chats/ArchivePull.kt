@@ -219,19 +219,18 @@ internal class ArchivePullState(
     }
 
     /**
-     * Watches the list: the revealed row hides once it is out of sight AND the [headerCollapse]
-     * px the search field folds by are behind it as well. The field follows the first row's
-     * offset, so taking the row away any sooner shortens that offset by a row and the field
-     * jumped back into view; past both, the first chat is still at least [headerCollapse] down
-     * and nothing moves. The list keeps its first visible row by key, so it does not move either.
+     * Watches the list: the revealed row hides once it is behind the header AND the header has
+     * folded all of its [headerCollapse] px — taken away any sooner, the list's depth shrinks by
+     * the row and the header comes back down by as much. Read off the row's own place: the header
+     * is taller than two chat rows, and "the first visible row is past the archive" hid it while it
+     * was still on screen. The list keeps its first visible row by key, so nothing moves.
      */
-    fun scrolledAway(list: LazyListState, headerCollapse: Float): Boolean {
+    fun scrolledAway(list: LazyListState, headerCollapse: Float, rowKey: Any): Boolean {
         if (!revealed || settling) return false
-        return when (list.firstVisibleItemIndex) {
-            0 -> list.firstVisibleItemScrollOffset >= rowPx + headerCollapse
-            1 -> list.firstVisibleItemScrollOffset >= headerCollapse
-            else -> true
-        }
+        val items = list.layoutInfo.visibleItemsInfo
+        if (items.isEmpty()) return false
+        val row = items.firstOrNull { it.key == rowKey } ?: return items.first().index > 0
+        return row.offset + row.size <= -headerCollapse
     }
 
     companion object {
