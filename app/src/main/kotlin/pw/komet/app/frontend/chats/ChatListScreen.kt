@@ -616,6 +616,7 @@ fun ChatListScreen(
                     actions = storyActions,
                     expanded = storiesExpanded,
                     state = storyRowState,
+                    fold = ::foldProgress,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (showHeaderSearch) {

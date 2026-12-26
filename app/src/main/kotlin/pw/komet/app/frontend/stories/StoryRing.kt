@@ -38,6 +38,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -136,6 +140,7 @@ fun StoriesRow(
     expanded: Boolean,
     modifier: Modifier = Modifier,
     state: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
+    fold: () -> Float = { 0f },
 ) {
     val ownId = LocalAccountSession.current.accountId
     val height = storyRowHeight()
@@ -151,6 +156,8 @@ fun StoriesRow(
             val own = ring.owner.ownerId == ownId
             if (expanded) {
                 StoryCell(ring, own, rememberStoryOwnerLook(ring.owner.ownerId), actions)
+            } else if (ring.isEmpty) {
+                FadingStoryCell(ring, own, actions, fold)
             } else {
                 // Preserve row offsets for the fold without leaving an invisible cell that can be tapped.
                 Spacer(Modifier.size(storyCellWidth(own, ring), height))
@@ -158,6 +165,38 @@ fun StoriesRow(
         }
     }
 }
+
+/**
+ * A cell with nothing published does not fly to the bar, so it stays in the folding row and
+ * shrinks and fades as the stack's other cells do (`StoriesFoldLayer`): hidden at once, it left
+ * an empty band that the list closed a moment later, and popped back in only once the row was
+ * whole again. It takes no touches while folding.
+ */
+@Composable
+private fun FadingStoryCell(ring: StoryPreview, own: Boolean, actions: StoryRowActions, fold: () -> Float) {
+    val half = with(LocalDensity.current) { StoryAvatarSize.toPx() / 2f }
+    Box(
+        Modifier
+            .clearAndSetSemantics {}
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                }
+            }
+            .graphicsLayer {
+                val p = fold().coerceIn(0f, 1f)
+                val s = 1f - 0.3f * p
+                transformOrigin = TransformOrigin(0.5f, half / size.height)
+                scaleX = s
+                scaleY = s
+                alpha = (1f - p / FADE_SHARE).coerceIn(0f, 1f)
+            },
+    ) {
+        StoryCell(ring, own, rememberStoryOwnerLook(ring.owner.ownerId), actions)
+    }
+}
+
+private const val FADE_SHARE = 0.3f
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
