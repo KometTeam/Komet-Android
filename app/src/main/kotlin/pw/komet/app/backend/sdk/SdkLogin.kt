@@ -156,7 +156,6 @@ object SdkLogin {
         text("CHATS_PUSH_NOTIFICATION", user.chatsPushNotification)
         text("M_CALL_PUSH_NOTIFICATION", user.mCallPushNotification)
         flag("PUSH_NEW_CONTACTS", user.pushNewContacts)
-        flag("RETURN_CHATS_FROM_ARCHIVE", user.returnChatsFromArchive)
         user.cleared.forEach { put(it, JsonNull) }
     }
 

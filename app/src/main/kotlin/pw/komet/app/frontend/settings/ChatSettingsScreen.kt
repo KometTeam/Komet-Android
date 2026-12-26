@@ -175,10 +175,7 @@ private fun ChatsSettingsPage() {
     val archiveGate = rememberArchiveGate()
     var archiveOrigin by remember { mutableStateOf<Offset?>(null) }
     var pickingReaction by remember { mutableStateOf(false) }
-    val account = LocalAccountSession.current
-    val privacy by account.privacy.settings.collectAsStateWithLifecycle()
-    val showNotification = LocalShowNotification.current
-    val context = LocalContext.current
+    val privacy by LocalAccountSession.current.privacy.settings.collectAsStateWithLifecycle()
     val doubleTap = privacy.doubleTapReaction
 
     val scroll = rememberScrollState()
@@ -192,19 +189,6 @@ private fun ChatsSettingsPage() {
         SectionLabel(stringResource(R.string.chat_list_archive))
         SettingsCard {
             PreferenceToggle(Flag.ARCHIVE_ON_PULL, Symbols.archive, R.string.chat_settings_archive_on_pull, R.string.komet_settings_archive_on_pull_subtitle)
-            SettingsDivider()
-            SettingsToggleTile(
-                icon = Symbols.archive,
-                label = stringResource(R.string.chat_settings_keep_in_archive),
-                subtitle = stringResource(R.string.chat_settings_keep_in_archive_subtitle),
-                value = !privacy.returnChatsFromArchive,
-                onChanged = { keep ->
-                    account.scope.launch(Dispatchers.Main) {
-                        account.privacy.updateLocally(mapOf(PrivacySettings.RETURN_CHATS_FROM_ARCHIVE to JsonPrimitive(!keep)))
-                            ?.let { showNotification(it.text(context)) }
-                    }
-                },
-            )
             SettingsDivider()
             SettingsNavTile(
                 modifier = Modifier.pressOrigin { archiveOrigin = it },

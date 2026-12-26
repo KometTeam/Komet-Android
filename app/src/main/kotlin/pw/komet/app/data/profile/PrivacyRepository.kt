@@ -45,7 +45,6 @@ data class PrivacySettings(private val values: Map<String, JsonElement> = emptyM
     val chatsPush: String get() = text(CHATS_PUSH, PUSH_ON)
     val callPush: Boolean get() = text(CALL_PUSH, PUSH_ON) == PUSH_ON
     val pushNewContacts: Boolean get() = flag(PUSH_NEW_CONTACTS, false)
-    val returnChatsFromArchive: Boolean get() = flag(RETURN_CHATS_FROM_ARCHIVE, false)
 
     /** The original's `doubleTapReaction`: none once disabled, the heart when no value is set. */
     val doubleTapReaction: String?
@@ -64,7 +63,6 @@ data class PrivacySettings(private val values: Map<String, JsonElement> = emptyM
         const val CHATS_PUSH = "CHATS_PUSH_NOTIFICATION"
         const val CALL_PUSH = "M_CALL_PUSH_NOTIFICATION"
         const val PUSH_NEW_CONTACTS = "PUSH_NEW_CONTACTS"
-        const val RETURN_CHATS_FROM_ARCHIVE = "RETURN_CHATS_FROM_ARCHIVE"
         private const val DOUBLE_TAP_DISABLED = "DOUBLE_TAP_REACTION_DISABLED"
         private const val DOUBLE_TAP_VALUE = "DOUBLE_TAP_REACTION_VALUE"
 

@@ -90,7 +90,6 @@ class SdkUserSettings(private val sdk: SdkCalls) : UserSettingsSource {
             chatsPush = push(PrivacySettings.CHATS_PUSH),
             callPush = push(PrivacySettings.CALL_PUSH),
             pushNewContacts = flag(PrivacySettings.PUSH_NEW_CONTACTS),
-            returnChatsFromArchive = flag(PrivacySettings.RETURN_CHATS_FROM_ARCHIVE),
         )
     }
 
@@ -106,7 +105,6 @@ class SdkUserSettings(private val sdk: SdkCalls) : UserSettingsSource {
             "CONTENT_LEVEL_ACCESS", "SHOW_READ_MARK", "ALT_KEYBOARD", "UNSAFE_FILES", "AUDIO_TRANSCRIPTION_ENABLED",
             "DOUBLE_TAP_REACTION_DISABLED", "DOUBLE_TAP_REACTION_VALUE", PrivacySettings.PUSH_DETAILS,
             PrivacySettings.DIALOGS_PUSH, PrivacySettings.CHATS_PUSH, PrivacySettings.CALL_PUSH, PrivacySettings.PUSH_NEW_CONTACTS,
-            PrivacySettings.RETURN_CHATS_FROM_ARCHIVE,
         )
         private val PUSH_KEYS = setOf(PrivacySettings.DIALOGS_PUSH, PrivacySettings.CHATS_PUSH, PrivacySettings.CALL_PUSH)
 
@@ -134,7 +132,6 @@ class SdkUserSettings(private val sdk: SdkCalls) : UserSettingsSource {
             text(PrivacySettings.CHATS_PUSH, delta.chatsPushNotification)
             text(PrivacySettings.CALL_PUSH, delta.mCallPushNotification)
             flag(PrivacySettings.PUSH_NEW_CONTACTS, delta.pushNewContacts)
-            flag(PrivacySettings.RETURN_CHATS_FROM_ARCHIVE, delta.returnChatsFromArchive)
             delta.cleared.forEach { put(it.uppercase(), JsonNull) }
         }
     }
