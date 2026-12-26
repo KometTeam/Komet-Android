@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -81,6 +82,7 @@ import pw.komet.app.ui.theme.UnboundedFontFamily
 internal fun CommentsScreen(
     chatId: Long,
     channelName: String,
+    channelAvatar: String?,
     post: ChatMessage,
     onSenderTap: (Long) -> Unit,
     onTextTarget: (TextTarget) -> Unit,
@@ -126,6 +128,9 @@ internal fun CommentsScreen(
     var failed by remember { mutableStateOf<String?>(null) }
     var viewer by remember { mutableStateOf<MediaViewerRequest?>(null) }
     val original = remember(post) { post.copy(keyboard = null) }
+    val channelAuthor = remember(chatId, channelName, channelAvatar) { ChannelAuthor(chatId, channelName, channelAvatar) }
+    val profile by account.profile.profile.collectAsStateWithLifecycle()
+    val self = remember(myId, profile) { profile?.let { ChannelAuthor(myId, it.fullName, it.avatarUrl) } }
     val unavailable = stringResource(R.string.reaction_unavailable)
     fun react(message: ChatMessage, emoji: String) {
         if (reactionAllowed(message, emoji)) model.react(message, emoji) else notify(unavailable)
@@ -139,6 +144,7 @@ internal fun CommentsScreen(
             channelName.takeIf { message.id == post.id },
         )
     }
+    CompositionLocalProvider(LocalSelfAuthor provides self) {
     Box(Modifier.fillMaxSize().background(cs.surface)) {
         Column(Modifier.fillMaxSize().safeBarsPadding(WindowInsetsSides.Horizontal).imePadding()) {
             CommentsHeader(channelName, onBack)
@@ -171,6 +177,7 @@ internal fun CommentsScreen(
                                 otherReadTime = 0L,
                                 maxBubbleWidth = width,
                                 hidden = menu?.item?.identity == item.identity,
+                                channelAuthor = channelAuthor,
                                 onSenderTap = onSenderTap,
                                 onTextTarget = onTextTarget,
                                 onFileDownload = onFileDownload,
@@ -255,7 +262,7 @@ internal fun CommentsScreen(
             ) {
                 MessageBubble(
                     message, row.prev, row.next, myId, "CHAT", 0L, request.maxBubbleWidth, chatId,
-                    voicePlayback = voicePlayback, notePlayback = notePlayback,
+                    voicePlayback = voicePlayback, notePlayback = notePlayback, channelAuthor = channelAuthor,
                 )
             }
         }
@@ -280,6 +287,7 @@ internal fun CommentsScreen(
         viewer?.let { request ->
             MediaViewerOverlay(request, remember(account) { AccountMediaViewerSource(account) }, onClose = { viewer = null })
         }
+    }
     }
 }
 

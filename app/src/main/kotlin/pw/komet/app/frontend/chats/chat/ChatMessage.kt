@@ -242,6 +242,7 @@ data class ChatMessage(
     val contact: ContactCardAttach? = null,
     val location: LocationAttach? = null,
     val storyReply: StoryReply? = null,
+    val asChannel: Boolean = false,
 ) {
     val isControl: Boolean get() = control != null
     val edited: Boolean get() = status == "EDITED"
@@ -329,6 +330,7 @@ fun parseChatMessage(message: ContentMessagePayload): ChatMessage? {
         contact = contact,
         location = location,
         storyReply = storyReply,
+        asChannel = message.type == "CHANNEL" || message.type == "CHANNEL_ADMIN",
     )
 }
 

@@ -1,5 +1,6 @@
 package pw.komet.app.frontend.chats.chat
 
+import pw.komet.app.data.contacts.ContactRef
 import pw.komet.app.frontend.widgets.LayoutRef
 import pw.komet.app.ui.theme.AvatarFill
 import pw.komet.app.frontend.widgets.avatarFill
@@ -34,6 +35,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -183,7 +186,95 @@ internal fun MessageBubble(
     drawFill: Boolean = true,
     commentCounts: CommentCounts? = null,
     onCommentsTap: (ChatMessage) -> Unit = {},
+    channelAuthor: ChannelAuthor? = null,
 ) {
+    val author = channelAuthor?.takeIf { message.asChannel }
+    val senderTap: (Long) -> Unit = if (author != null) { _ -> } else onSenderTap
+    CompositionLocalProvider(LocalChannelAuthor provides author) {
+        MessageBubbleBody(
+            message = message,
+            prev = prev,
+            next = next,
+            myId = myId,
+            chatType = chatType,
+            otherReadTime = otherReadTime,
+            maxBubbleWidth = maxBubbleWidth,
+            chatId = chatId,
+            uploadProgress = uploadProgress,
+            onMediaTap = onMediaTap,
+            onSenderTap = senderTap,
+            onFailedTap = onFailedTap,
+            onLongPress = onLongPress,
+            onTap = onTap,
+            onDoubleTap = onDoubleTap,
+            onReactionTap = onReactionTap,
+            onReplyTap = onReplyTap,
+            onStoryReplyTap = onStoryReplyTap,
+            onForwardedTap = onForwardedTap,
+            onTextTarget = onTextTarget,
+            onInlineButton = onInlineButton,
+            onFileDownload = onFileDownload,
+            voicePlayback = voicePlayback,
+            notePlayback = notePlayback,
+            noteMaxWidth = noteMaxWidth,
+            onNoteTap = onNoteTap,
+            onStickerTap = onStickerTap,
+            selected = selected,
+            highlighted = highlighted,
+            identity = identity,
+            hidden = hidden,
+            onBubbleBounds = onBubbleBounds,
+            onRowBounds = onRowBounds,
+            drawFill = drawFill,
+            commentCounts = commentCounts,
+            onCommentsTap = onCommentsTap,
+            channelAuthor = channelAuthor,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MessageBubbleBody(
+    message: ChatMessage,
+    prev: ChatMessage?,
+    next: ChatMessage?,
+    myId: Long,
+    chatType: String,
+    otherReadTime: Long,
+    maxBubbleWidth: Dp,
+    chatId: Long = 0L,
+    uploadProgress: List<Float>? = null,
+    onMediaTap: (ChatMessage, Int, Rect?) -> Unit = { _, _, _ -> },
+    onSenderTap: (Long) -> Unit = {},
+    onFailedTap: (ChatMessage) -> Unit = {},
+    onLongPress: (ChatMessage, BubbleBounds, Offset) -> Unit = { _, _, _ -> },
+    onTap: (ChatMessage) -> Unit = {},
+    onDoubleTap: ((ChatMessage) -> Unit)? = null,
+    onReactionTap: (ChatMessage, String) -> Unit = { _, _ -> },
+    onReplyTap: (ChatMessage, ReplyPreview) -> Unit = { _, _ -> },
+    onStoryReplyTap: (ChatMessage, StoryReply) -> Unit = { _, _ -> },
+    onForwardedTap: (ChatMessage, ForwardedFrom) -> Unit = { _, _ -> },
+    onTextTarget: (TextTarget) -> Unit = {},
+    onInlineButton: (ChatMessage, InlineKeyboard, InlineButton) -> Unit = { _, _, _ -> },
+    onFileDownload: (ChatMessage, FileAttach) -> Unit = { _, _ -> },
+    voicePlayback: VoicePlayback? = null,
+    notePlayback: VideoNotePlayback? = null,
+    noteMaxWidth: Dp = maxBubbleWidth,
+    onNoteTap: (ChatMessage, MediaAttach) -> Unit = { _, _ -> },
+    onStickerTap: (StickerAttach) -> Unit = {},
+    selected: Boolean = false,
+    highlighted: Boolean = false,
+    identity: String = message.id,
+    hidden: Boolean = false,
+    onBubbleBounds: ((Rect) -> Unit)? = null,
+    onRowBounds: ((Rect) -> Unit)? = null,
+    drawFill: Boolean = true,
+    commentCounts: CommentCounts? = null,
+    onCommentsTap: (ChatMessage) -> Unit = {},
+    channelAuthor: ChannelAuthor? = null,
+) {
+
     val cs = MaterialTheme.colorScheme
 
     val control = message.control
@@ -232,8 +323,10 @@ internal fun MessageBubble(
 
     val isGroup = chatType == "CHAT"
     val showAvatarSlot = !isMe && isGroup
-    val showAvatar = showAvatarSlot && (next == null || next.senderId != message.senderId)
-    val showSenderName = showAvatarSlot && (prev == null || prev.senderId != message.senderId)
+    fun sameAuthor(other: ChatMessage) =
+        other.senderId == message.senderId && (channelAuthor == null || other.asChannel == message.asChannel)
+    val showAvatar = showAvatarSlot && (next == null || !sameAuthor(next))
+    val showSenderName = (showAvatarSlot || (isMe && channelAuthor != null)) && (prev == null || !sameAuthor(prev))
 
     val isRoundNote = message.media.size == 1 && message.media.first().isNote
     val sticker = message.sticker
@@ -1245,10 +1338,15 @@ private fun formatDuration(ms: Long): String {
 
 @Composable
 internal fun SenderName(senderId: Long, modifier: Modifier = Modifier) {
+    val channel = LocalChannelAuthor.current
+    val self = LocalSelfAuthor.current?.takeIf { it.chatId == senderId }
+    val colorKey = channel?.chatId ?: senderId
     Text(
-        text = observedContacts().get(senderId)?.name
+        text = channel?.name
+            ?: self?.name
+            ?: observedContacts().get(senderId)?.name
             ?: stringResource(R.string.user_placeholder_name, senderId),
-        color = SenderPalette[(senderId % 8).toInt().let { if (it < 0) -it else it }],
+        color = SenderPalette[(colorKey % 8).toInt().let { if (it < 0) -it else it }],
         fontSize = 13.sp,
         lineHeight = 15.6.sp,
         fontWeight = FontWeight.W600,
@@ -1574,7 +1672,7 @@ private fun ReplyQuote(
 @Composable
 private fun SenderAvatar(senderId: Long, onTap: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
-    val contact = observedContacts().get(senderId)
+    val contact = LocalChannelAuthor.current?.let { ContactRef(it.name, false, it.avatarUrl) } ?: observedContacts().get(senderId)
     Box(
         modifier = Modifier
             .size(30.dp)
@@ -1690,3 +1788,9 @@ private fun jumboAnimojiOf(message: ChatMessage): List<String>? {
     return MessageFormatting.animojiOnly(message.text, message.formats)
 }
 
+
+internal class ChannelAuthor(val chatId: Long, val name: String, val avatarUrl: String?)
+
+internal val LocalChannelAuthor = staticCompositionLocalOf<ChannelAuthor?> { null }
+
+internal val LocalSelfAuthor = staticCompositionLocalOf<ChannelAuthor?> { null }

@@ -786,7 +786,7 @@ fun ChatScreen(
                 onDispose { counts.want(postId, refresh = true) }
             }
             CommentsScreen(
-                chatId, viewerSourceName, post,
+                chatId, viewerSourceName, controller.meta?.avatarUrl, post,
                 onSenderTap = ::onSenderTap,
                 onTextTarget = ::onTextTarget,
                 onFileDownload = ::onFileDownload,
