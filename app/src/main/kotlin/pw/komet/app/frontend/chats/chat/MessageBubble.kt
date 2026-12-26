@@ -345,6 +345,8 @@ private fun MessageBubbleBody(
     val rowReplyTap by rememberUpdatedState(onReplyTap)
     val rowStoryReplyTap by rememberUpdatedState(onStoryReplyTap)
     val rowForwardedTap by rememberUpdatedState(onForwardedTap)
+    val rowSenderTap by rememberUpdatedState(onSenderTap)
+    val nameShown by rememberUpdatedState(showSenderName)
     val rowTextTarget by rememberUpdatedState(onTextTarget)
 
     val tint by animateColorAsState(
@@ -387,6 +389,8 @@ private fun MessageBubbleBody(
                         val preview = tapped.linkPreview
                         val from = tapped.forwarded
                         when {
+                            nameShown && targets.sender.contains(point) ->
+                                rowSenderTap(tapped.senderId)
                             reply != null && targets.quote.contains(point) ->
                                 rowReplyTap(tapped, reply)
                             tapped.storyReply != null && targets.quote.contains(point) ->
@@ -467,7 +471,7 @@ private fun MessageBubbleBody(
                             SenderName(
                                 message.senderId,
                                 Modifier
-                                    .clickableNoRipple { onSenderTap(message.senderId) }
+                                    .onGloballyPositioned { targets.sender = it.unclippedBounds() }
                                     .padding(horizontal = 4.dp, vertical = 2.dp),
                             )
                         }
@@ -500,7 +504,7 @@ private fun MessageBubbleBody(
                             SenderName(
                                 message.senderId,
                                 Modifier
-                                    .clickableNoRipple { onSenderTap(message.senderId) }
+                                    .onGloballyPositioned { targets.sender = it.unclippedBounds() }
                                     .padding(horizontal = 4.dp, vertical = 2.dp),
                             )
                         }
@@ -519,7 +523,7 @@ private fun MessageBubbleBody(
                             SenderName(
                                 message.senderId,
                                 Modifier
-                                    .clickableNoRipple { onSenderTap(message.senderId) }
+                                    .onGloballyPositioned { targets.sender = it.unclippedBounds() }
                                     .padding(horizontal = 4.dp, vertical = 2.dp),
                             )
                         }
@@ -829,6 +833,7 @@ internal class BubbleTapTargets {
     var quote = Rect.Zero
     var forwarded = Rect.Zero
     var card = Rect.Zero
+    var sender = Rect.Zero
     var paragraphs: List<TextRegion> = emptyList()
 
     fun targetAt(point: Offset): TextTarget? =
@@ -858,7 +863,7 @@ private fun TextContent(
             SenderName(
                 message.senderId,
                 Modifier
-                    .clickableNoRipple { onSenderTap(message.senderId) }
+                    .onGloballyPositioned { targets.sender = it.unclippedBounds() }
                     .padding(bottom = 2.dp),
             )
         }
@@ -1027,7 +1032,7 @@ private fun MediaContent(
             SenderName(
                 message.senderId,
                 Modifier
-                    .clickableNoRipple { onSenderTap(message.senderId) }
+                    .onGloballyPositioned { targets.sender = it.unclippedBounds() }
                     .padding(start = 12.dp, top = 6.dp, end = 12.dp, bottom = 2.dp),
             )
         }

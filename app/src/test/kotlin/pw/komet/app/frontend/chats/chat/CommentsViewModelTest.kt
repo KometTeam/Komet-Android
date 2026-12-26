@@ -148,7 +148,7 @@ class CommentsViewModelTest {
             return (1..51).map(::row).filter { it.resolvedTime >= from }.take(forward)
         }
 
-        override suspend fun send(thread: CommentThread, cid: Long, text: String, replyTo: Long?): ContentMessagePayload {
+        override suspend fun send(thread: CommentThread, cid: Long, text: String, replyTo: Long?, asChannel: Boolean?): ContentMessagePayload {
             sends += cid to replyTo
             if (sends.size == 1) throw ApiException(ApiError.NotConnected)
             return row(52).copy(sender = JsonPrimitive(1), text = text)

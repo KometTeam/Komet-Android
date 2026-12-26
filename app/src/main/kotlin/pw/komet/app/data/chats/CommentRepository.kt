@@ -50,8 +50,8 @@ class CommentRepository(
 
     suspend fun history(thread: CommentThread, from: Long) = source.history(thread, from, PAGE_SIZE)
 
-    suspend fun send(thread: CommentThread, cid: Long, text: String, replyTo: Long?) =
-        source.send(thread, cid, text, replyTo)
+    suspend fun send(thread: CommentThread, cid: Long, text: String, replyTo: Long?, asChannel: Boolean?) =
+        source.send(thread, cid, text, replyTo, asChannel)
 
     suspend fun edit(thread: CommentThread, id: Long, text: String) = source.edit(thread, id, text)
 

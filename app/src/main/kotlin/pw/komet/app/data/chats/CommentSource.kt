@@ -1,6 +1,8 @@
 package pw.komet.app.data.chats
 
+import kolibri.sdk.CommentAuthor
 import kolibri.sdk.Ksdk
+import kolibri.sdk.ParseMode
 import pw.komet.app.backend.ApiError
 import pw.komet.app.backend.ApiException
 import pw.komet.app.backend.protocol.ContentMessagePayload
@@ -14,7 +16,7 @@ interface CommentSource {
     suspend fun counts(chatId: Long, postIds: List<Long>): Map<Long, Int>
     suspend fun subscribe(thread: CommentThread, enabled: Boolean)
     suspend fun history(thread: CommentThread, from: Long, forward: Int): List<ContentMessagePayload>
-    suspend fun send(thread: CommentThread, cid: Long, text: String, replyTo: Long?): ContentMessagePayload
+    suspend fun send(thread: CommentThread, cid: Long, text: String, replyTo: Long?, asChannel: Boolean?): ContentMessagePayload
     suspend fun edit(thread: CommentThread, id: Long, text: String): ContentMessagePayload
     suspend fun delete(thread: CommentThread, id: Long): Boolean
     suspend fun react(thread: CommentThread, id: Long, emoji: String?): ReactionInfoPayload
@@ -35,11 +37,13 @@ class SdkComments(private val sdk: SdkCalls) : CommentSource {
     override suspend fun history(thread: CommentThread, from: Long, forward: Int): List<ContentMessagePayload> =
         SdkWire.history(sdk.run { messagesCommentHistoryForward(thread.chatId, thread.postId, from, forward) }.items)
 
-    override suspend fun send(thread: CommentThread, cid: Long, text: String, replyTo: Long?): ContentMessagePayload {
-        val receipt = sdk.run {
-            if (replyTo == null) messagesCommentSendText(thread.chatId, thread.postId, cid, text)
-            else messagesCommentReplyText(thread.chatId, thread.postId, replyTo, cid, text)
+    override suspend fun send(thread: CommentThread, cid: Long, text: String, replyTo: Long?, asChannel: Boolean?): ContentMessagePayload {
+        val author = when (asChannel) {
+            null -> CommentAuthor.Auto
+            true -> CommentAuthor.Channel
+            false -> CommentAuthor.User
         }
+        val receipt = sdk.run { sendComment(thread.chatId, thread.postId, text, author, ParseMode.PLAIN, replyTo, cid) }
         return SdkWire.message(receipt.message)
     }
 

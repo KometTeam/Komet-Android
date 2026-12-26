@@ -1,6 +1,7 @@
 package pw.komet.app.frontend.chats.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,14 +21,23 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -39,17 +49,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -68,6 +82,7 @@ import pw.komet.app.frontend.chats.chat.viewer.MediaViewerOverlay
 import pw.komet.app.frontend.chats.chat.viewer.MediaViewerRequest
 import pw.komet.app.frontend.chats.chat.voice.VoicePlayback
 import pw.komet.app.frontend.chats.label
+import pw.komet.app.frontend.contacts.ContactAvatar
 import pw.komet.app.frontend.widgets.ConfirmCard
 import pw.komet.app.frontend.widgets.LayoutRef
 import pw.komet.app.frontend.widgets.LocalShowNotification
@@ -130,6 +145,7 @@ internal fun CommentsScreen(
     val original = remember(post) { post.copy(keyboard = null) }
     val channelAuthor = remember(chatId, channelName, channelAvatar) { ChannelAuthor(chatId, channelName, channelAvatar) }
     val profile by account.profile.profile.collectAsStateWithLifecycle()
+    val ownsChannel = rights?.isOwner == true
     val self = remember(myId, profile) { profile?.let { ChannelAuthor(myId, it.fullName, it.avatarUrl) } }
     val unavailable = stringResource(R.string.reaction_unavailable)
     fun react(message: ChatMessage, emoji: String) {
@@ -153,7 +169,7 @@ internal fun CommentsScreen(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().onGloballyPositioned { viewport.value = it.unclippedBounds() },
                     state = list,
-                    verticalArrangement = Arrangement.Top,
+                    verticalArrangement = Arrangement.Bottom,
                     contentPadding = PaddingValues(vertical = 8.dp),
                 ) {
                     item("post") {
@@ -223,7 +239,10 @@ internal fun CommentsScreen(
                 saving = model.saving,
                 onChange = model::change,
                 onCancel = model::cancelContext,
-                onSubmit = model::submit,
+                onSubmit = { model.submit(ownsChannel) },
+                authors = if (ownsChannel) channelAuthor to self else null,
+                asChannel = model.asChannel ?: ownsChannel,
+                onWriteAs = model::writeAs,
             )
         }
         menu?.let { request ->
@@ -328,6 +347,9 @@ private fun CommentComposer(
     onChange: (TextFieldValue) -> Unit,
     onCancel: () -> Unit,
     onSubmit: () -> Unit,
+    authors: Pair<ChannelAuthor, ChannelAuthor?>?,
+    asChannel: Boolean,
+    onWriteAs: (Boolean) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
@@ -345,6 +367,10 @@ private fun CommentComposer(
             .padding(start = ComposerSide, end = ComposerSide, bottom = ComposerBottom),
         verticalAlignment = Alignment.Bottom,
     ) {
+        if (authors != null && edit == null) {
+            CommentAuthorButton(authors.first, authors.second, asChannel, onWriteAs)
+            Spacer(Modifier.width(ButtonGap))
+        }
         Column(Modifier.weight(1f)) {
             if (target != null) {
                 Box(Modifier.background(cs.surfaceContainerHighest, RoundedCornerShape(CardRadius, CardRadius, JoinRadius, JoinRadius))) {
@@ -387,3 +413,77 @@ private fun CommentComposer(
         }
     }
 }
+
+@Composable
+private fun CommentAuthorButton(
+    channel: ChannelAuthor,
+    self: ChannelAuthor?,
+    asChannel: Boolean,
+    onWriteAs: (Boolean) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val current = if (asChannel || self == null) channel else self
+    val label = stringResource(R.string.comment_author_choose)
+    Box(
+        Modifier.size(FieldHeight).clip(CircleShape)
+            .clickable(role = Role.Button, onClickLabel = label) { open = true }
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        ContactAvatar(current.name, size = AuthorAvatar, avatarUrl = current.avatarUrl)
+    }
+    if (open) {
+        CommentAuthorSheet(channel, self, asChannel, onDismiss = { open = false }) {
+            open = false
+            onWriteAs(it)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CommentAuthorSheet(
+    channel: ChannelAuthor,
+    self: ChannelAuthor?,
+    asChannel: Boolean,
+    onDismiss: () -> Unit,
+    onPick: (Boolean) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = cs.surfaceContainerHigh,
+    ) {
+        Column(Modifier.fillMaxWidth().selectableGroup().padding(bottom = 16.dp)) {
+            Text(
+                text = stringResource(R.string.comment_author_choose),
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
+                color = cs.onSurface,
+                style = MaterialTheme.typography.titleLarge,
+                fontFamily = UnboundedFontFamily,
+            )
+            CommentAuthorRow(channel, stringResource(R.string.chat_forwarded_channel), asChannel) { onPick(true) }
+            if (self != null) {
+                CommentAuthorRow(self, stringResource(R.string.comment_author_self), !asChannel) { onPick(false) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommentAuthorRow(author: ChannelAuthor, role: String, selected: Boolean, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(author.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { Text(role) },
+        leadingContent = { ContactAvatar(author.name, size = 40.dp, avatarUrl = author.avatarUrl) },
+        trailingContent = { RadioButton(selected = selected, onClick = null) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier
+            .padding(horizontal = 8.dp)
+            .clip(MaterialTheme.shapes.large)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+    )
+}
+
+private val AuthorAvatar = 40.dp

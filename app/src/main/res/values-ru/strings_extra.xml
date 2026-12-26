@@ -636,4 +636,6 @@
     <string name="call_info_kbps">%1$d кбит/с</string>
     <string name="proxy_direct_calls">Звонки в обход прокси</string>
     <string name="proxy_direct_calls_hint">Через прокси звонок может не соединиться. Если включить, звук звонка пойдёт напрямую, и собеседник и сервер звонков увидят ваш настоящий IP-адрес.</string>
+    <string name="comment_author_choose">Комментировать от имени</string>
+    <string name="comment_author_self">Ваш профиль</string>
 </resources>

@@ -626,4 +626,6 @@
     <string name="call_info_kbps">%1$d kbit/s</string>
     <string name="proxy_direct_calls">Calls bypass the proxy</string>
     <string name="proxy_direct_calls_hint">Calls may not connect through a proxy. With this on, call audio goes directly, and the other side and the call server see your real IP address.</string>
+    <string name="comment_author_choose">Comment as</string>
+    <string name="comment_author_self">Your profile</string>
 </resources>

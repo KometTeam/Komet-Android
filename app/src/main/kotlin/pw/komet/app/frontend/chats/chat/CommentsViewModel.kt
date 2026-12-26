@@ -98,6 +98,8 @@ internal class CommentsViewModel(
         private set
     var saving by mutableStateOf(false)
         private set
+    var asChannel by mutableStateOf<Boolean?>(null)
+        private set
     private var beforeEdit = TextFieldValue()
     private var started = false
     private var loading: Job? = null
@@ -174,6 +176,10 @@ internal class CommentsViewModel(
         if (editing?.let { timeline.get(it.id) == null } == true) cancelContext()
     }
 
+    fun writeAs(channel: Boolean) {
+        asChannel = channel
+    }
+
     fun change(value: TextFieldValue) {
         if (!saving) composer = value
     }
@@ -199,7 +205,7 @@ internal class CommentsViewModel(
         reply = null
     }
 
-    fun submit() {
+    fun submit(ownsChannel: Boolean = false) {
         val text = composer.text.trim()
         if (text.isEmpty() || saving) return
         val edit = editing
@@ -225,16 +231,17 @@ internal class CommentsViewModel(
         }
         composer = TextFieldValue()
         reply = null
-        send(ChatMessage("temp_$cid", myId, text, now, "sending", null, null, quote, null))
+        val author = asChannel?.takeIf { ownsChannel || !it }
+        send(ChatMessage("temp_$cid", myId, text, now, "sending", null, null, quote, null, asChannel = author ?: ownsChannel), author)
     }
 
-    private fun send(pending: ChatMessage) {
+    private fun send(pending: ChatMessage, author: Boolean? = pending.asChannel) {
         val cid = pending.id.removePrefix("temp_").toLong()
         timeline.put(pending)
         publish()
         viewModelScope.launch {
             val sent = request {
-                val result = repository.send(thread, cid, pending.text, pending.reply?.messageId?.toLong())
+                val result = repository.send(thread, cid, pending.text, pending.reply?.messageId?.toLong(), author)
                 if (!timeline.merge(result, sentCid = cid)) throw ApiException(ApiError.MalformedResponse)
             }
             if (sent == null && timeline.get(pending.id) != null) timeline.put(pending.copy(status = "error"))
