@@ -126,13 +126,16 @@ class ReactionParsingTest {
     }
 
     @Test
-    fun aReactionsPushThatClearsEverythingDecodesToNoInfo() {
+    fun aReactionsPushThatClearsEverythingLeavesNoReaction() {
         val push = ServerPushDecoder.decode(
             Opcode.NOTIF_MSG_REACTIONS_CHANGED.wireValue,
             """{"chatId":77,"messageId":"m1"}""",
         )
 
         assertTrue(push is ServerPush.ReactionsChanged)
-        assertNull((push as ServerPush.ReactionsChanged).info)
+        push as ServerPush.ReactionsChanged
+        assertEquals(0, push.info.resolvedTotal)
+        assertNull(push.info.yourReaction)
+        assertTrue(push.ownKnown)
     }
 }

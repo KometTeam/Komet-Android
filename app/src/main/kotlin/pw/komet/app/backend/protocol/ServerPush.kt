@@ -199,9 +199,10 @@ internal object ServerPushDecoder {
         }
         data.reactionInfo?.let { return ServerPush.ReactionsChanged(chatId, messageId, it, ownKnown = true) }
         if (own) return ServerPush.Unsupported(rawOpcode, payload)
-        val counters = decode<ReactionInfoPayload>(payload)
-            ?.takeIf { "counters" in payload || "totalCount" in payload }
-            ?: return ServerPush.Unsupported(rawOpcode, payload)
+        if ("counters" !in payload && "totalCount" !in payload) {
+            return ServerPush.ReactionsChanged(chatId, messageId, ReactionInfoPayload(), ownKnown = true)
+        }
+        val counters = decode<ReactionInfoPayload>(payload) ?: return ServerPush.Unsupported(rawOpcode, payload)
         return ServerPush.ReactionsChanged(chatId, messageId, counters, ownKnown = false)
     }
 
