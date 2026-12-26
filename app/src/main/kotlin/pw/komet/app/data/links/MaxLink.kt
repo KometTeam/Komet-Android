@@ -1,6 +1,8 @@
 package pw.komet.app.data.links
 
 import java.net.URI
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 
 /**
  * An address the app opens itself instead of handing it to the browser, a port of the
@@ -136,20 +138,22 @@ sealed interface MaxLink {
         private val token = Regex("^[A-Za-z0-9_-]{11}$")
 
         /** A post's id, written plainly or as the original's `MessageLinkToken`: 8 big-endian bytes in unpadded base64url. */
+        @OptIn(ExperimentalEncodingApi::class)
         internal fun messageId(segment: String): Long? {
             segment.toLongOrNull()?.let { return it.takeIf { id -> id > 0 } }
             if (!token.matches(segment)) return null
-            val bytes = runCatching { java.util.Base64.getUrlDecoder().decode("$segment=") }.getOrNull() ?: return null
+            val bytes = runCatching { Base64.UrlSafe.decode("$segment=") }.getOrNull() ?: return null
             if (bytes.size != 8) return null
             val value = bytes.fold(0L) { acc, byte -> (acc shl 8) or (byte.toLong() and 0xff) }
             return value.takeIf { it != 0L }
         }
 
         /** The original's `MessageLinkToken.encode`. */
+        @OptIn(ExperimentalEncodingApi::class)
         internal fun messageToken(messageId: Long): String? {
             if (messageId == 0L) return null
             val bytes = ByteArray(8) { i -> (messageId ushr (56 - 8 * i)).toByte() }
-            return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+            return Base64.UrlSafe.encode(bytes).trimEnd('=')
         }
 
         /** The original's `messageUrl`: under the chat's public address, else `max.ru/c/<chat>/`. */

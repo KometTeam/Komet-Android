@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import pw.komet.app.backend.Api
 import java.util.concurrent.ConcurrentHashMap
+import java.util.Collections
 
 /**
  * The polls messages carry, the original's `PollsModule`: a message holds only the poll's id,
@@ -19,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap
 class PollRepository(private val source: PollSource) {
     private val _polls = MutableStateFlow<Map<Long, Poll>>(emptyMap())
     val polls: StateFlow<Map<Long, Poll>> = _polls.asStateFlow()
-    private val inFlight = ConcurrentHashMap.newKeySet<Long>()
+    private val inFlight = Collections.newSetFromMap(ConcurrentHashMap<Long, Boolean>())
 
     suspend fun fetch(chatId: Long, messageId: String, pollId: Long, force: Boolean = false) {
         if (pollId == 0L) return

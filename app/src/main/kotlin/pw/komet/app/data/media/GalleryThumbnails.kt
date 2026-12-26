@@ -21,6 +21,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import androidx.annotation.RequiresApi
 
 /**
  * What a grid cell asks for. A type of its own rather than the bare [Uri] so that this
@@ -58,6 +59,7 @@ class GalleryThumbnailFetcher(
      * `loadThumbnail` blocks and throws, and a fast scroll would otherwise queue a decode
      * per cell it flew past, so the request is cancelled with the coroutine.
      */
+    @RequiresApi(Build.VERSION_CODES.Q)
     private suspend fun modern(): Bitmap = suspendCancellableCoroutine { continuation ->
         val signal = CancellationSignal()
         continuation.invokeOnCancellation { signal.cancel() }

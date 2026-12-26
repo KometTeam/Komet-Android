@@ -68,6 +68,7 @@ import pw.komet.app.frontend.widgets.ConfirmCard
 import pw.komet.app.frontend.widgets.LocalShowNotification
 import pw.komet.app.frontend.widgets.SymbolIcon
 import pw.komet.app.frontend.widgets.Symbols
+import androidx.core.os.ConfigurationCompat
 
 private const val NAME_LIMIT = 60
 
@@ -84,7 +85,7 @@ fun AddContactCard(onDismiss: () -> Unit, onAdded: (ContactRepository.AddResult.
     val account = LocalAccountSession.current
     val scope = rememberCoroutineScope()
     val showNotification = LocalShowNotification.current
-    val languageCode = LocalConfiguration.current.locales[0].language
+    val languageCode = ConfigurationCompat.getLocales(LocalConfiguration.current)[0]?.language.orEmpty()
     val server by Api.server.collectAsState()
     LaunchedEffect(Unit) {
         if (Api.server.value == null) Api.probe(context)

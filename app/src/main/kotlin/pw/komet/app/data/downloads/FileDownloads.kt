@@ -29,6 +29,7 @@ import java.net.HttpURLConnection
 import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
 import kotlin.coroutines.coroutineContext
+import pw.komet.app.core.net.declaredLength
 
 /** One file a message carries, and where it came from — what the history keeps of a download. */
 data class FileDownloadRequest(
@@ -228,7 +229,7 @@ object FileDownloads {
                 connection.connectTimeout = TIMEOUT_MILLIS
                 connection.readTimeout = TIMEOUT_MILLIS
                 if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext false
-                val total = connection.contentLengthLong.takeIf { it > 0 } ?: request.size
+                val total = connection.declaredLength.takeIf { it > 0 } ?: request.size
                 val cipher = cipher(context, request.fileId, Cipher.ENCRYPT_MODE)
                 var received = 0L
                 var shown = -1

@@ -13,6 +13,7 @@ import pw.komet.app.data.media.openHttp
 import java.io.File
 import java.net.HttpURLConnection
 import kotlin.coroutines.cancellation.CancellationException
+import pw.komet.app.core.net.declaredLength
 
 /**
  * A mini app's download: the address a mini app names (https only) is fetched — at most
@@ -39,7 +40,7 @@ object WebAppDownloads {
             connection.connectTimeout = TIMEOUT_MILLIS
             connection.readTimeout = TIMEOUT_MILLIS
             if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
-            if (connection.contentLengthLong > LIMIT_BYTES) return@withContext null
+            if (connection.declaredLength > LIMIT_BYTES) return@withContext null
             connection.inputStream.use { input ->
                 target.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024)

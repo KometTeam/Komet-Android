@@ -119,7 +119,7 @@ object StorageJanitor {
             StorageCategory.VIDEOS to sizeOf(File(context.cacheDir, MediaCipher.VIDEO_DIRECTORY)),
             StorageCategory.DATABASE to database(context),
         )
-        fileAreas.forEach { area -> bytes.merge(area.category, sizeOf(area.directory(context)), Long::plus) }
+        fileAreas.forEach { area -> bytes[area.category] = (bytes[area.category] ?: 0L) + sizeOf(area.directory(context)) }
         return StorageReport(bytes)
     }
 

@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import kotlin.coroutines.coroutineContext
+import pw.komet.app.core.net.declaredLength
 
 /**
  * Media the chat plays from a local copy rather than a stream, as the original does: each
@@ -64,7 +65,7 @@ open class MediaDownloadCache(context: Context, private val directoryName: Strin
                 connection.connectTimeout = TIMEOUT_MILLIS
                 connection.readTimeout = TIMEOUT_MILLIS
                 if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
-                val total = connection.contentLengthLong
+                val total = connection.declaredLength
                 var received = 0L
                 connection.inputStream.use { input ->
                     part.outputStream().use { output ->

@@ -9,6 +9,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 
 @Serializable
 data class VideoPlayResponse(
@@ -232,11 +234,12 @@ data class ContentAttachmentPayload(
      * A voice message's amplitudes. The server has sent them three ways — a byte array, a
      * string whose characters are the bytes, and a `$bin` blob — so all three are read.
      */
+    @OptIn(ExperimentalEncodingApi::class)
     fun waveAmplitudes(): List<Int> = when (val raw = wave) {
         is JsonArray -> thinned(raw.size) { (raw[it] as? JsonPrimitive)?.intOrNull?.and(0xff) ?: 0 }
         is JsonPrimitive -> raw.contentOrNull?.let { text -> thinned(text.length) { text[it].code and 0xff } }.orEmpty()
         is JsonObject -> (raw["\$bin"] as? JsonPrimitive)?.contentOrNull
-            ?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
+            ?.let { runCatching { Base64.Default.decode(it) }.getOrNull() }
             ?.let { bytes -> thinned(bytes.size) { bytes[it].toInt() and 0xff } }
             .orEmpty()
         else -> emptyList()

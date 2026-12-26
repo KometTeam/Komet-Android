@@ -22,6 +22,7 @@ import pw.komet.app.backend.protocol.longValue
 import pw.komet.app.backend.sdk.SdkCalls
 import pw.komet.app.core.coroutines.surviving
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentMap
 
 /** Where a transcription stands, as the server numbers it (0 processing, 1 ready, 2 failed, 3 media not ready). */
 enum class TranscriptionStatus {
@@ -138,7 +139,7 @@ class TranscriptionRepository(
             } catch (_: Exception) {
                 set(key, TranscriptionStatus.Failed, null)
             } finally {
-                running.remove(key, coroutineContext[Job])
+                coroutineContext[Job]?.let { (running as ConcurrentMap<String, Job>).remove(key, it) }
             }
         }
     }

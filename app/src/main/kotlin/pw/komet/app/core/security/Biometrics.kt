@@ -28,7 +28,7 @@ object Biometrics {
     }
 
     suspend fun authenticate(context: Context, title: String, cancel: String): Boolean {
-        if (!available(context)) return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !available(context)) return false
         return suspendCancellableCoroutine { continuation ->
             val signal = CancellationSignal()
             continuation.invokeOnCancellation { signal.cancel() }

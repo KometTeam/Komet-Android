@@ -143,7 +143,9 @@ class VoiceRecorder(context: Context) {
                 encoder.write(frame, read)
                 var peak = 0
                 for (index in 0 until read) peak = maxOf(peak, abs(frame[index].toInt()))
-                loudest.accumulateAndGet(peak, ::maxOf)
+                do {
+                    val known = loudest.get()
+                } while (peak > known && !loudest.compareAndSet(known, peak))
             }
         } catch (error: Exception) {
             Log.w(TAG, "capture stopped", error)

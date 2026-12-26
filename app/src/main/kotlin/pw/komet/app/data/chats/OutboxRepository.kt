@@ -338,9 +338,13 @@ class OutboxRepository(
      * Negative and unique per message, the client id the server echoes back. Enqueues run
      * concurrently, so two of them in the same millisecond must not collide on the key.
      */
-    private fun nextCid(): Long = lastCid.updateAndGet { previous ->
-        val now = -System.currentTimeMillis()
-        if (now >= previous) previous - 1 else now
+    private fun nextCid(): Long {
+        while (true) {
+            val previous = lastCid.get()
+            val now = -System.currentTimeMillis()
+            val next = if (now >= previous) previous - 1 else now
+            if (lastCid.compareAndSet(previous, next)) return next
+        }
     }
 
     private val lastCid = AtomicLong(0L)

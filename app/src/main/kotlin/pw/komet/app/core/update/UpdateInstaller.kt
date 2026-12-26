@@ -16,6 +16,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import kotlin.coroutines.coroutineContext
+import pw.komet.app.core.net.declaredLength
 
 enum class UpdateInstallStatus { Started, NoAsset, DownloadFailed, Corrupted, NeedsPermission, InstallFailed }
 
@@ -106,7 +107,7 @@ object UpdateInstaller {
                 connection.readTimeout = TIMEOUT_MILLIS
                 connection.setRequestProperty("User-Agent", "KometUpdateInstaller")
                 if (connection.responseCode != HttpURLConnection.HTTP_OK) throw IllegalStateException("HTTP ${connection.responseCode}")
-                val total = connection.contentLengthLong.takeIf { it > 0 } ?: asset.size
+                val total = connection.declaredLength.takeIf { it > 0 } ?: asset.size
                 val digest = MessageDigest.getInstance("SHA-256")
                 var received = 0L
                 connection.inputStream.use { input ->

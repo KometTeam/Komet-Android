@@ -40,7 +40,10 @@ class GroupMembersState(private val chatId: Long, private val account: AccountSe
 
     /** Re-marks who owns and administers the chat after a change, without paging again. */
     fun relabel(owner: Long, admins: Set<Long>) {
-        members.replaceAll { it.copy(owner = it.profile.id == owner, admin = it.profile.id in admins) }
+        members.indices.forEach { index ->
+            val member = members[index]
+            members[index] = member.copy(owner = member.profile.id == owner, admin = member.profile.id in admins)
+        }
     }
 
     suspend fun reload() {
