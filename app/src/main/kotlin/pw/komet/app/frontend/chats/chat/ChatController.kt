@@ -65,6 +65,8 @@ import pw.komet.app.data.chats.ChatMeta
 import pw.komet.app.data.chats.PinnedMessage
 import pw.komet.app.data.chats.HistoryGap
 import pw.komet.app.data.crypto.Decryption
+import pw.komet.app.data.crypto.E2eeEncryption
+import pw.komet.app.data.crypto.E2eePhoto
 import pw.komet.app.data.media.VideoSources
 import pw.komet.app.data.crypto.Encryption
 import pw.komet.app.data.crypto.MAX_ENCRYPTED_MESSAGE_LENGTH
@@ -356,6 +358,11 @@ class ChatController(
                     formats = emptyList(),
                     encryption = MessageEncryption.WrongKey,
                 )
+                is Decryption.Ticket -> quote.copy(
+                    text = "",
+                    formats = emptyList(),
+                    encryption = MessageEncryption.Decrypted,
+                )
                 Decryption.Plain -> quote
             }
         }
@@ -371,6 +378,13 @@ class ChatController(
                 formats = emptyList(),
                 reply = reply,
                 encryption = MessageEncryption.WrongKey,
+            )
+            is Decryption.Ticket -> message.copy(
+                text = "",
+                formats = emptyList(),
+                reply = reply,
+                encryption = MessageEncryption.Decrypted,
+                photoTicket = text.ticket,
             )
             Decryption.Plain -> message.copy(reply = reply)
         }
@@ -527,7 +541,7 @@ class ChatController(
             val text = when (val opened = crypto.decrypt(chatId, message.text, message.senderId, dialogPeer)) {
                 is Decryption.Text -> opened.value
                 Decryption.Plain -> message.text
-                Decryption.WrongKey -> null
+                Decryption.WrongKey, is Decryption.Ticket -> null
             }
             SearchCandidate(message.id, message.senderId, message.time, text?.takeIf { it.isNotEmpty() })
         }
@@ -908,8 +922,9 @@ class ChatController(
      * original, split into messages the way the original splits it. A reply being written
      * attaches to the first of them.
      *
-     * An encrypted chat is refused: photo and file encryption is not ported, and putting the
-     * content on the server in the clear under a lock is worse than not sending it.
+     * An encrypted chat sends photos sealed — a noise PNG under the password, a `.kce` file whose
+     * ticket rides in the session under end-to-end — and refuses the rest: putting it on the
+     * server in the clear under a lock is worse than not sending it.
      */
     fun sendAttachments(context: Context, attachments: List<PendingAttachment>, caption: String): Boolean {
         if (attachments.isEmpty()) return true
@@ -933,11 +948,7 @@ class ChatController(
      * fails stops the rest, so nothing goes out in an order the sender did not see.
      */
     private fun sendEncrypted(context: Context, attachments: List<PendingAttachment>, caption: String) {
-        if (crypto.e2ee.isActive(chatId)) {
-            PickedMediaStore.release(attachments)
-            encryptionFailure = EncryptionFailure.PhotoFailed
-            return
-        }
+        val e2ee = crypto.e2ee.isActive(chatId)
         val photos = attachments.filter { it.kind == PendingAttachmentKind.PHOTO }
         val refused = attachments - photos.toSet()
         PickedMediaStore.release(refused)
@@ -951,6 +962,28 @@ class ChatController(
         account.scope.launch {
             for ((index, photo) in photos.withIndex()) {
                 var failure: EncryptionFailure? = null
+                if (e2ee) {
+                    var wire: String? = null
+                    val sealed = PickedMediaStore.sealPhoto(context, photo, E2eePhoto.EXTENSION) { png ->
+                        val prepared = withContext(Dispatchers.Default) {
+                            runCatching { E2eePhoto.seal(png, "photo_${System.currentTimeMillis() * 1000}.png") }.getOrNull()
+                        } ?: return@sealPhoto null
+                        when (val text = crypto.e2ee.encryptTicket(chatId, prepared.ticket)) {
+                            is E2eeEncryption.Text -> prepared.file.also { wire = text.wire }
+                            else -> null
+                        }
+                    }
+                    val text = wire
+                    if (sealed == null || text == null) {
+                        sealed?.let { PickedMediaStore.release(listOf(it)) }
+                        PickedMediaStore.release(photos.drop(index))
+                        withContext(Dispatchers.Main) { encryptionFailure = EncryptionFailure.PhotoFailed }
+                        return@launch
+                    }
+                    outbox.enqueue(chatId, text, replyId, emptyList(), listOf(sealed))
+                    replyId = null
+                    continue
+                }
                 val sealed = PickedMediaStore.sealPhoto(context, photo) { png ->
                     when (val result = crypto.encryptImage(chatId, png)) {
                         is ImageEncryption.Sealed -> result.noisePng

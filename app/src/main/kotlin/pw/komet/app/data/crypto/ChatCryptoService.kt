@@ -21,6 +21,9 @@ sealed interface Decryption {
 
     /** Never was encrypted — sent before the key was set, or by a client without one. */
     data object Plain : Decryption
+
+    /** An end-to-end photo's ticket: the message's file opens with it ([E2eePhoto]). */
+    class Ticket(val ticket: ByteArray) : Decryption
 }
 
 sealed interface Encryption {
@@ -162,7 +165,7 @@ class ChatCryptoService(
         when (val read = e2ee.read(chatId, senderId, peerId, text)) {
             is E2eeRead.Text -> return Decryption.Text(read.value)
             is E2eeRead.Handshake -> return Decryption.Text(read.label)
-            is E2eeRead.File -> return Decryption.Text("")
+            is E2eeRead.File -> return Decryption.Ticket(read.ticket)
             E2eeRead.Unreadable -> return Decryption.WrongKey
             E2eeRead.NotE2ee -> Unit
         }

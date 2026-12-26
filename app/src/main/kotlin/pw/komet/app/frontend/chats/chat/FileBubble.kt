@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import pw.komet.app.data.crypto.E2eePhoto
 import pw.komet.app.data.crypto.EncryptedPhotoView
 import pw.komet.app.data.crypto.EncryptedPhotos
 import pw.komet.app.data.downloads.FileDownloadRequest
@@ -107,7 +108,8 @@ internal fun FileContent(
     val showNotification = LocalShowNotification.current
     val wrongKey = stringResource(R.string.file_bubble_wrong_key)
     val encryptedChats by account.crypto.passwordChats.collectAsState()
-    val sealedPhoto = available && chatId in encryptedChats && EncryptedPhotos.holdsImage(file.name)
+    val ticket = message.photoTicket?.takeIf { E2eePhoto.holds(file.name) }
+    val sealedPhoto = available && (ticket != null || chatId in encryptedChats && EncryptedPhotos.holdsImage(file.name))
     val photoRequest = remember(chatId, message.id, file.fileId) {
         FileDownloadRequest(
             accountId = account.accountId,
@@ -124,7 +126,7 @@ internal fun FileContent(
     val cryptoRevision by account.crypto.revision.collectAsState()
     if (sealedPhoto) {
         LaunchedEffect(photoRequest, cryptoRevision) {
-            account.encryptedPhotos.request(context, chatId, photoRequest)
+            account.encryptedPhotos.request(context, chatId, photoRequest, ticket = ticket)
         }
     }
     val photo = if (sealedPhoto) account.encryptedPhotos.view(chatId, file.fileId) else null
@@ -139,7 +141,7 @@ internal fun FileContent(
                     !sealedPhoto || photo == EncryptedPhotoView.Plain -> if (available && progress == null) onDownload(message, file)
                     photo is EncryptedPhotoView.Decrypted -> viewing = photo.bitmap
                     photo == EncryptedPhotoView.WrongKey -> showNotification(wrongKey)
-                    photo == EncryptedPhotoView.Locked -> account.encryptedPhotos.request(context, chatId, photoRequest, force = true)
+                    photo == EncryptedPhotoView.Locked -> account.encryptedPhotos.request(context, chatId, photoRequest, force = true, ticket = ticket)
                     else -> Unit
                 }
             }

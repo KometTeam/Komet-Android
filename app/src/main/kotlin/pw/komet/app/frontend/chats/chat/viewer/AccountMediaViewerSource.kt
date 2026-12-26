@@ -27,7 +27,7 @@ class AccountMediaViewerSource(private val account: AccountSession) : MediaViewe
         if (raw.isNullOrEmpty()) return null
         return when (val text = account.crypto.decrypt(chatId, raw)) {
             is Decryption.Text -> text.value
-            Decryption.WrongKey -> null
+            Decryption.WrongKey, is Decryption.Ticket -> null
             Decryption.Plain -> raw
         }
     }

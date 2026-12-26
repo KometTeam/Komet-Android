@@ -166,19 +166,20 @@ object PickedMediaStore {
     suspend fun sealPhoto(
         context: Context,
         photo: PendingAttachment,
+        extension: String = "png",
         seal: suspend (ByteArray) -> ByteArray?,
     ): PendingAttachment? {
         val png = runCatching { PhotoOptimizer.uprightPng(context, Uri.parse(photo.uri)) }.getOrNull() ?: return null
         val sealed = seal(png) ?: return null
         return withContext(Dispatchers.IO) {
-            val target = newFile(context, "png")
+            val target = newFile(context, extension)
             target.writeBytes(sealed)
             deleteStaged(photo.uri)
             photo.thumbnailUri?.let(::deleteStaged)
             PendingAttachment(
                 kind = PendingAttachmentKind.FILE,
                 uri = Uri.fromFile(target).toString(),
-                name = "photo_${System.currentTimeMillis() * 1000}.png",
+                name = "photo_${System.currentTimeMillis() * 1000}.$extension",
                 size = target.length(),
             )
         }

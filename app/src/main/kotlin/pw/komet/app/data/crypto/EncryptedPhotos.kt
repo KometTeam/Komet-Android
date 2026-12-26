@@ -59,7 +59,7 @@ class EncryptedPhotos(private val scope: CoroutineScope, private val crypto: Cha
     }
 
     /** Starts fetching and decrypting unless it is already known or under way; [force] retries a locked one. */
-    fun request(context: Context, chatId: Long, request: FileDownloadRequest, force: Boolean = false) {
+    fun request(context: Context, chatId: Long, request: FileDownloadRequest, force: Boolean = false, ticket: ByteArray? = null) {
         val current = crypto.revision.value
         if (current != revision) {
             revision = current
@@ -74,7 +74,7 @@ class EncryptedPhotos(private val scope: CoroutineScope, private val crypto: Cha
         val generation = revision
         scope.launch {
             val view = try {
-                permits.withPermit { resolve(context, chatId, request, force) }
+                permits.withPermit { resolve(context, chatId, request, force, ticket) }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Throwable) {
@@ -90,9 +90,26 @@ class EncryptedPhotos(private val scope: CoroutineScope, private val crypto: Cha
         }
     }
 
-    private suspend fun resolve(context: Context, chatId: Long, request: FileDownloadRequest, force: Boolean): EncryptedPhotoView {
-        val limit = if (force) NoisePng.MAX_DECODED_BYTES + 1024L * 1024 else MAX_AUTO_BYTES
+    private suspend fun resolve(
+        context: Context,
+        chatId: Long,
+        request: FileDownloadRequest,
+        force: Boolean,
+        ticket: ByteArray?,
+    ): EncryptedPhotoView {
+        val limit = when {
+            ticket != null -> E2eePhoto.MAX_BYTES + 1024L * 1024
+            force -> NoisePng.MAX_DECODED_BYTES + 1024L * 1024
+            else -> MAX_AUTO_BYTES
+        }
         val bytes = FileDownloads.bytes(context, request, limit) ?: return EncryptedPhotoView.Locked
+        if (ticket != null) {
+            return unwrapping.withLock {
+                withContext(Dispatchers.Default) {
+                    E2eePhoto.open(bytes, ticket)?.let(::decode)?.let(EncryptedPhotoView::Decrypted) ?: EncryptedPhotoView.WrongKey
+                }
+            }
+        }
         return unwrapping.withLock {
             when (val result = crypto.decryptImage(chatId, bytes)) {
                 is ImageDecryption.Image -> withContext(Dispatchers.Default) {

@@ -243,6 +243,8 @@ data class ChatMessage(
     val location: LocationAttach? = null,
     val storyReply: StoryReply? = null,
     val asChannel: Boolean = false,
+    /** An end-to-end photo's ticket, opening the `.kce` file this message carries. */
+    val photoTicket: ByteArray? = null,
 ) {
     val isControl: Boolean get() = control != null
     val edited: Boolean get() = status == "EDITED"

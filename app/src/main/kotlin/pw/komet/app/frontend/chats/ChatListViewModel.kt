@@ -13,6 +13,7 @@ import pw.komet.app.backend.session.AccountSession
 import pw.komet.app.data.chats.ChatFolder
 import pw.komet.app.data.chats.ChatPreview
 import pw.komet.app.data.chats.MessagePreview
+import pw.komet.app.data.chats.AttachmentPreview
 import pw.komet.app.data.crypto.Decryption
 import pw.komet.app.data.crypto.E2eePhase
 
@@ -95,6 +96,7 @@ class ChatListViewModel(account: AccountSession) : ViewModel() {
         return when (val result = crypto.decrypt(chat.id, text, sender, chat.peerId)) {
             is Decryption.Text -> chat.copy(preview = MessagePreview.Text(result.value))
             Decryption.WrongKey -> chat.copy(preview = MessagePreview.Unreadable)
+            is Decryption.Ticket -> chat.copy(preview = MessagePreview.Attachment(AttachmentPreview.Photo))
             Decryption.Plain -> chat
         }
     }

@@ -227,15 +227,19 @@ class E2eeService(
         return runCatching { core.fingerprint(accountId, core.publicKey(identity()), current.peerId, peer) }.getOrNull()
     }
 
-    suspend fun encryptText(chatId: Long, text: String): E2eeEncryption {
-        val bytes = text.toByteArray()
+    suspend fun encryptText(chatId: Long, text: String): E2eeEncryption = encrypt(chatId, ContentType.Text, text.toByteArray())
+
+    /** A photo's ticket ([E2eePhoto]) as the text of the message that carries its file. */
+    suspend fun encryptTicket(chatId: Long, ticket: ByteArray): E2eeEncryption = encrypt(chatId, ContentType.File, ticket)
+
+    private suspend fun encrypt(chatId: Long, contentType: ContentType, bytes: ByteArray): E2eeEncryption {
         if (bytes.size > SESSION_PLAINTEXT_MAX) return E2eeEncryption.TooLong
         return serial(chatId) {
             val current = info(chatId)?.takeIf { it.hasSession } ?: return@serial E2eeEncryption.Failed
             val state = state(chatId) ?: return@serial E2eeEncryption.Failed
             try {
-                val step = core.encrypt(state, ContentType.Text, bytes)
-                remember(chatId, step.text, KIND_TEXT, bytes)
+                val step = core.encrypt(state, contentType, bytes)
+                remember(chatId, step.text, if (contentType == ContentType.File) KIND_FILE else KIND_TEXT, bytes)
                 persist(chatId, current, step.state)
                 E2eeEncryption.Text(step.text)
             } catch (failure: KometCryptoException) {
