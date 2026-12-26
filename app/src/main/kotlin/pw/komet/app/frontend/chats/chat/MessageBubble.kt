@@ -64,6 +64,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -893,17 +896,10 @@ private fun TextContent(
             Spacer(Modifier.height(2.dp))
         }
         if (preview == null) {
-            Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                MessageBody(
-                    paragraphs,
-                    targets,
-                    bodyColor,
-                    italic,
-                    Modifier.weight(1f, fill = false),
-                )
-                Box(Modifier.padding(start = 8.dp)) {
-                    TimeAndStatus(message, isMe, dimColor, otherReadTime)
-                }
+            val lastLine = remember(paragraphs) { LayoutRef<TextLayoutResult?>(null) }
+            InlineMeta(lastLine) {
+                MessageBody(paragraphs, targets, bodyColor, italic, lastLine = lastLine)
+                TimeAndStatus(message, isMe, dimColor, otherReadTime)
             }
         } else {
             if (paragraphs.isNotEmpty()) {
@@ -952,6 +948,7 @@ private fun MessageBody(
     textColor: Color,
     italic: Boolean,
     modifier: Modifier = Modifier,
+    lastLine: LayoutRef<TextLayoutResult?>? = null,
 ) {
     Column(modifier) {
         paragraphs.forEachIndexed { index, paragraph ->
@@ -962,7 +959,7 @@ private fun MessageBody(
                     MessageParagraph(paragraph, region, textColor, italic, inner)
                 }
             } else {
-                MessageParagraph(paragraph, region, textColor, italic)
+                MessageParagraph(paragraph, region, textColor, italic, lastLine = lastLine.takeIf { index == paragraphs.lastIndex })
             }
         }
     }
@@ -975,6 +972,7 @@ private fun MessageParagraph(
     textColor: Color,
     italic: Boolean,
     modifier: Modifier = Modifier,
+    lastLine: LayoutRef<TextLayoutResult?>? = null,
 ) {
     region.targets = paragraph.targets
     Text(
@@ -984,11 +982,45 @@ private fun MessageParagraph(
         lineHeight = BodyLineHeight,
         fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
         inlineContent = remember(paragraph) { paragraph.inlineContent() },
-        onTextLayout = { if (paragraph.targets.isNotEmpty()) region.layout = it },
+        onTextLayout = {
+            if (paragraph.targets.isNotEmpty()) region.layout = it
+            lastLine?.value = it
+        },
         modifier = if (paragraph.targets.isEmpty()) modifier else modifier.onGloballyPositioned {
             region.coordinates = it
         },
     )
+}
+
+/**
+ * The text and its time, as Telegram lays them out: the text takes the whole width, and the time
+ * sits on its last line when there is room to its right, else on a line of its own at the right.
+ * [lastLine] is the last paragraph's layout, written while the text is measured; a quote or a
+ * right-to-left paragraph at the end leaves it empty and the time goes below.
+ */
+@Composable
+private fun InlineMeta(lastLine: LayoutRef<TextLayoutResult?>, content: @Composable () -> Unit) {
+    val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+    Layout(content) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0)
+        val body = measurables[0].measure(loose)
+        val meta = measurables[1].measure(loose)
+        val line = lastLine.value?.takeIf { it.lineCount > 0 && it.size.width <= body.width }
+        val lastRight = line?.takeIf {
+            it.getParagraphDirection(it.getLineStart(it.lineCount - 1)) == ResolvedTextDirection.Ltr
+        }?.getLineRight(line.lineCount - 1)?.let { kotlin.math.ceil(it).toInt() }
+        val inline = lastRight != null && lastRight + gap + meta.width <= constraints.maxWidth
+        val width = maxOf(
+            body.width,
+            if (inline) lastRight!! + gap + meta.width else meta.width,
+            constraints.minWidth,
+        ).coerceAtMost(constraints.maxWidth)
+        val height = if (inline) maxOf(body.height, meta.height) else body.height + meta.height
+        layout(width, height) {
+            body.place(0, 0)
+            meta.place(width - meta.width, height - meta.height)
+        }
+    }
 }
 
 @Composable
@@ -1091,15 +1123,9 @@ private fun MediaContent(
             )
             targets.paragraphs = remember(caption) { caption.map { TextRegion() } }
             Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    MessageBody(
-                        caption,
-                        targets,
-                        textColor,
-                        italic = false,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(8.dp))
+                val lastLine = remember(caption) { LayoutRef<TextLayoutResult?>(null) }
+                InlineMeta(lastLine) {
+                    MessageBody(caption, targets, textColor, italic = false, lastLine = lastLine)
                     TimeAndStatus(message, isMe, dimColor, otherReadTime)
                 }
             }
