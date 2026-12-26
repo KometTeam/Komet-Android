@@ -606,6 +606,7 @@
     <string name="call_end_no_answer">No answer</string>
     <string name="call_end_missed">Missed call</string>
     <string name="call_end_failed">Couldn\'t connect the call</string>
+    <string name="call_end_restricted">Takes calls from contacts only</string>
     <string name="call_incoming_video">Incoming video call</string>
     <string name="call_channel_incoming">Incoming calls</string>
     <string name="call_channel_ongoing">Ongoing call</string>

@@ -322,6 +322,7 @@ private fun endText(end: CallEnd?): Int = when (end) {
     CallEnd.NoAnswer -> R.string.call_end_no_answer
     CallEnd.Missed -> R.string.call_end_missed
     CallEnd.Failed -> R.string.call_end_failed
+    CallEnd.Restricted -> R.string.call_end_restricted
     else -> R.string.call_status_ended
 }
 

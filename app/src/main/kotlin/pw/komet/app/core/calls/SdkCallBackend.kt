@@ -2,6 +2,7 @@ package pw.komet.app.core.calls
 
 import kolibri.sdk.CallAudio
 import kolibri.sdk.KolibriClient
+import kolibri.sdk.KolibriException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import pw.komet.app.backend.ApiError
@@ -31,7 +32,16 @@ class SdkCallBackend(
 }
 
 private class SdkCallStream(private val sdk: CallAudio) : CallStream {
-    override suspend fun started(): String = sdk.operation.await().conversationId
+    override suspend fun started(): String = try {
+        sdk.operation.await().conversationId
+    } catch (refusal: KolibriException) {
+        if (refusal.callReason in RESTRICTED) throw CallRestricted()
+        throw refusal
+    }
+
+    private companion object {
+        val RESTRICTED = setOf("privacy", "user_restricted_call")
+    }
 
     override val audio: Flow<ShortArray> = sdk.blocks.map { it.samples }
 

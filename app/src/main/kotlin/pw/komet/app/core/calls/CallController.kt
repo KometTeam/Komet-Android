@@ -44,7 +44,10 @@ interface CallMedia {
 
 enum class CallPhase { Incoming, Requesting, Ringing, Connecting, Active, Ended }
 
-enum class CallEnd { HungUp, Declined, Busy, NoAnswer, Missed, Failed }
+enum class CallEnd { HungUp, Declined, Busy, NoAnswer, Missed, Failed, Restricted }
+
+/** The server would not let the call start: the peer takes calls from contacts only. Never retried. */
+class CallRestricted : Exception()
 
 data class CallState(
     val key: Long,
@@ -95,8 +98,8 @@ class CallController(
                 opened.started()
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
-                end(key, CallEnd.Failed)
+            } catch (failure: Throwable) {
+                end(key, if (failure is CallRestricted) CallEnd.Restricted else CallEnd.Failed)
                 return@launch
             }
             update(key) { if (it.phase == CallPhase.Requesting) it.copy(conversationId = id, phase = CallPhase.Ringing) else it }

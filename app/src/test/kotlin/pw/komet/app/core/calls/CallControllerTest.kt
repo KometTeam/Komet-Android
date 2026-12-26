@@ -120,6 +120,12 @@ class CallControllerTest {
         backend.streams.last().started.completeExceptionally(IllegalStateException("refused"))
         runCurrent()
         assertEquals(CallEnd.Failed, calls.state.value?.end)
+        advanceTimeBy(2_000)
+
+        calls.call(9)
+        backend.streams.last().started.completeExceptionally(CallRestricted())
+        runCurrent()
+        assertEquals(CallEnd.Restricted, calls.state.value?.end)
     }
 
     @Test
