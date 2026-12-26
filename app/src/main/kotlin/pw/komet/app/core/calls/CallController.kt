@@ -199,7 +199,7 @@ class CallController(
         stream = null
         update(key) { it.copy(phase = CallPhase.Ended, end = reason) }
         clearing = scope.launch {
-            delay(lingerMillis)
+            delay(if (reason == CallEnd.Restricted) lingerMillis * RESTRICTED_LINGER_FACTOR else lingerMillis)
             _state.update { if (it?.key == key) null else it }
         }
     }
@@ -220,3 +220,6 @@ class CallController(
         }
     }
 }
+
+/** A refusal is a sentence to read, not a word: it stays on the screen longer. */
+private const val RESTRICTED_LINGER_FACTOR = 3

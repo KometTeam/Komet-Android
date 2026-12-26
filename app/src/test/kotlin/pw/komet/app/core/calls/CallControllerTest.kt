@@ -126,6 +126,10 @@ class CallControllerTest {
         backend.streams.last().started.completeExceptionally(CallRestricted())
         runCurrent()
         assertEquals(CallEnd.Restricted, calls.state.value?.end)
+        advanceTimeBy(2_000)
+        assertEquals(CallEnd.Restricted, calls.state.value?.end)
+        advanceTimeBy(3_000)
+        assertEquals(null, calls.state.value)
     }
 
     @Test
