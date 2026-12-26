@@ -3,11 +3,14 @@ package pw.komet.app.frontend.chats.chat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -91,6 +94,9 @@ private val ReactionRowHeight = 46.dp
 private val ReactionGap = 8.dp
 private val ReadersPanelHeight = 280.dp
 private val PickerHeight = 300.dp
+private val PickerWidth = 320.dp
+private val ReactionCell = 44.dp
+private val ReactionPadding = 4.dp
 
 /**
  * The message stays where it is above a dimmed chat while a menu opens next to it,
@@ -161,8 +167,45 @@ fun MessageActionsOverlay(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         val t = progress.value
+        val eased = EaseOutCubic.transform(t)
+        val expansion = expand.value
+        val reactions = if (showingReaders || showingReport) emptyList() else quickReactions
+        val edgePx = with(density) { EdgeInset.toPx() }
+        val safeBottom = WindowInsets.safeDrawing.getBottom(density).toFloat()
+        val screenWidth = constraints.maxWidth.toFloat()
+        val roomWidth = (screenWidth - 2 * edgePx).coerceAtLeast(0f)
+        val pillWidth = with(density) {
+            val quick = minOf(roomWidth, (ReactionCell * (reactions.size + 1) + ReactionPadding * 2).toPx())
+            val picker = maxOf(quick, minOf(roomWidth, PickerWidth.toPx()))
+            quick + (picker - quick) * expansion
+        }
+        val pillHeight = if (reactions.isEmpty()) 0f else with(density) {
+            (ReactionRowHeight + (PickerHeight - ReactionRowHeight) * expansion).toPx()
+        }
+        val rows = actions.size + if (loadReaders != null) 1 else 0
+        val menuTarget = with(density) {
+            if (showingReaders || showingReport) ReadersPanelHeight.toPx() else (ItemHeight * rows + MenuPadding * 2).toPx()
+        }
+        val menuHeight by animateFloatAsState(menuTarget, tween(220, easing = EaseOutCubic), label = "menuHeight")
+        val area = Rect(
+            left = edgePx,
+            top = viewport.top + edgePx,
+            right = screenWidth - edgePx,
+            bottom = minOf(viewport.bottom, constraints.maxHeight.toFloat() - safeBottom) - edgePx,
+        )
+        val placement = MessageMenuPlacement.of(
+            bubble = bounds.bubble.takeIf { it.width > 0f && it.height > 0f } ?: bounds.row,
+            area = area,
+            tapPoint = tapPoint,
+            pillWidth = pillWidth,
+            pillHeight = pillHeight,
+            menuWidth = with(density) { MenuWidth.toPx() },
+            menuHeight = menuHeight * (1f - expansion),
+            gap = with(density) { ReactionGap.toPx() },
+        )
+        val lag = placement.shift * (eased - 1f)
         Box(
             Modifier
                 .fillMaxSize()
@@ -184,7 +227,7 @@ fun MessageActionsOverlay(
         ) {
             Box(
                 Modifier
-                    .offset { IntOffset(0, (bounds.row.top - viewport.top).roundToInt()) }
+                    .offset { IntOffset(0, (bounds.row.top - viewport.top + placement.shift * eased).roundToInt()) }
                     .wrapContentSize(align = Alignment.TopStart, unbounded = true)
                     .width(with(density) { bounds.row.width.toDp() })
                     .graphicsLayer {
@@ -214,14 +257,17 @@ fun MessageActionsOverlay(
         )
 
         ActionsMenu(
-            tapPoint = tapPoint,
+            placement = placement,
+            lag = lag,
+            pillWidth = pillWidth,
+            pillHeight = pillHeight,
             actions = actions,
-            quickReactions = if (showingReaders || showingReport) emptyList() else quickReactions,
+            quickReactions = reactions,
             allReactions = allReactions,
-            expansion = expand.value,
+            expansion = expansion,
             onExpandReactions = { pickingEmoji = true },
             yourReaction = yourReaction,
-            progress = t,
+            progress = eased,
             showReaders = loadReaders != null,
             readers = if (showingReaders) readers ?: emptyList() else null,
             readersLoading = showingReaders && readers == null,
@@ -250,7 +296,10 @@ fun MessageActionsOverlay(
 
 @Composable
 private fun ActionsMenu(
-    tapPoint: Offset,
+    placement: MessageMenuPlacement,
+    lag: Float,
+    pillWidth: Float,
+    pillHeight: Float,
     actions: List<MessageAction>,
     quickReactions: List<String>,
     allReactions: List<String>,
@@ -270,81 +319,66 @@ private fun ActionsMenu(
 ) {
     val density = LocalDensity.current
     val cs = MaterialTheme.colorScheme
+    val follow = if (placement.stacked) 0f else lag
+    val scale = 0.88f + 0.12f * progress
 
-    BoxWithScreenSize { screenWidth, screenHeight ->
-        val pillHeight = ReactionRowHeight + (PickerHeight - ReactionRowHeight) * expansion
-        val reactionsHeight = if (quickReactions.isEmpty()) 0.dp else pillHeight + ReactionGap
-        val rows = actions.size + if (showReaders) 1 else 0
-        val menuHeight = when {
-            readers != null || report != null -> ReadersPanelHeight
-            expansion > 0.99f -> reactionsHeight
-            else -> ItemHeight * rows + MenuPadding * 2 + reactionsHeight
-        }
-        val menuHeightPx = with(density) { menuHeight.toPx() }
-        val menuWidthPx = with(density) { MenuWidth.toPx() }
-        val edgePx = with(density) { EdgeInset.toPx() }
-
-        val spaceBelow = screenHeight - tapPoint.y - edgePx
-        val below = spaceBelow >= menuHeightPx || tapPoint.y < menuHeightPx
-        val maxTop = (screenHeight - menuHeightPx - edgePx).coerceAtLeast(edgePx)
-        val top = (if (below) tapPoint.y else tapPoint.y - menuHeightPx)
-            .coerceIn(edgePx, maxTop)
-        val left = tapPoint.x
-            .coerceIn(edgePx, (screenWidth - menuWidthPx - edgePx).coerceAtLeast(edgePx))
-
-        val eased = EaseOutCubic.transform(progress)
-        Column(
-            modifier = Modifier
-                .offset { IntOffset(left.roundToInt(), top.roundToInt()) }
-                .width(MenuWidth)
+    if (quickReactions.isNotEmpty()) {
+        Box(
+            Modifier
+                .offset { IntOffset(placement.pillLeft.roundToInt(), (placement.pillTop + follow).roundToInt()) }
+                .size(with(density) { pillWidth.toDp() }, with(density) { pillHeight.toDp() })
                 .graphicsLayer {
-                    alpha = eased
-                    val scale = 0.88f + 0.12f * eased
+                    alpha = progress
                     scaleX = scale
                     scaleY = scale
                     transformOrigin = TransformOrigin(
-                        pivotFractionX = 0f,
-                        pivotFractionY = if (below) 0f else 1f,
+                        pivotFractionX = if (placement.stacked) 0f else 0.5f,
+                        pivotFractionY = if (placement.stacked) 0f else 1f,
                     )
                 },
         ) {
-            if (quickReactions.isNotEmpty()) {
-                ReactionSurface(
-                    emojis = quickReactions,
-                    allReactions = allReactions,
-                    yourReaction = yourReaction,
-                    expansion = expansion,
-                    onReact = onReact,
-                    onExpand = onExpandReactions,
-                )
-                Spacer(Modifier.height(ReactionGap))
-            }
-            if (expansion > 0.99f) return@Column
-            Surface(
-                modifier = Modifier.graphicsLayer { alpha = 1f - expansion },
-                shape = RoundedCornerShape(16.dp),
-                color = cs.surfaceContainerHigh,
-                shadowElevation = 8.dp,
-            ) {
-                if (report != null) {
-                    ReportPanel(report, onReason)
-                } else if (readers != null || readersLoading) {
-                    ReadersPanel(readers.orEmpty(), readersLoading, onReaderTap)
-                } else {
-                    Column(Modifier.padding(vertical = MenuPadding)) {
-                        actions.forEach { action ->
-                            ActionRow(action) { onSelect(action) }
-                        }
-                        if (showReaders) {
-                            ActionRow(
-                                MessageAction(
-                                    Symbols.visibility,
-                                    stringResource(R.string.msg_actions_read_by),
-                                ) {},
-                                onShowReaders,
-                            )
-                        }
-                    }
+            ReactionSurface(
+                emojis = quickReactions,
+                allReactions = allReactions,
+                yourReaction = yourReaction,
+                expansion = expansion,
+                onReact = onReact,
+                onExpand = onExpandReactions,
+            )
+        }
+    }
+    if (expansion > 0.99f) return
+    Surface(
+        modifier = Modifier
+            .offset { IntOffset(placement.menuLeft.roundToInt(), (placement.menuTop + follow).roundToInt()) }
+            .width(MenuWidth)
+            .graphicsLayer {
+                alpha = progress * (1f - expansion)
+                scaleX = scale
+                scaleY = scale
+                transformOrigin = TransformOrigin(pivotFractionX = 0.5f, pivotFractionY = 0f)
+            },
+        shape = RoundedCornerShape(16.dp),
+        color = cs.surfaceContainerHigh,
+        shadowElevation = 8.dp,
+    ) {
+        if (report != null) {
+            ReportPanel(report, onReason)
+        } else if (readers != null || readersLoading) {
+            ReadersPanel(readers.orEmpty(), readersLoading, onReaderTap)
+        } else {
+            Column(Modifier.padding(vertical = MenuPadding)) {
+                actions.forEach { action ->
+                    ActionRow(action) { onSelect(action) }
+                }
+                if (showReaders) {
+                    ActionRow(
+                        MessageAction(
+                            Symbols.visibility,
+                            stringResource(R.string.msg_actions_read_by),
+                        ) {},
+                        onShowReaders,
+                    )
                 }
             }
         }
@@ -362,10 +396,9 @@ private fun ReactionSurface(
     onExpand: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    val height = ReactionRowHeight + (PickerHeight - ReactionRowHeight) * expansion
     val radius = ReactionRowHeight.value / 2f + (20f - ReactionRowHeight.value / 2f) * expansion
     Surface(
-        modifier = Modifier.height(height),
+        modifier = Modifier.fillMaxSize(),
         shape = RoundedCornerShape(radius.dp),
         color = cs.surfaceContainerHigh,
         shadowElevation = 8.dp,
@@ -577,16 +610,5 @@ private fun ActionRow(action: MessageAction, onClick: () -> Unit) {
                 fontWeight = FontWeight.W500,
             )
         }
-    }
-}
-
-@Composable
-private fun BoxWithScreenSize(content: @Composable (Float, Float) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val density = LocalDensity.current
-        content(
-            with(density) { maxWidth.toPx() },
-            with(density) { maxHeight.toPx() },
-        )
     }
 }
