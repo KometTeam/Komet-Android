@@ -130,9 +130,9 @@ internal fun bubbleFill(message: ChatMessage, prev: ChatMessage?, next: ChatMess
 private fun shapeOf(message: ChatMessage, prev: ChatMessage?, next: ChatMessage?): BubbleShape {
     if (message.isControl) return BubbleShape.Single
     val withPrev = prev != null && !prev.isControl && prev.senderId == message.senderId &&
-        message.time - prev.time < GROUP_GAP_MS
+        prev.asChannel == message.asChannel && message.time - prev.time < GROUP_GAP_MS
     val withNext = next != null && !next.isControl && next.senderId == message.senderId &&
-        next.time - message.time < GROUP_GAP_MS
+        next.asChannel == message.asChannel && next.time - message.time < GROUP_GAP_MS
     return when {
         !withPrev && !withNext -> BubbleShape.Single
         !withPrev -> BubbleShape.Top
@@ -323,10 +323,10 @@ private fun MessageBubbleBody(
 
     val isGroup = chatType == "CHAT"
     val showAvatarSlot = !isMe && isGroup
-    fun sameAuthor(other: ChatMessage) =
-        other.senderId == message.senderId && (channelAuthor == null || other.asChannel == message.asChannel)
-    val showAvatar = showAvatarSlot && (next == null || !sameAuthor(next))
-    val showSenderName = (showAvatarSlot || (isMe && channelAuthor != null)) && (prev == null || !sameAuthor(prev))
+    val startsRun = shape == BubbleShape.Top || shape == BubbleShape.Single
+    val endsRun = shape == BubbleShape.Bottom || shape == BubbleShape.Single
+    val showAvatar = showAvatarSlot && endsRun
+    val showSenderName = (showAvatarSlot || (isMe && channelAuthor != null)) && startsRun
 
     val isRoundNote = message.media.size == 1 && message.media.first().isNote
     val sticker = message.sticker
