@@ -13,7 +13,7 @@ data class CommentThread(val chatId: Long, val postId: Long)
 interface CommentSource {
     suspend fun counts(chatId: Long, postIds: List<Long>): Map<Long, Int>
     suspend fun subscribe(thread: CommentThread, enabled: Boolean)
-    suspend fun history(thread: CommentThread, from: Long, backward: Int): List<ContentMessagePayload>
+    suspend fun history(thread: CommentThread, from: Long, forward: Int): List<ContentMessagePayload>
     suspend fun send(thread: CommentThread, cid: Long, text: String, replyTo: Long?): ContentMessagePayload
     suspend fun edit(thread: CommentThread, id: Long, text: String): ContentMessagePayload
     suspend fun delete(thread: CommentThread, id: Long): Boolean
@@ -32,8 +32,8 @@ class SdkComments(private val sdk: SdkCalls) : CommentSource {
         if (!result.accepted) throw ApiException(ApiError.Rejected("subscription"))
     }
 
-    override suspend fun history(thread: CommentThread, from: Long, backward: Int): List<ContentMessagePayload> =
-        SdkWire.history(sdk.run { messagesCommentHistory(thread.chatId, thread.postId, from, backward) }.items)
+    override suspend fun history(thread: CommentThread, from: Long, forward: Int): List<ContentMessagePayload> =
+        SdkWire.history(sdk.run { messagesCommentHistoryForward(thread.chatId, thread.postId, from, forward) }.items)
 
     override suspend fun send(thread: CommentThread, cid: Long, text: String, replyTo: Long?): ContentMessagePayload {
         val receipt = sdk.run {

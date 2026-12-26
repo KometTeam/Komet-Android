@@ -125,7 +125,7 @@ internal class CommentsViewModel(
         viewModelScope.launch {
             repository.follow(thread) {
                 loading?.cancel()
-                from = System.currentTimeMillis() + 86_400_000L
+                from = timeline.snapshot().lastOrNull { it.id.toLongOrNull() != null }?.time ?: 0L
                 load(refresh = true)
             }
         }
@@ -147,13 +147,15 @@ internal class CommentsViewModel(
                 page = CommentPage.Retry
                 return@launch
             }
+            val known = timeline.snapshot().mapTo(mutableSetOf()) { it.id }
             for (row in rows) surviving("comment history") { timeline.merge(row, history = before) }
             publish()
-            val oldest = rows.minOfOrNull { it.resolvedTime } ?: 0L
-            page = if (rows.size < CommentRepository.PAGE_SIZE || oldest <= 0L || oldest > cursor) {
+            val fresh = rows.count { row -> row.id.longValue()?.toString()?.let { it !in known } == true }
+            val newest = rows.maxOfOrNull { it.resolvedTime } ?: 0L
+            page = if (rows.size < CommentRepository.PAGE_SIZE || fresh == 0 || newest < cursor) {
                 CommentPage.End
             } else {
-                from = minOf(oldest, cursor - 1L)
+                from = newest
                 CommentPage.More
             }
             resolveNames(rows)

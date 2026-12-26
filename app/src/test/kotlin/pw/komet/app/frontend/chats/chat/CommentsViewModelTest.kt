@@ -53,7 +53,7 @@ class CommentsViewModelTest {
             model.more()
             runCurrent()
             assertEquals(2, source.pages.size)
-            assertEquals(2000L, source.pages.last())
+            assertEquals(listOf(0L, 50_000L), source.pages)
             assertEquals(51, model.messages.size)
             assertEquals(CommentPage.End, model.page)
             pushes.emit(ServerPush.Comment(-7, 124, row(52)))
@@ -93,6 +93,8 @@ class CommentsViewModelTest {
         val model = CommentsViewModel(thread, 1, repository, {}, dispatcher)
         try {
             model.start()
+            runCurrent()
+            model.more()
             runCurrent()
             model.replyTo(model.messages.last())
             model.change(TextFieldValue(" reply "))
@@ -140,10 +142,10 @@ class CommentsViewModelTest {
             subscriptions += enabled
         }
 
-        override suspend fun history(thread: CommentThread, from: Long, backward: Int): List<ContentMessagePayload> {
-            assertEquals(50, backward)
+        override suspend fun history(thread: CommentThread, from: Long, forward: Int): List<ContentMessagePayload> {
+            assertEquals(50, forward)
             pages += from
-            return (51 downTo 1).map(::row).filter { it.resolvedTime <= from }.take(backward)
+            return (1..51).map(::row).filter { it.resolvedTime >= from }.take(forward)
         }
 
         override suspend fun send(thread: CommentThread, cid: Long, text: String, replyTo: Long?): ContentMessagePayload {

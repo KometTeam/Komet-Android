@@ -108,12 +108,16 @@ internal fun CommentsScreen(
     val cs = MaterialTheme.colorScheme
     val list = rememberLazyListState()
     val viewport = remember { LayoutRef(Rect.Zero) }
-    val items = remember(model.messages) { buildItems(model.messages, 0L, emptyList()).asReversed() }
+    val items = remember(model.messages) { buildItems(model.messages, 0L, emptyList()) }
     val last = remember { LayoutRef<String?>(null) }
     val latest = model.messages.lastOrNull()
     SideEffect {
         if (latest != null && latest.id != last.value) {
-            if (last.value == null || latest.sending || list.firstVisibleItemIndex == 0) list.requestScrollToItem(0)
+            val end = list.layoutInfo.totalItemsCount - 1
+            val atEnd = (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= end - 1
+            if (last.value != null && (latest.sending || (atEnd && model.page == CommentPage.End))) {
+                list.requestScrollToItem(items.size + 1)
+            }
             last.value = latest.id
         }
     }
@@ -143,10 +147,18 @@ internal fun CommentsScreen(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().onGloballyPositioned { viewport.value = it.unclippedBounds() },
                     state = list,
-                    reverseLayout = true,
                     verticalArrangement = Arrangement.Top,
                     contentPadding = PaddingValues(vertical = 8.dp),
                 ) {
+                    item("post") {
+                        MessageBubble(
+                            message = original, prev = null, next = null, myId = myId, chatType = "CHANNEL",
+                            otherReadTime = 0L, maxBubbleWidth = width, chatId = chatId,
+                            onTextTarget = onTextTarget, onMediaTap = ::showMedia, onFileDownload = onFileDownload,
+                            voicePlayback = voicePlayback, notePlayback = notePlayback,
+                            onNoteTap = { row, note -> notePlayback.toggle(chatId, row.id, note, row.senderId, row.time) },
+                        )
+                    }
                     items(items, key = { it.key }) { item ->
                         when (item) {
                             is MessageItem -> MessageBubble(
@@ -193,15 +205,6 @@ internal fun CommentsScreen(
                                 CommentPage.End -> Unit
                             }
                         }
-                    }
-                    item("post") {
-                        MessageBubble(
-                            message = original, prev = null, next = null, myId = myId, chatType = "CHANNEL",
-                            otherReadTime = 0L, maxBubbleWidth = width, chatId = chatId,
-                            onTextTarget = onTextTarget, onMediaTap = ::showMedia, onFileDownload = onFileDownload,
-                            voicePlayback = voicePlayback, notePlayback = notePlayback,
-                            onNoteTap = { row, note -> notePlayback.toggle(chatId, row.id, note, row.senderId, row.time) },
-                        )
                     }
                 }
             }
