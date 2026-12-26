@@ -65,6 +65,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -853,7 +854,23 @@ private fun TextContent(
     onSenderTap: (Long) -> Unit,
     targets: BubbleTapTargets,
 ) {
-    Column(
+    val unreadable = message.encryption == MessageEncryption.WrongKey
+    val body = if (unreadable) {
+        stringResource(R.string.chat_encryption_wrong_key)
+    } else {
+        message.text.ifEmpty { message.attachPreview?.label().orEmpty() }
+    }
+    val bodyColor = if (unreadable) MaterialTheme.colorScheme.error else textColor
+    val paragraphs = rememberFormattedBody(
+        text = body,
+        formats = if (unreadable) emptyList() else message.formats,
+        accent = MaterialTheme.colorScheme.primary,
+        baseColor = textColor,
+    )
+    targets.paragraphs = remember(paragraphs) { paragraphs.map { TextRegion() } }
+    val italic = message.text.isEmpty()
+    val preview = message.linkPreview
+    MetaLastColumn(
         Modifier.padding(
             horizontal = 14.dp,
             vertical = if (shape == BubbleShape.Middle) 6.dp else 10.dp,
@@ -875,24 +892,8 @@ private fun TextContent(
             ForwardedHeader(from, dimColor, onBounds = { targets.forwarded = it })
             Spacer(Modifier.height(2.dp))
         }
-        val unreadable = message.encryption == MessageEncryption.WrongKey
-        val body = if (unreadable) {
-            stringResource(R.string.chat_encryption_wrong_key)
-        } else {
-            message.text.ifEmpty { message.attachPreview?.label().orEmpty() }
-        }
-        val bodyColor = if (unreadable) MaterialTheme.colorScheme.error else textColor
-        val paragraphs = rememberFormattedBody(
-            text = body,
-            formats = if (unreadable) emptyList() else message.formats,
-            accent = MaterialTheme.colorScheme.primary,
-            baseColor = textColor,
-        )
-        targets.paragraphs = remember(paragraphs) { paragraphs.map { TextRegion() } }
-        val italic = message.text.isEmpty()
-        val preview = message.linkPreview
         if (preview == null) {
-            Row(verticalAlignment = Alignment.Bottom) {
+            Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
                 MessageBody(
                     paragraphs,
                     targets,
@@ -900,24 +901,46 @@ private fun TextContent(
                     italic,
                     Modifier.weight(1f, fill = false),
                 )
-                Spacer(Modifier.width(8.dp))
+                Box(Modifier.padding(start = 8.dp)) {
+                    TimeAndStatus(message, isMe, dimColor, otherReadTime)
+                }
+            }
+        } else {
+            if (paragraphs.isNotEmpty()) {
+                MessageBody(paragraphs, targets, bodyColor, italic)
+                Spacer(Modifier.height(6.dp))
+            }
+            LinkPreviewCard(
+                preview = preview,
+                isMe = isMe,
+                textColor = textColor,
+                dimColor = dimColor,
+                onBounds = { targets.card = it },
+            )
+            Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.End) {
                 TimeAndStatus(message, isMe, dimColor, otherReadTime)
             }
-            return@Column
         }
-        if (paragraphs.isNotEmpty()) {
-            MessageBody(paragraphs, targets, bodyColor, italic)
-            Spacer(Modifier.height(6.dp))
-        }
-        LinkPreviewCard(
-            preview = preview,
-            isMe = isMe,
-            textColor = textColor,
-            dimColor = dimColor,
-            onBounds = { targets.card = it },
-        )
-        Row(Modifier.align(Alignment.End).padding(top = 2.dp)) {
-            TimeAndStatus(message, isMe, dimColor, otherReadTime)
+    }
+}
+
+/**
+ * A column whose last child — the line holding the time and ticks — is at least as wide as the
+ * widest child above it, so the time sits at the bubble's right edge under a longer name or quote.
+ */
+@Composable
+private fun MetaLastColumn(modifier: Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0)
+        val head = measurables.dropLast(1).map { it.measure(loose) }
+        val widest = maxOf(head.maxOfOrNull { it.width } ?: 0, constraints.minWidth).coerceAtMost(constraints.maxWidth)
+        val last = measurables.lastOrNull()?.measure(constraints.copy(minWidth = widest))
+        val width = maxOf(widest, last?.width ?: 0)
+        val height = head.sumOf { it.height } + (last?.height ?: 0)
+        layout(width, height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+            var y = 0
+            head.forEach { it.place(0, y); y += it.height }
+            last?.place(0, y)
         }
     }
 }
