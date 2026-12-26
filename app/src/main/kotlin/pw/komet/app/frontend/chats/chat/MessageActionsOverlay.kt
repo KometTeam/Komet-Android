@@ -3,6 +3,7 @@ package pw.komet.app.frontend.chats.chat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import pw.komet.app.R
 import pw.komet.app.frontend.widgets.AnimojiMotion
 import pw.komet.app.frontend.widgets.AnimojiGlyph
@@ -74,6 +76,9 @@ class MessageAction(
 )
 
 private val EaseOutCubic = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)
+
+/** The message moving to make room starts gently, or a short move reads as a jump. */
+private const val SlideMillis = 320
 
 /**
  * The bubble grows from under the finger. Growing it around its own centre pushes the
@@ -146,10 +151,14 @@ fun MessageActionsOverlay(
         if (onReport(reason)) closing = true else reporting = null
     }
 
+    val slide = remember { Animatable(0f) }
     LaunchedEffect(Unit) { progress.animateTo(1f, tween(220, easing = EaseOutCubic)) }
+    LaunchedEffect(Unit) { slide.animateTo(1f, tween(SlideMillis, easing = FastOutSlowInEasing)) }
     LaunchedEffect(closing) {
         if (closing) {
+            val back = launch { slide.animateTo(0f, tween(140, easing = EaseOutCubic)) }
             progress.animateTo(0f, tween(140, easing = EaseOutCubic))
+            back.join()
             onDismiss()
         }
     }
@@ -205,7 +214,8 @@ fun MessageActionsOverlay(
             menuHeight = menuHeight * (1f - expansion),
             gap = with(density) { ReactionGap.toPx() },
         )
-        val lag = placement.shift * (eased - 1f)
+        val moved = slide.value
+        val lag = placement.shift * (moved - 1f)
         Box(
             Modifier
                 .fillMaxSize()
@@ -227,7 +237,7 @@ fun MessageActionsOverlay(
         ) {
             Box(
                 Modifier
-                    .offset { IntOffset(0, (bounds.row.top - viewport.top + placement.shift * eased).roundToInt()) }
+                    .offset { IntOffset(0, (bounds.row.top - viewport.top + placement.shift * moved).roundToInt()) }
                     .wrapContentSize(align = Alignment.TopStart, unbounded = true)
                     .width(with(density) { bounds.row.width.toDp() })
                     .graphicsLayer {
