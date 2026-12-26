@@ -270,6 +270,20 @@ fun ChatListScreen(
         if (!state.loading && state.chatsByFolder[folder.id].isNullOrEmpty() && !hasArchiveRow) return null
         return listStates[folder.id]
     }
+    fun rowKeyAt(page: Int, index: Int): Any? {
+        val folder = folders.getOrNull(page) ?: return null
+        val archive = folder.isAllChats && showArchiveRow
+        if (archive && index == 0) return "archive"
+        val chats = state.chatsByFolder[folder.id].orEmpty()
+        val at = if (archive) index - 1 else index
+        val pinned = chats.count { it.isPinned }
+        val separator = pinned > 0 && pinned < chats.size
+        return when {
+            separator && at == pinned -> "pinned-separator"
+            separator && at > pinned -> chats.getOrNull(at - 1)?.id
+            else -> chats.getOrNull(at)?.id
+        }
+    }
     val storiesFold = storiesPx.roundToInt()
     remember(storiesFold, listStates) {
         if (storiesFold > 0) {
@@ -285,11 +299,11 @@ fun ChatListScreen(
         derivedStateOf {
             val page = pagerState.currentPage
             val fraction = pagerState.currentPageOffsetFraction
-            val here = listStateOf(page)?.headerCollapse(maxCollapse) ?: 0f
+            val here = listStateOf(page)?.headerCollapse(maxCollapse) { rowKeyAt(page, it) } ?: 0f
             if (fraction == 0f) return@derivedStateOf here
             val nextPage = page + if (fraction > 0f) 1 else -1
             if (nextPage !in folders.indices) return@derivedStateOf here
-            val there = listStateOf(nextPage)?.headerCollapse(maxCollapse) ?: 0f
+            val there = listStateOf(nextPage)?.headerCollapse(maxCollapse) { rowKeyAt(nextPage, it) } ?: 0f
             here + (there - here) * abs(fraction)
         }
     }
@@ -327,7 +341,8 @@ fun ChatListScreen(
     }
     val shadowVisible by remember(folders, maxCollapse) {
         derivedStateOf {
-            listStateOf(pagerState.currentPage)?.scrolledUnderHeader(maxCollapse, shadowSlack) == true
+            val page = pagerState.currentPage
+            listStateOf(page)?.scrolledUnderHeader(maxCollapse, shadowSlack) { rowKeyAt(page, it) } == true
         }
     }
     val shadowAlpha by headerShadowAlpha(shadowVisible)
@@ -480,7 +495,7 @@ fun ChatListScreen(
                     }
                     val listState = folder?.let { listStates[it.id] } ?: rememberLazyListState()
                     TraceScroll("Chats", listState)
-                    SnapHeaderCollapse(listState, maxCollapse, enabled = !selection.active, stop = storiesPx)
+                    SnapHeaderCollapse(listState, maxCollapse, enabled = !selection.active, keyAt = { rowKeyAt(page, it) }, stop = storiesPx)
                     val pinnedCount = remember(chats) { chats.count { it.isPinned } }
                     val hasSeparator = pinnedCount > 0 && pinnedCount < chats.size
                     if (pullable) {

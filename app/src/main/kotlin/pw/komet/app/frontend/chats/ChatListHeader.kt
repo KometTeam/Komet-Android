@@ -34,6 +34,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +59,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.util.WeakHashMap
 import pw.komet.app.core.security.AppLock
 import pw.komet.app.frontend.lock.LockGlyph
 import pw.komet.app.frontend.widgets.Haptics
@@ -74,19 +76,32 @@ private val DefaultEase = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
  * How far the list has pushed the header's collapsing part under the action bar: Telegram's
  * `scrollYOffset` in `DialogsActivity`, which is not a quick-return offset but the first row's own
  * scroll, clamped to the collapsing height — the search field leaves and comes back with the list.
- * With the stories row the collapsing part is taller than a chat row, so past the first row the
- * scroll is reckoned from the rows' own size instead of taken as "all of it".
+ * The collapsing part is taller than a row, so past the first row the depth is the rows above the
+ * first visible one, each at the size it was last laid out at ([keyAt] names them): reckoned as
+ * "rows above × the first visible row's size" it jumped at every row of another height — the archive
+ * row, and the pinned chats' hairline, which brought the whole header back down at once.
  */
-fun LazyListState.headerCollapse(max: Float): Float {
+fun LazyListState.headerCollapse(max: Float, keyAt: (Int) -> Any?): Float {
     val index = firstVisibleItemIndex
-    if (index == 0) return firstVisibleItemScrollOffset.toFloat().coerceAtMost(max)
-    val rowSize = layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: return max
-    return (index.toFloat() * rowSize + firstVisibleItemScrollOffset).coerceAtMost(max)
+    val offset = firstVisibleItemScrollOffset
+    val visible = layoutInfo.visibleItemsInfo
+    val sizes = rowSizes.getOrPut(this) { HashMap() }
+    visible.forEach { sizes[it.key] = it.size }
+    if (index == 0) return offset.toFloat().coerceAtMost(max)
+    val typical = visible.firstOrNull { it.key is Long }?.size ?: visible.firstOrNull()?.size ?: return max
+    var depth = offset.toFloat()
+    for (above in 0 until index) {
+        depth += keyAt(above)?.let(sizes::get) ?: typical
+        if (depth >= max) return max
+    }
+    return depth.coerceAtMost(max)
 }
 
+private val rowSizes = WeakHashMap<LazyListState, HashMap<Any, Int>>()
+
 /** Whether rows have gone under the header, which is when Telegram shows the header's shadow. */
-fun LazyListState.scrolledUnderHeader(max: Float, slack: Float): Boolean =
-    headerCollapse(max) > max - slack
+fun LazyListState.scrolledUnderHeader(max: Float, slack: Float, keyAt: (Int) -> Any?): Boolean =
+    headerCollapse(max, keyAt) > max - slack
 
 /**
  * `checkAutoscrollToStories`: a list that comes to rest with the search field half gone finishes
@@ -94,13 +109,14 @@ fun LazyListState.scrolledUnderHeader(max: Float, slack: Float): Boolean =
  * row ends, and each of the two is finished on its own.
  */
 @Composable
-fun SnapHeaderCollapse(listState: LazyListState, max: Float, enabled: Boolean, stop: Float = 0f) {
+fun SnapHeaderCollapse(listState: LazyListState, max: Float, enabled: Boolean, keyAt: (Int) -> Any?, stop: Float = 0f) {
+    val rowKey by rememberUpdatedState(keyAt)
     LaunchedEffect(listState, max, enabled, stop) {
         if (!enabled) return@LaunchedEffect
         snapshotFlow { listState.isScrollInProgress }
             .filter { !it }
             .collect {
-                val offset = listState.headerCollapse(max)
+                val offset = listState.headerCollapse(max, rowKey)
                 if (offset <= 0f || offset >= max) return@collect
                 val (low, high) = if (stop in 1f..<max) { if (offset < stop) 0f to stop else stop to max } else 0f to max
                 if (offset == low || offset == high) return@collect
