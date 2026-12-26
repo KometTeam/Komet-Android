@@ -135,6 +135,7 @@ fun ArchiveGate(state: ArchiveGateState) {
             leaving = true
             scope.launch {
                 opening.animateTo(1f, tween(240, easing = EaseOutCubic))
+                lock.handOver()
                 destination()
                 state.request = null
             }

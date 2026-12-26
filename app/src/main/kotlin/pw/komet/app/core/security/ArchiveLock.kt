@@ -33,6 +33,7 @@ class ArchiveLock(
     val locked: StateFlow<Boolean> = _locked.asStateFlow()
 
     private var holders = 0
+    private var handedOver = false
     private var idleSince: Long? = null
     private var relockJob: Job? = null
 
@@ -67,7 +68,20 @@ class ArchiveLock(
     fun expireIfDue() = relockIfExpired()
 
     fun retain() {
+        if (handedOver) handedOver = false else holders++
+        stopIdle()
+    }
+
+    /**
+     * Keeps the archive held from the gate to the screen it opens: the gate lets go in the same
+     * frame the screen takes hold, and with "lock at once" that gap locked the archive again
+     * before the screen was up — the code was taken and the archive closed straight away.
+     * The next [retain] takes this hold over.
+     */
+    fun handOver() {
+        if (handedOver) return
         holders++
+        handedOver = true
         stopIdle()
     }
 

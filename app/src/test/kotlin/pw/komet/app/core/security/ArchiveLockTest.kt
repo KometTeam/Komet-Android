@@ -58,6 +58,25 @@ class ArchiveLockTest {
     }
 
     @Test
+    fun theGateHandsTheArchiveToItsScreenWithoutLockingAtOnce() = runTest {
+        val lock = newLock()
+        lock.setPin("4321")
+        lock.setRelockMinutes(0)
+        lock.retain()
+        assertTrue(lock.unlock("4321"))
+        lock.handOver()
+        lock.release()
+        runCurrent()
+        assertFalse(lock.locked.value)
+        lock.retain()
+        runCurrent()
+        assertFalse(lock.locked.value)
+        lock.release()
+        runCurrent()
+        assertTrue(lock.locked.value)
+    }
+
+    @Test
     fun comingBackInTimeStopsTheCountdown() = runTest {
         val lock = newLock()
         lock.setPin("4321")

@@ -194,13 +194,13 @@ private fun ChatsSettingsPage() {
             PreferenceToggle(Flag.ARCHIVE_ON_PULL, Symbols.archive, R.string.chat_settings_archive_on_pull, R.string.komet_settings_archive_on_pull_subtitle)
             SettingsDivider()
             SettingsToggleTile(
-                icon = Symbols.unarchive,
-                label = stringResource(R.string.chat_settings_return_from_archive),
-                subtitle = stringResource(R.string.chat_settings_return_from_archive_subtitle),
-                value = privacy.returnChatsFromArchive,
-                onChanged = { on ->
+                icon = Symbols.archive,
+                label = stringResource(R.string.chat_settings_keep_in_archive),
+                subtitle = stringResource(R.string.chat_settings_keep_in_archive_subtitle),
+                value = !privacy.returnChatsFromArchive,
+                onChanged = { keep ->
                     account.scope.launch(Dispatchers.Main) {
-                        account.privacy.updateLocally(mapOf(PrivacySettings.RETURN_CHATS_FROM_ARCHIVE to JsonPrimitive(on)))
+                        account.privacy.updateLocally(mapOf(PrivacySettings.RETURN_CHATS_FROM_ARCHIVE to JsonPrimitive(!keep)))
                             ?.let { showNotification(it.text(context)) }
                     }
                 },

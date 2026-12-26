@@ -431,8 +431,8 @@
     <string name="file_status_sending">Sending…</string>
     <string name="file_status_unavailable">File unavailable</string>
     <string name="chat_settings_archive_on_pull">Pull-down archive</string>
-    <string name="chat_settings_return_from_archive">Return chats from the archive</string>
-    <string name="chat_settings_return_from_archive_subtitle">A new message brings the chat back to the list, on every device</string>
+    <string name="chat_settings_keep_in_archive">Keep chats in the archive</string>
+    <string name="chat_settings_keep_in_archive_subtitle">Chats with notifications on stay in the archive when a new message comes</string>
     <string name="chat_list_archive_pull">Swipe down to go to archive</string>
     <string name="chat_list_archive_release">Release to go to archive</string>
     <string name="notifications_mode_on">On</string>

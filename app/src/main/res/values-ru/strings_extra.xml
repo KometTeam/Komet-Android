@@ -441,8 +441,8 @@
     <string name="file_status_sending">Отправка…</string>
     <string name="file_status_unavailable">Файл недоступен</string>
     <string name="chat_settings_archive_on_pull">Архив при свайпе вниз</string>
-    <string name="chat_settings_return_from_archive">Возвращать чаты из архива</string>
-    <string name="chat_settings_return_from_archive_subtitle">Новое сообщение возвращает чат в список, на всех устройствах</string>
+    <string name="chat_settings_keep_in_archive">Оставлять чаты в архиве</string>
+    <string name="chat_settings_keep_in_archive_subtitle">Чаты с включёнными уведомлениями остаются в архиве, когда приходит новое сообщение</string>
     <string name="chat_list_archive_pull">Потяните, чтобы открыть архив</string>
     <string name="chat_list_archive_release">Отпустите, чтобы открыть архив</string>
     <string name="notifications_mode_on">Включено</string>
