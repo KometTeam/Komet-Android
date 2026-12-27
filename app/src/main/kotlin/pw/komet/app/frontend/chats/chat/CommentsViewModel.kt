@@ -29,6 +29,7 @@ import pw.komet.app.data.chats.CommentRepository
 import pw.komet.app.data.chats.CommentThread
 import pw.komet.app.data.chats.MessagePreview
 import pw.komet.app.data.media.CommentMedia
+import pw.komet.app.data.media.PickedMediaStore
 
 internal enum class CommentPage { Loading, More, Retry, End }
 
@@ -112,7 +113,7 @@ internal class CommentsViewModel(
         private set
     var editing by mutableStateOf<ChatMessage?>(null)
         private set
-    var media by mutableStateOf<CommentMedia?>(null)
+    var media by mutableStateOf<List<CommentMedia>?>(null)
         private set
     var sentAttachmentId by mutableStateOf<String?>(null)
         private set
@@ -224,8 +225,7 @@ internal class CommentsViewModel(
         if (editing != null) composer = beforeEdit
         editing = null
         reply = null
-        media = null
-        mediaCid = null
+        releaseMedia()
     }
 
     private fun nextCid(now: Long = System.currentTimeMillis()): Long {
@@ -233,10 +233,24 @@ internal class CommentsViewModel(
         return lastCid
     }
 
-    fun attach(pick: CommentMedia) {
-        if (saving || editing != null || reply != null) return
-        media = pick
+    fun attachDocument(document: CommentMedia) {
+        attach(listOf(document))
+    }
+
+    fun sendGallery(picks: List<CommentMedia>, caption: String, ownsChannel: Boolean) {
+        if (!attach(picks)) return
+        composer = TextFieldValue(caption, TextRange(caption.length))
+        submit(ownsChannel)
+    }
+
+    private fun attach(picks: List<CommentMedia>): Boolean {
+        if (saving || editing != null || reply != null || media != null || picks.size !in 1..CommentMedia.MAX_ITEMS) {
+            PickedMediaStore.releaseCommentMedia(picks.filterNot { it in media.orEmpty() })
+            return false
+        }
+        media = picks
         mediaCid = nextCid()
+        return true
     }
 
     fun sendSticker(stickerId: Long, ownsChannel: Boolean) {
@@ -275,9 +289,18 @@ internal class CommentsViewModel(
 
     private fun clearMedia() {
         if (media == null) return
+        releaseMedia()
+        composer = TextFieldValue()
+    }
+
+    private fun releaseMedia() {
+        media?.let(PickedMediaStore::releaseCommentMedia)
         media = null
         mediaCid = null
-        composer = TextFieldValue()
+    }
+
+    override fun onCleared() {
+        releaseMedia()
     }
 
     fun submit(ownsChannel: Boolean = false) {

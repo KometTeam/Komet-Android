@@ -54,7 +54,7 @@ class CommentRepository(
     suspend fun send(thread: CommentThread, cid: Long, text: String, replyTo: Long?, asChannel: Boolean?) =
         source.send(thread, cid, text, replyTo, asChannel)
 
-    suspend fun sendMedia(thread: CommentThread, cid: Long, media: CommentMedia, caption: String, asChannel: Boolean?) =
+    suspend fun sendMedia(thread: CommentThread, cid: Long, media: List<CommentMedia>, caption: String, asChannel: Boolean?) =
         source.sendMedia(thread, cid, media, caption, asChannel)
 
     suspend fun sendSticker(thread: CommentThread, cid: Long, stickerId: Long, asChannel: Boolean?) =

@@ -630,6 +630,9 @@
     <string name="comment_author_choose">Comment as</string>
     <string name="comment_author_self">Your profile</string>
     <string name="comment_emoji_stickers">Emoji and stickers</string>
+    <string name="comment_show_keyboard">Show keyboard</string>
+    <string name="comment_attachment_count">Attachments: %1$d</string>
+    <string name="attach_sheet_selection_limit">Select up to %1$d items</string>
     <string name="comment_media_unreadable">Couldn\'t read the selected file</string>
     <string name="comment_delivery_unknown">Couldn\'t confirm delivery. Check the thread before sending again.</string>
     <string name="comment_delete_by_user">Delete all from this user</string>

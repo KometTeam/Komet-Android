@@ -90,15 +90,11 @@ import pw.komet.app.frontend.widgets.SymbolIcon
 import pw.komet.app.frontend.widgets.Symbols
 import kotlin.math.roundToInt
 
-private const val PAGE_COUNT = 5
 private val PillMargin = 10.dp
 private val NavHeight = 68.dp
 private val BarHeight = NavHeight + PillMargin
 
 /**
- * The attachment sheet: a gallery of the device's own photos and videos beside four tabs
- * for the attachment kinds this port does not send yet.
- *
  * Deliberate deviations from the original, all for want of a Compose counterpart or of a
  * feature that is not ported:
  * - the sheet opens fully expanded instead of resting at 0.62 of the screen with three snap
@@ -114,10 +110,26 @@ private val BarHeight = NavHeight + PillMargin
 /** What the sheet's other tabs do; each runs once the sheet has slid away. */
 class AttachmentActions(
     val onPickFile: () -> Unit,
-    val onShareLocation: () -> Unit,
-    val onCreatePoll: () -> Unit,
-    val onSendContact: (ContactEntry) -> Unit,
-)
+    val onShareLocation: (() -> Unit)? = null,
+    val onCreatePoll: (() -> Unit)? = null,
+    val onSendContact: ((ContactEntry) -> Unit)? = null,
+) {
+    internal val tabs = buildList {
+        add(AttachmentTab.Gallery)
+        add(AttachmentTab.File)
+        if (onShareLocation != null) add(AttachmentTab.Location)
+        if (onCreatePoll != null) add(AttachmentTab.Poll)
+        if (onSendContact != null) add(AttachmentTab.Contact)
+    }
+}
+
+internal enum class AttachmentTab(val icon: Int, val label: Int) {
+    Gallery(Symbols.image, R.string.attach_sheet_gallery),
+    File(Symbols.description, R.string.scheduled_attach_file),
+    Location(Symbols.location_on, R.string.scheduled_attach_location),
+    Poll(Symbols.bar_chart, R.string.attach_sheet_poll),
+    Contact(Symbols.person, R.string.attach_sheet_contact),
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -126,6 +138,8 @@ fun AttachmentSheet(
     onDismiss: () -> Unit,
     onSend: (AttachmentSend) -> Unit,
     actions: AttachmentActions,
+    initialCaption: String = "",
+    selectionLimit: Int = Int.MAX_VALUE,
 ) {
     val cs = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -142,19 +156,23 @@ fun AttachmentSheet(
         contentWindowInsets = { WindowInsets(0) },
     ) {
         TraceOverlay("Attachments")
-        /** The sheet slides away first, as it does when the original pops it before acting. */
+        var closing by remember { mutableStateOf(false) }
         fun closeThen(action: () -> Unit) {
+            if (closing) return
+            closing = true
             action()
             scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
         }
         AttachmentSheetContent(
             title = title,
+            initialCaption = initialCaption,
+            selectionLimit = selectionLimit,
             onSend = { send -> closeThen { onSend(send) } },
             actions = AttachmentActions(
                 onPickFile = { closeThen(actions.onPickFile) },
-                onShareLocation = { closeThen(actions.onShareLocation) },
-                onCreatePoll = { closeThen(actions.onCreatePoll) },
-                onSendContact = { contact -> closeThen { actions.onSendContact(contact) } },
+                onShareLocation = actions.onShareLocation?.let { share -> { closeThen(share) } },
+                onCreatePoll = actions.onCreatePoll?.let { create -> { closeThen(create) } },
+                onSendContact = actions.onSendContact?.let { send -> { contact -> closeThen { send(contact) } } },
             ),
         )
     }
@@ -163,13 +181,15 @@ fun AttachmentSheet(
 @Composable
 private fun AttachmentSheetContent(
     title: String,
+    initialCaption: String,
+    selectionLimit: Int,
     onSend: (AttachmentSend) -> Unit,
     actions: AttachmentActions,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state = rememberAttachmentSheetState(scope)
-    var caption by remember { mutableStateOf("") }
+    var caption by remember { mutableStateOf(initialCaption) }
     DisposableEffect(state) { onDispose(state::close) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -203,7 +223,7 @@ private fun AttachmentSheetContent(
         label = "sheet",
     )
 
-    val pagerState = rememberPagerState(pageCount = { PAGE_COUNT })
+    val pagerState = rememberPagerState(pageCount = { actions.tabs.size })
     val sectionSwitch = remember { SectionSwitch() }
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val barReserve = BarHeight + bottomInset
@@ -224,6 +244,7 @@ private fun AttachmentSheetContent(
                     gridState = gridState,
                     title = title,
                     caption = caption,
+                    selectionLimit = selectionLimit,
                     actions = actions,
                     onSend = onSend,
                     onCaptionChange = { caption = it },
@@ -243,6 +264,7 @@ private fun SheetBody(
     gridState: LazyGridState,
     title: String,
     caption: String,
+    selectionLimit: Int,
     actions: AttachmentActions,
     onSend: (AttachmentSend) -> Unit,
     onCaptionChange: (String) -> Unit,
@@ -255,6 +277,14 @@ private fun SheetBody(
     val exportFailed = stringResource(R.string.video_editor_export_failed)
     var exporting by remember { mutableStateOf<Job?>(null) }
     var exportProgress by remember { mutableFloatStateOf(0f) }
+
+    fun toggle(item: GalleryItem) {
+        if (item.id !in state.selected && state.selected.size >= selectionLimit) {
+            showNotification(context.getString(R.string.attach_sheet_selection_limit, selectionLimit))
+        } else {
+            state.toggle(item)
+        }
+    }
 
     /**
      * The original's `_sendSelection`: edited videos are written first, one by one, and only
@@ -297,25 +327,27 @@ private fun SheetBody(
     Box(Modifier.fillMaxSize()) {
         HorizontalPager(
             state = pagerState,
-            beyondViewportPageCount = if (sectionSwitch.running) PAGE_COUNT - 1 else 0,
+            beyondViewportPageCount = if (sectionSwitch.running) pagerState.pageCount - 1 else 0,
             userScrollEnabled = !sectionSwitch.running,
             modifier = Modifier.fillMaxSize(),
         ) { page ->
             Box(Modifier.fillMaxSize().sectionPage(page, sectionSwitch, pagerState)) {
                 AttachmentPage(
-                    page = page,
+                    tab = actions.tabs[page],
                     state = state,
                     barReserve = barReserve,
                     context = context,
                     gridState = gridState,
                     actions = actions,
                     onCamera = takeShot,
+                    onToggle = ::toggle,
                     onOpen = { item, bounds -> preview = PreviewTarget(item, bounds) },
                 )
             }
         }
         Box(Modifier.align(Alignment.BottomCenter)) {
             BottomBar(
+                tabs = actions.tabs,
                 selectedCount = state.selected.size,
                 position = position,
                 caption = caption,
@@ -347,7 +379,7 @@ private fun SheetBody(
                 selectedCount = state.selected.size.coerceAtLeast(1),
                 caption = caption,
                 onCaptionChange = onCaptionChange,
-                onToggleSelection = { state.toggle(target.item) },
+                onToggleSelection = { toggle(target.item) },
                 onSend = {
                     preview = null
                     send(target.item, false)
@@ -368,7 +400,7 @@ private fun SheetBody(
             selectedCount = state.selected.size.coerceAtLeast(1),
             caption = caption,
             onCaptionChange = onCaptionChange,
-            onToggleSelection = { state.toggle(target.item) },
+            onToggleSelection = { toggle(target.item) },
             onSend = { asFiles ->
                 preview = null
                 send(target.item, asFiles)
@@ -389,24 +421,25 @@ private class PreviewTarget(val item: GalleryItem, val origin: Rect?)
 
 @Composable
 private fun AttachmentPage(
-    page: Int,
+    tab: AttachmentTab,
     state: AttachmentSheetState,
     barReserve: Dp,
     context: android.content.Context,
     gridState: LazyGridState,
     actions: AttachmentActions,
     onCamera: () -> Unit,
+    onToggle: (GalleryItem) -> Unit,
     onOpen: (GalleryItem, Rect) -> Unit,
 ) {
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { state.refresh(context) }
 
-    when (page) {
-        0 -> GalleryPage(state, barReserve, gridState, onCamera, onOpen) {
+    when (tab) {
+        AttachmentTab.Gallery -> GalleryPage(state, barReserve, gridState, onCamera, onToggle, onOpen) {
             permissionLauncher.launch(GalleryPermissions.required)
         }
-        1 -> AttachActionPage(
+        AttachmentTab.File -> AttachActionPage(
             icon = Symbols.description,
             title = stringResource(R.string.attach_sheet_send_file_title),
             subtitle = stringResource(R.string.attach_sheet_send_file_subtitle),
@@ -414,7 +447,7 @@ private fun AttachmentPage(
             bottomReserve = barReserve,
             onTap = actions.onPickFile,
         )
-        2 -> AttachActionPage(
+        AttachmentTab.Location -> AttachActionPage(
             icon = Symbols.location_on,
             title = stringResource(R.string.attach_sheet_share_location_title),
             subtitle = stringResource(R.string.attach_sheet_share_location_subtitle),
@@ -422,7 +455,7 @@ private fun AttachmentPage(
             bottomReserve = barReserve,
             onTap = actions.onShareLocation,
         )
-        3 -> AttachActionPage(
+        AttachmentTab.Poll -> AttachActionPage(
             icon = Symbols.bar_chart,
             title = stringResource(R.string.attach_sheet_create_poll),
             subtitle = stringResource(R.string.attach_sheet_create_poll_subtitle),
@@ -430,8 +463,7 @@ private fun AttachmentPage(
             bottomReserve = barReserve,
             onTap = actions.onCreatePoll,
         )
-        4 -> ContactPickerPage(barReserve, actions.onSendContact)
-        else -> AttachPlaceholderPage(barReserve)
+        AttachmentTab.Contact -> ContactPickerPage(barReserve, requireNotNull(actions.onSendContact))
     }
 }
 
@@ -441,6 +473,7 @@ private fun GalleryPage(
     barReserve: Dp,
     gridState: LazyGridState,
     onCamera: () -> Unit,
+    onToggle: (GalleryItem) -> Unit,
     onOpen: (GalleryItem, Rect) -> Unit,
     onRequestAccess: () -> Unit,
 ) {
@@ -475,7 +508,7 @@ private fun GalleryPage(
                 gridWidth = maxWidth,
                 state = gridState,
                 onOpen = onOpen,
-                onToggle = state::toggle,
+                onToggle = onToggle,
                 onCamera = onCamera,
                 onPickMore = onRequestAccess,
             )
@@ -499,6 +532,7 @@ private fun SheetGrabber() {
 /** The nav strip gives way to a caption field the moment anything is picked. */
 @Composable
 private fun BottomBar(
+    tabs: List<AttachmentTab>,
     selectedCount: Int,
     position: () -> Float,
     caption: String,
@@ -523,7 +557,7 @@ private fun BottomBar(
             if (picking) {
                 CaptionBar(caption, onCaptionChange)
             } else {
-                PillNav(position, onSectionTap)
+                PillNav(tabs, position, onSectionTap)
             }
         }
     }
@@ -531,17 +565,12 @@ private fun BottomBar(
 
 @Composable
 private fun PillNav(
+    tabs: List<AttachmentTab>,
     position: () -> Float,
     onSectionTap: (Int) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    val items = listOf(
-        PillNavItem(Symbols.image, stringResource(R.string.attach_sheet_gallery)),
-        PillNavItem(Symbols.description, stringResource(R.string.scheduled_attach_file)),
-        PillNavItem(Symbols.location_on, stringResource(R.string.scheduled_attach_location)),
-        PillNavItem(Symbols.bar_chart, stringResource(R.string.attach_sheet_poll)),
-        PillNavItem(Symbols.person, stringResource(R.string.attach_sheet_contact)),
-    )
+    val items = tabs.map { PillNavItem(it.icon, stringResource(it.label)) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         SlidingPillNav(
             items = items,

@@ -24,7 +24,7 @@ interface CommentSource {
     suspend fun subscribe(thread: CommentThread, enabled: Boolean)
     suspend fun history(thread: CommentThread, from: Long, forward: Int): List<ContentMessagePayload>
     suspend fun send(thread: CommentThread, cid: Long, text: String, replyTo: Long?, asChannel: Boolean?): ContentMessagePayload
-    suspend fun sendMedia(thread: CommentThread, cid: Long, media: CommentMedia, caption: String, asChannel: Boolean?): ContentMessagePayload
+    suspend fun sendMedia(thread: CommentThread, cid: Long, media: List<CommentMedia>, caption: String, asChannel: Boolean?): ContentMessagePayload
     suspend fun sendSticker(thread: CommentThread, cid: Long, stickerId: Long, asChannel: Boolean?): ContentMessagePayload
     suspend fun edit(thread: CommentThread, id: Long, text: String): ContentMessagePayload
     suspend fun delete(thread: CommentThread, id: Long): Boolean
@@ -32,10 +32,11 @@ interface CommentSource {
     suspend fun react(thread: CommentThread, id: Long, emoji: String?): ReactionInfoPayload
 }
 
-internal fun commentMediaData(kind: CommentMedia.Kind, path: String, caption: String, asChannel: Boolean?) =
+internal fun commentMediaData(attachments: List<Pair<CommentMedia.Kind, String>>, caption: String, asChannel: Boolean?) =
     buildJsonObject {
+        require(attachments.size in 1..CommentMedia.MAX_ITEMS)
         putJsonArray("attachments") {
-            addJsonObject { put(kind.name.lowercase(), path) }
+            attachments.forEach { (kind, path) -> addJsonObject { put(kind.name.lowercase(), path) } }
         }
         if (caption.isNotEmpty()) put("caption", caption)
         if (asChannel != null) put("author", if (asChannel) "channel" else "user")
@@ -74,11 +75,11 @@ class SdkComments(private val sdk: SdkCalls, private val context: Context) : Com
     override suspend fun sendMedia(
         thread: CommentThread,
         cid: Long,
-        media: CommentMedia,
+        media: List<CommentMedia>,
         caption: String,
         asChannel: Boolean?,
-    ) = PickedMediaStore.withCommentUpload(context, media) { file ->
-        val data = commentMediaData(media.kind, file.absolutePath, caption, asChannel)
+    ) = PickedMediaStore.withCommentUpload(context, media) { paths ->
+        val data = commentMediaData(paths, caption, asChannel)
         val receipt = sdk.run { messagesCommentSendMedia(thread.chatId, thread.postId, cid, data) }
         SdkWire.message(receipt.message)
     }

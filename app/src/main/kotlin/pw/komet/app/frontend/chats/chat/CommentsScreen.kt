@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -83,12 +84,16 @@ import pw.komet.app.frontend.chats.chat.stickers.PeekAction
 import pw.komet.app.frontend.chats.chat.stickers.StickerPanelState
 import pw.komet.app.frontend.chats.chat.stickers.StickerPeekOverlay
 import pw.komet.app.frontend.chats.chat.stickers.StickerPeekState
+import pw.komet.app.frontend.chats.chat.stickers.composerToggle
 import pw.komet.app.frontend.chats.chat.viewer.AccountMediaViewerSource
 import pw.komet.app.frontend.chats.chat.viewer.MediaViewerOverlay
 import pw.komet.app.frontend.chats.chat.viewer.MediaViewerRequest
+import pw.komet.app.frontend.chats.chat.viewer.ViewerBackdrop
 import pw.komet.app.frontend.chats.chat.voice.VoicePlayback
 import pw.komet.app.frontend.chats.label
 import pw.komet.app.frontend.contacts.ContactAvatar
+import pw.komet.app.frontend.widgets.ComposerAction
+import pw.komet.app.frontend.widgets.ComposerMorphIcon
 import pw.komet.app.frontend.widgets.ConfirmCard
 import pw.komet.app.frontend.widgets.LayoutRef
 import pw.komet.app.frontend.widgets.LocalShowNotification
@@ -167,6 +172,9 @@ internal fun CommentsScreen(
     var moderating by remember { mutableStateOf<ChatMessage?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
     var viewer by remember { mutableStateOf<MediaViewerRequest?>(null) }
+    val viewerBackdrop = remember { ViewerBackdrop() }
+    var attachments by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
     val original = remember(post) { post.copy(keyboard = null) }
     val channelAuthor = remember(chatId, channelName, channelAvatar) { ChannelAuthor(chatId, channelName, channelAvatar) }
     val profile by account.profile.profile.collectAsStateWithLifecycle()
@@ -183,16 +191,24 @@ internal fun CommentsScreen(
     }
     fun showMedia(message: ChatMessage, index: Int, origin: Rect?) {
         val media = message.media.filterNot { it.isNote }
-        if (media.isEmpty()) return
+        val selected = message.media.getOrNull(index) ?: return
+        val mediaIndex = media.indexOfFirst { it === selected }
+        if (mediaIndex < 0) return
+        panel.hide()
+        focusManager.clearFocus()
         viewer = MediaViewerRequest(
             chatId, message.id, message.senderId, message.time, message.text.ifEmpty { null },
-            media, media.indexOf(message.media[index]).coerceAtLeast(0), origin,
-            channelName.takeIf { message.id == post.id },
+            media, mediaIndex, origin,
+            channelName.takeIf { message.id == post.id || message.asChannel },
+            useChatFeed = message.id == post.id,
         )
     }
     CompositionLocalProvider(LocalSelfAuthor provides self) {
     Box(Modifier.fillMaxSize().background(cs.surface)) {
-        Column(Modifier.fillMaxSize().safeBarsPadding(WindowInsetsSides.Horizontal)) {
+        Column(
+            Modifier.fillMaxSize().chatBackdrop(viewerBackdrop, menu != null)
+                .background(cs.surface).safeBarsPadding(WindowInsetsSides.Horizontal),
+        ) {
             CommentsHeader(channelName, onBack)
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val width = minOf(maxWidth * 0.75f, 560.dp)
@@ -267,7 +283,11 @@ internal fun CommentsScreen(
                 reply = model.reply,
                 edit = model.editing,
                 media = model.media,
-                onPick = model::attach,
+                onAttach = {
+                    panel.hide()
+                    focusManager.clearFocus()
+                    attachments = true
+                },
                 panel = panel,
                 saving = model.saving,
                 onChange = model::change,
@@ -284,6 +304,14 @@ internal fun CommentsScreen(
                 model.change(TextFieldValue(text, TextRange(start + emoji.length)))
             }
         }
+        CommentAttachments(
+            visible = attachments,
+            title = channelName,
+            caption = model.composer.text,
+            onDismiss = { attachments = false },
+            onDocument = model::attachDocument,
+            onGallerySend = { picks, caption -> model.sendGallery(picks, caption, ownsChannel) },
+        )
         val sendLabel = stringResource(R.string.chat_send_confirm_action)
         StickerPeekOverlay(peek) { sticker ->
             listOf(PeekAction(Symbols.send, sendLabel) { sendSticker(sticker.id) })
@@ -373,7 +401,10 @@ internal fun CommentsScreen(
             )
         }
         viewer?.let { request ->
-            MediaViewerOverlay(request, remember(account) { AccountMediaViewerSource(account) }, onClose = { viewer = null })
+            MediaViewerOverlay(
+                request, remember(account) { AccountMediaViewerSource(account) },
+                onClose = { viewer = null }, backdrop = viewerBackdrop,
+            )
         }
     }
     }
@@ -412,8 +443,8 @@ private fun CommentComposer(
     myId: Long,
     reply: ChatMessage?,
     edit: ChatMessage?,
-    media: CommentMedia?,
-    onPick: (CommentMedia) -> Unit,
+    media: List<CommentMedia>?,
+    onAttach: () -> Unit,
     panel: StickerPanelState,
     saving: Boolean,
     onChange: (TextFieldValue) -> Unit,
@@ -427,6 +458,7 @@ private fun CommentComposer(
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val target = edit ?: reply
+    val canAttach = target == null && media == null && !saving
     LaunchedEffect(edit?.id, reply?.id) {
         if (target != null) {
             focus.requestFocus()
@@ -447,12 +479,17 @@ private fun CommentComposer(
             if (target != null || media != null) {
                 Box(Modifier.background(cs.surfaceContainerHighest, RoundedCornerShape(CardRadius, CardRadius, JoinRadius, JoinRadius))) {
                     if (media != null) {
-                        val title = when (media.kind) {
-                            CommentMedia.Kind.Photo -> R.string.scheduled_attach_photo
-                            CommentMedia.Kind.Video -> R.string.scheduled_attach_video
-                            CommentMedia.Kind.File -> R.string.scheduled_attach_file
+                        val first = media.first()
+                        val title = if (media.size > 1) {
+                            stringResource(R.string.comment_attachment_count, media.size)
+                        } else {
+                            stringResource(when (first.kind) {
+                                CommentMedia.Kind.Photo -> R.string.scheduled_attach_photo
+                                CommentMedia.Kind.Video -> R.string.scheduled_attach_video
+                                CommentMedia.Kind.File -> R.string.scheduled_attach_file
+                            })
                         }
-                        ComposerContextBar(Symbols.attachment, stringResource(title), media.name, onCancel)
+                        ComposerContextBar(Symbols.attachment, title, first.name, onCancel)
                     } else if (target != null) {
                         ComposerContextBar(
                             icon = if (edit == null) Symbols.reply else Symbols.edit,
@@ -469,6 +506,15 @@ private fun CommentComposer(
                     .background(cs.surfaceContainerHighest, RoundedCornerShape(top, top, FieldRadius, FieldRadius)),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (canAttach) {
+                    val label = stringResource(if (panel.shown) R.string.comment_show_keyboard else R.string.comment_emoji_stickers)
+                    IconButton(onClick = panel.composerToggle(focus), modifier = Modifier.semantics { contentDescription = label }) {
+                        ComposerMorphIcon(
+                            action = if (panel.shown) ComposerAction.Keyboard else ComposerAction.Stickers,
+                            color = cs.onSurfaceVariant.copy(alpha = 0.85f),
+                        )
+                    }
+                }
                 BasicTextField(
                     value = value,
                     onValueChange = onChange,
@@ -478,7 +524,7 @@ private fun CommentComposer(
                     maxLines = 6,
                     modifier = Modifier.weight(1f).focusRequester(focus)
                         .onFocusChanged { if (it.isFocused) panel.yieldToKeyboard() }
-                        .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                        .padding(start = if (canAttach) 0.dp else 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
                     decorationBox = { input ->
                         Box(contentAlignment = Alignment.CenterStart) {
                             if (value.text.isEmpty()) {
@@ -489,7 +535,12 @@ private fun CommentComposer(
                         }
                     },
                 )
-                if (target == null && media == null && !saving) CommentAttachmentButton(panel, onPick)
+                if (canAttach) {
+                    val attachLabel = stringResource(R.string.scheduled_attach_generic)
+                    IconButton(onClick = onAttach, modifier = Modifier.semantics { contentDescription = attachLabel }) {
+                        SymbolIcon(Symbols.attachment, cs.onSurfaceVariant)
+                    }
+                }
             }
         }
         Spacer(Modifier.width(ButtonGap))

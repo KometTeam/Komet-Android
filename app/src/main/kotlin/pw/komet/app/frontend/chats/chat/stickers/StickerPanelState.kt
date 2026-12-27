@@ -19,8 +19,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -169,6 +174,29 @@ class StickerPanelState(private val scope: CoroutineScope, private val context: 
         const val HIDE_MILLIS = 200
         const val EXPAND_MILLIS = 300
         const val KEYBOARD_WAIT_MILLIS = 1000L
+    }
+}
+
+@Composable
+internal fun StickerPanelState.composerToggle(focus: FocusRequester): () -> Unit {
+    val keyboard = LocalSoftwareKeyboardController.current
+    val manager = LocalFocusManager.current
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    return {
+        if (shown) {
+            yieldToKeyboard()
+            focus.requestFocus()
+            keyboard?.show()
+        } else {
+            val height = ime.getBottom(density).toFloat()
+            if (height > with(density) { 120.dp.toPx() }) {
+                showInPlaceOfKeyboard(height)
+                manager.clearFocus()
+            } else {
+                show()
+            }
+        }
     }
 }
 

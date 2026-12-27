@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -198,38 +199,46 @@ internal fun ProfileMorphHeader(
                 },
         ) {
             if (!avatarUrl.isNullOrEmpty()) {
-                AsyncImage(
-                    model = avatarUrl,
-                    contentDescription = null,
-                    onSuccess = { pullState.avatarTopIsLight = it.result.drawable.photoTopIsLight() },
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
-                if (highResolutionEnabled) {
+                val photoModifier = Modifier.profilePhotoBlur(width, expandedHeight, actionsHeightPx, pullState)
+                Box(photoModifier.fillMaxSize()) {
                     AsyncImage(
-                        model = highResolutionModel,
+                        model = avatarUrl,
                         contentDescription = null,
                         onSuccess = { pullState.avatarTopIsLight = it.result.drawable.photoTopIsLight() },
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
                     )
+                    if (highResolutionEnabled) {
+                        AsyncImage(
+                            model = highResolutionModel,
+                            contentDescription = null,
+                            onSuccess = { pullState.avatarTopIsLight = it.result.drawable.photoTopIsLight() },
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                        )
+                    }
                 }
                 if (photos != null && actionsShown) {
-                    ProfilePhotoPager(photos, pullState, width, avatarSize)
+                    ProfilePhotoPager(photos, pullState, width, avatarSize, photoModifier)
                 }
                 Box(
                     Modifier
                         .fillMaxSize()
                         .graphicsLayer { alpha = pullState.progress }
-                        .background(
-                            Brush.verticalGradient(
+                        .drawWithCache {
+                            val titleTop = expandedBottomPx - actionsHeightPx() - actionsTitleGapPx - titleHeightPx
+                            val titleStop = (titleTop / expandedHeightPx).coerceIn(0.25f, 0.95f)
+                            val fadeStart = (titleStop - ProfilePhotoBandHeight.toPx() / expandedHeightPx)
+                                .coerceAtLeast(0.22f)
+                            val scrim = Brush.verticalGradient(
                                 0f to topScrim,
                                 0.22f to Color.Transparent,
-                                0.42f to Color.Transparent,
-                                0.62f to Color.Black.copy(alpha = 0.32f),
-                                1f to Color.Black.copy(alpha = 0.66f),
-                            ),
-                        ),
+                                fadeStart to Color.Transparent,
+                                titleStop to cs.scrim.copy(alpha = 0.16f),
+                                1f to cs.scrim.copy(alpha = 0.26f),
+                            )
+                            onDrawBehind { drawRect(scrim) }
+                        },
                 )
             } else {
                 ContactAvatar(title, size = 96.dp, avatarUrl = null, savedMessages = savedMessages)

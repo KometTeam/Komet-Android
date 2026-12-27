@@ -1,5 +1,6 @@
 package pw.komet.app.frontend.chats.info
 
+import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,15 +22,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.CompositingStrategy
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import pw.komet.app.R
@@ -39,6 +52,60 @@ import pw.komet.app.data.contacts.ContactPhotoHistory
 import pw.komet.app.frontend.LocalAccountSession
 
 internal class ProfilePhotos(val items: List<ContactPhoto>, val pager: PagerState)
+
+internal val ProfilePhotoBandHeight = 96.dp
+private val PhotoBandFade = 56.dp
+private val PhotoBlurRadius = 16.dp
+
+internal fun Modifier.profilePhotoBlur(
+    width: Dp,
+    expandedHeight: Dp,
+    actionsHeightPx: () -> Float,
+    pullState: ProfilePullState,
+): Modifier {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || pullState.maxExpansionPx <= 0f) return this
+    return drawWithCache {
+        val bandHeight = (ProfilePhotoBandHeight + actionsHeightPx().toDp()).coerceAtMost(expandedHeight)
+        val buffer = IntSize(width.value.roundToInt().coerceAtLeast(1), bandHeight.value.roundToInt())
+        val bandPx = size.height * (bandHeight / expandedHeight)
+        val top = size.height - bandPx
+        val scaleX = size.width / buffer.width
+        val scaleY = bandPx / buffer.height
+        val mask = Brush.verticalGradient(
+            listOf(Color.Transparent, Color.White),
+            endY = buffer.height * (PhotoBandFade / bandHeight),
+        )
+        val photo = obtainGraphicsLayer()
+        val blurred = obtainGraphicsLayer().apply {
+            renderEffect = BlurEffect(PhotoBlurRadius.value, PhotoBlurRadius.value, TileMode.Clamp)
+        }
+        val masked = obtainGraphicsLayer().apply {
+            compositingStrategy = CompositingStrategy.Offscreen
+        }
+        onDrawWithContent {
+            val progress = pullState.progress
+            if (progress <= 0f || size.isEmpty()) {
+                drawContent()
+                return@onDrawWithContent
+            }
+            photo.record { this@onDrawWithContent.drawContent() }
+            drawLayer(photo)
+            blurred.record(buffer) {
+                scale(1f / scaleX, 1f / scaleY, Offset.Zero) {
+                    translate(top = -top) { drawLayer(photo) }
+                }
+            }
+            masked.record(buffer) {
+                drawLayer(blurred)
+                drawRect(mask, blendMode = BlendMode.DstIn)
+            }
+            masked.alpha = progress
+            translate(top = top) {
+                scale(scaleX, scaleY, Offset.Zero) { drawLayer(masked) }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun rememberProfilePhotos(
@@ -86,6 +153,7 @@ internal fun ProfilePhotoPager(
     pullState: ProfilePullState,
     width: Dp,
     avatarSize: Dp,
+    photoModifier: Modifier,
     modifier: Modifier = Modifier,
 ) {
     HorizontalPager(
@@ -109,7 +177,7 @@ internal fun ProfilePhotoPager(
             model = photo.url,
             contentDescription = stringResource(R.string.photo_viewer_counter, page + 1, photos.items.size),
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
+            modifier = photoModifier.fillMaxSize(),
             onSuccess = { light = it.result.drawable.photoTopIsLight() },
         )
     }

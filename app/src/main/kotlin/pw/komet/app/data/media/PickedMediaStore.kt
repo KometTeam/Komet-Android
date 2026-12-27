@@ -15,8 +15,17 @@ import kotlinx.coroutines.withContext
 import pw.komet.app.core.push.LaunchRequests
 import java.io.File
 
-data class CommentMedia(val uri: String, val kind: Kind, val name: String) {
+data class CommentMedia(
+    val uri: String,
+    val kind: Kind,
+    val name: String,
+    internal val gallery: GalleryItem? = null,
+) {
     enum class Kind { Photo, Video, File }
+
+    companion object {
+        const val MAX_ITEMS = 10
+    }
 }
 
 /**
@@ -31,58 +40,88 @@ object PickedMediaStore {
     private const val DIRECTORY = "outbox-media"
     private const val THUMBNAIL_SIZE = 512
 
-    suspend fun commentMedia(context: Context, source: Uri, document: Boolean): CommentMedia =
+    suspend fun commentDocument(context: Context, source: Uri): CommentMedia =
         withContext(Dispatchers.IO) {
             if (!LaunchRequests.isForeignContent(source)) throw MediaException.Unreadable
-            val kind = when {
-                document -> CommentMedia.Kind.File
-                kindOf(context, source) == PendingAttachmentKind.VIDEO -> CommentMedia.Kind.Video
-                else -> CommentMedia.Kind.Photo
-            }
-            val name = queryName(context, source)?.let(::commentFileName) ?: when (kind) {
-                CommentMedia.Kind.Photo -> FALLBACK_PHOTO
-                CommentMedia.Kind.Video -> FALLBACK_VIDEO
-                CommentMedia.Kind.File -> "file"
-            }
-            CommentMedia(source.toString(), kind, name)
+            val name = queryName(context, source)?.let(::commentFileName) ?: "file"
+            CommentMedia(source.toString(), CommentMedia.Kind.File, name)
         }
+
+    fun commentGallery(item: GalleryItem, asFile: Boolean): CommentMedia {
+        val kind = when {
+            asFile -> CommentMedia.Kind.File
+            item.isVideo -> CommentMedia.Kind.Video
+            else -> CommentMedia.Kind.Photo
+        }
+        return CommentMedia(item.uri.toString(), kind, if (item.isVideo) FALLBACK_VIDEO else FALLBACK_PHOTO, item)
+    }
+
+    fun releaseCommentMedia(items: List<CommentMedia>) {
+        items.forEach { media ->
+            media.gallery?.uri?.takeIf { it.scheme == "file" }?.let(::discard)
+        }
+    }
 
     internal fun commentFileName(name: String): String? =
         name.substringAfterLast('/').substringAfterLast('\\').filterNot(Char::isISOControl).trim()
             .takeIf { it.isNotBlank() && it != "." && it != ".." && it.toByteArray().size <= 255 }
 
-    internal suspend fun <T> withCommentUpload(context: Context, media: CommentMedia, send: suspend (File) -> T): T =
+    internal suspend fun <T> withCommentUpload(
+        context: Context,
+        media: List<CommentMedia>,
+        send: suspend (List<Pair<CommentMedia.Kind, String>>) -> T,
+    ): T =
         withContext(Dispatchers.IO) {
-            val source = Uri.parse(media.uri)
-            if (!LaunchRequests.isForeignContent(source)) throw MediaException.Unreadable
+            require(media.size in 1..CommentMedia.MAX_ITEMS)
             val directory = File(context.cacheDir, "$UPLOADS_DIRECTORY/comment_${System.nanoTime()}")
             if (!directory.mkdirs()) throw MediaException.Unreadable
             try {
-                val target = when (media.kind) {
-                    CommentMedia.Kind.Photo -> PhotoOptimizer.prepare(context, source, File(directory, FALLBACK_PHOTO))
-                    CommentMedia.Kind.Video, CommentMedia.Kind.File -> {
-                        val file = File(directory, commentFileName(media.name) ?: throw MediaException.Unreadable)
-                        val input = context.contentResolver.openInputStream(source) ?: throw MediaException.Unreadable
-                        input.use { stream ->
-                            file.outputStream().use { output ->
-                                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                                while (true) {
-                                    currentCoroutineContext().ensureActive()
-                                    val count = stream.read(buffer)
-                                    if (count < 0) break
-                                    output.write(buffer, 0, count)
-                                }
-                            }
-                        }
-                        if (file.length() == 0L) throw MediaException.Unreadable
-                        file
-                    }
+                val paths = media.mapIndexed { index, item ->
+                    currentCoroutineContext().ensureActive()
+                    val slot = File(directory, index.toString())
+                    if (!slot.mkdir()) throw MediaException.Unreadable
+                    item.kind to prepareCommentMedia(context, item, slot).absolutePath
                 }
-                send(target)
+                send(paths)
             } finally {
                 directory.deleteRecursively()
             }
         }
+
+    private suspend fun prepareCommentMedia(context: Context, media: CommentMedia, directory: File): File {
+        val source = Uri.parse(media.uri)
+        val gallery = media.gallery
+        if (!LaunchRequests.isForeignContent(source)) {
+            val local = adopted(source)?.canonicalFile
+            if (gallery?.uri != source || local?.parentFile != File(context.cacheDir, DIRECTORY).canonicalFile) {
+                throw MediaException.Unreadable
+            }
+        }
+        if (media.kind == CommentMedia.Kind.Photo) {
+            return PhotoOptimizer.prepare(context, source, File(directory, FALLBACK_PHOTO))
+        }
+        val name = if (gallery != null && media.kind == CommentMedia.Kind.File) {
+            val displayName = queryName(context, gallery.editedFrom ?: source)
+            fileNameFor(displayName, gallery.editedFrom != null, gallery.isVideo)
+        } else {
+            media.name
+        }
+        val file = File(directory, commentFileName(name) ?: throw MediaException.Unreadable)
+        val input = context.contentResolver.openInputStream(source) ?: throw MediaException.Unreadable
+        input.use { stream ->
+            file.outputStream().use { output ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val count = stream.read(buffer)
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                }
+            }
+        }
+        if (file.length() == 0L) throw MediaException.Unreadable
+        return file
+    }
 
     /** A draft owns its own copy, so it survives a temporary picker permission ending. */
     suspend fun copyStorySource(context: Context, source: Uri): Pair<Uri, Boolean>? = withContext(Dispatchers.IO) {
@@ -148,7 +187,7 @@ object PickedMediaStore {
             ?: return if (video) FALLBACK_VIDEO else FALLBACK_PHOTO
         if (!edited) return name
         val stem = name.substringBeforeLast('.').ifEmpty { name }
-        return "$stem.jpg"
+        return if (video) "$stem.mp4" else "$stem.jpg"
     }
 
     /**

@@ -20,6 +20,33 @@ import pw.komet.app.frontend.chats.info.SharedContentPage
 import pw.komet.app.frontend.chats.info.parseSharedContentPage
 
 class MediaFeedTest {
+    @Test
+    fun aCommentOpensTheTappedAlbumItemAndLoadsVideoWithoutFetchingChannelPosts() = runTest {
+        val source = object : MediaViewerSource {
+            override fun newFeed(chatId: Long): MediaFeed = error("no channel feed for a comment")
+            override suspend fun caption(chatId: Long, raw: String?) = raw
+            override fun senderName(senderId: Long) = null
+            override suspend fun videoSources(chatId: Long, messageId: String, media: MediaAttach): Map<String, String> {
+                assertEquals(-14L, chatId)
+                assertEquals("42", messageId)
+                assertEquals(27L, media.videoId)
+                return mapOf("720" to "video.mp4")
+            }
+        }
+        val video = media("27").copy(kind = MediaKind.VIDEO, videoId = 27L)
+        val request = MediaViewerRequest(
+            -14L, "42", 1L, 123L, "album", listOf(media("26"), video), 1, null, null, useChatFeed = false,
+        )
+        val state = MediaViewerState(request, source)
+        assertFalse(state.feedPending)
+        state.loadFeed()
+        assertEquals(2, state.count)
+        assertEquals(2, state.position)
+        assertEquals("video.mp4", state.videoSources(requireNotNull(state.current))["720"])
+        state.onPageShown(1)
+        assertEquals("26", state.current?.media?.identity)
+    }
+
     private class FakeChat(private val newestFirst: List<SharedContentItem>, private val total: Int) {
         val anchors = mutableListOf<Pair<String, Boolean>>()
 

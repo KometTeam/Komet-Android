@@ -12,23 +12,42 @@ class CommentAttachmentTest {
     @Test
     fun mediaUsesTheThreadShapeAndOmitsAnEmptyCaptionAndAutomaticAuthor() {
         for (kind in CommentMedia.Kind.entries) {
-            val data = commentMediaData(kind, "/work/a", "", null)
+            val data = commentMediaData(listOf(kind to "/work/a"), "", null)
             assertEquals(
                 Json.parseToJsonElement("""{"attachments":[{"${kind.name.lowercase()}":"/work/a"}]}"""),
                 Json.parseToJsonElement(data),
             )
         }
-        val data = commentMediaData(CommentMedia.Kind.File, "/work/a\"b", "one\ntwo", false)
+        val data = commentMediaData(listOf(CommentMedia.Kind.File to "/work/a\"b"), "one\ntwo", false)
         assertEquals(
             Json.parseToJsonElement("""{"attachments":[{"file":"/work/a\"b"}],"caption":"one\ntwo","author":"user"}"""),
             Json.parseToJsonElement(data),
         )
-        val channel = commentMediaData(CommentMedia.Kind.Video, "/work/movie", "", true)
+        val channel = commentMediaData(listOf(CommentMedia.Kind.Video to "/work/movie"), "", true)
         assertEquals("\"channel\"", Json.parseToJsonElement(channel).jsonObject["author"].toString())
         assertEquals(
             Json.parseToJsonElement("""{"sticker_id":9007199254740993,"author":"user"}"""),
             Json.parseToJsonElement(commentStickerData(9007199254740993, false)),
         )
+    }
+
+    @Test
+    fun anAlbumKeepsGalleryOrderAndSharesOneCaptionAndAuthor() {
+        val album = listOf(
+            CommentMedia.Kind.Photo to "/a.jpg",
+            CommentMedia.Kind.Video to "/b.mp4",
+            CommentMedia.Kind.Photo to "/c.jpg",
+        )
+        val data = commentMediaData(album, "Trip", true)
+        assertEquals(
+            Json.parseToJsonElement("""{"attachments":[{"photo":"/a.jpg"},{"video":"/b.mp4"},{"photo":"/c.jpg"}],"caption":"Trip","author":"channel"}"""),
+            Json.parseToJsonElement(data),
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun anEleventhItemCannotBeSubmittedToTheSdk() {
+        commentMediaData(List(11) { CommentMedia.Kind.Photo to "/$it.jpg" }, "", null)
     }
 
     @Test

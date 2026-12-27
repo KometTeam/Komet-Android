@@ -43,21 +43,22 @@ class CommentsViewModelTest {
         val model = CommentsViewModel(thread, 1, repository, {}, dispatcher)
         try {
             val pick = CommentMedia("content://gallery/1", CommentMedia.Kind.Photo, "1.jpg")
+            val album = listOf(pick, CommentMedia("content://gallery/2", CommentMedia.Kind.Video, "2.mp4"))
             model.writeAs(false)
-            model.change(TextFieldValue(" caption "))
-            model.attach(pick)
             source.sendFailure = ApiException(ApiError.NotConnected)
-            model.submit(true)
+            model.sendGallery(album, " caption ", ownsChannel = true)
             model.submit(true)
             model.sendSticker(8L, true)
             assertTrue(model.saving)
             runCurrent()
-            assertEquals(pick, model.media)
+            assertEquals(album, model.media)
+            assertEquals(listOf(album), source.albums)
             assertEquals(CommentNotice.Failure(ApiError.NotConnected), model.notices.first())
             source.sendFailure = null
             model.submit(true)
             runCurrent()
             assertEquals(2, source.uploads.size)
+            assertEquals(listOf(album, album), source.albums)
             assertEquals(source.uploads.first(), source.uploads.last())
             assertEquals(false, source.uploads.last().second)
             assertEquals("caption", model.messages.single().text)
@@ -72,7 +73,7 @@ class CommentsViewModelTest {
             assertEquals(listOf(8L to true), source.stickers)
             assertEquals("8", model.messages.last().sticker?.stickerId)
             assertEquals("draft", model.composer.text)
-            model.attach(pick)
+            model.attachDocument(CommentMedia("content://documents/a", CommentMedia.Kind.File, "a.txt"))
             source.sendFailure = ApiException(ApiError.Timeout, unknownDelivery = true)
             model.submit(true)
             runCurrent()
@@ -242,6 +243,7 @@ class CommentsViewModelTest {
         val subscriptions = mutableListOf<Boolean>()
         val sends = mutableListOf<Pair<Long, Long?>>()
         val uploads = mutableListOf<Pair<Long, Boolean?>>()
+        val albums = mutableListOf<List<CommentMedia>>()
         val stickers = mutableListOf<Pair<Long, Boolean?>>()
         val moderations = mutableListOf<Pair<Long, Long>>()
         var moderationFailed = false
@@ -268,10 +270,11 @@ class CommentsViewModelTest {
             row(id.toInt()).copy(sender = JsonPrimitive(1), text = text, status = "EDITED")
 
         override suspend fun sendMedia(
-            thread: CommentThread, cid: Long, media: CommentMedia, caption: String, asChannel: Boolean?,
+            thread: CommentThread, cid: Long, media: List<CommentMedia>, caption: String, asChannel: Boolean?,
         ): ContentMessagePayload {
             assertEquals(this@CommentsViewModelTest.thread, thread)
             uploads += cid to asChannel
+            albums += media
             sendFailure?.let { throw it }
             return row(52).copy(
                 sender = JsonPrimitive(1), text = caption,

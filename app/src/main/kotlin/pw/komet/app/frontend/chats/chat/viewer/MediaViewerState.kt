@@ -25,6 +25,7 @@ class MediaViewerRequest(
     val initialIndex: Int,
     val origin: Rect?,
     val sourceName: String?,
+    val useChatFeed: Boolean = true,
 )
 
 /**
@@ -71,14 +72,14 @@ class MediaViewerState(
     private var feedFailed by mutableStateOf(false)
     private var reachedEnd = false
     private var loadingMore = false
-    private val feed: MediaFeed? by lazy { request.chatId?.let(source::newFeed) }
+    private val feed: MediaFeed? by lazy { if (request.useChatFeed) request.chatId?.let(source::newFeed) else null }
 
     val initialId: String = items.getOrNull(index)?.id.orEmpty()
     val sourceName: String? = request.sourceName?.trim()?.ifEmpty { null }
     val current: ViewerMedia? get() = items.getOrNull(index)
 
     val feedPending: Boolean
-        get() = !feedLoaded && !feedFailed && request.chatId != null &&
+        get() = !feedLoaded && !feedFailed && request.useChatFeed && request.chatId != null &&
             items.getOrNull(index)?.let { mediaFeedKey(it.messageId, it.media) } != null
 
     val position: Int get() = if (feedLoaded) total - index else items.size - index

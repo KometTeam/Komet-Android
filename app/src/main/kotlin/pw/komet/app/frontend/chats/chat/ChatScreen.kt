@@ -51,8 +51,7 @@ import pw.komet.app.frontend.chats.chat.stickers.PeekAction
 import kotlinx.coroutines.flow.debounce
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import pw.komet.app.frontend.chats.chat.stickers.composerToggle
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
@@ -379,8 +378,6 @@ fun ChatScreen(
     var packSheetFor by remember { mutableStateOf<Long?>(null) }
     val packUnavailable = stringResource(R.string.sticker_pack_sheet_unavailable)
     val composerFocus = remember { FocusRequester() }
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val focusManager = LocalFocusManager.current
     val sendLabel = stringResource(R.string.chat_send_confirm_action)
     val pinLabel = stringResource(R.string.msg_actions_pin)
     val unpinLabel = stringResource(R.string.msg_actions_unpin)
@@ -397,25 +394,6 @@ fun ChatScreen(
         launch { keyboard.collect(stickerPanel::keyboardChanged) }
         @OptIn(kotlinx.coroutines.FlowPreview::class)
         keyboard.debounce(KEYBOARD_SETTLE_MILLIS).collect(stickerPanel::keyboardSettled)
-    }
-    /**
-     * As in Telegram and the original: the button swaps the panel and the keyboard, and an open
-     * keyboard drops away over a panel already standing in its place.
-     */
-    fun toggleStickers() {
-        if (stickerPanel.shown) {
-            stickerPanel.yieldToKeyboard()
-            composerFocus.requestFocus()
-            keyboardController?.show()
-            return
-        }
-        val keyboard = imeInsets.getBottom(screenDensity).toFloat()
-        if (keyboard > with(screenDensity) { 120.dp.toPx() }) {
-            stickerPanel.showInPlaceOfKeyboard(keyboard)
-            focusManager.clearFocus()
-        } else {
-            stickerPanel.show()
-        }
     }
     BackHandler(enabled = stickerPanel.shown && !stickerPeek.menuOpen) { stickerPanel.hide() }
     BackHandler(enabled = controller.selecting) { controller.clearSelection() }
@@ -951,20 +929,10 @@ fun ChatScreen(
     SideEffect { inlineAutoplay.suspended = viewer != null }
     CompositionLocalProvider(LocalInlineAutoplay provides inlineAutoplay, LocalPostViews provides postViews) {
     Box(Modifier.fillMaxSize().onGloballyPositioned { screenBounds = it.unclippedBounds() }) {
-    val actionsBlur = remember { Animatable(0f) }
-    LaunchedEffect(actionsFor != null) {
-        actionsBlur.animateTo(if (actionsFor != null) 1f else 0f, tween(if (actionsFor != null) 220 else 140))
-    }
     Column(
         Modifier
             .fillMaxSize()
-            .graphicsLayer {
-                viewerBackdrop.apply(this)
-                val radius = ActionsBlurRadius.toPx() * actionsBlur.value
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && radius > 0f) {
-                    renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
-                }
-            }
+            .chatBackdrop(viewerBackdrop, actionsFor != null)
             .background(cs.surface),
     ) {
         if (controller.search.active) {
@@ -1477,7 +1445,7 @@ fun ChatScreen(
             },
             onFieldBounds = { composerFieldBounds = it },
             onSchedule = { if (controller.editing == null) schedulePicker = true },
-            onStickers = ::toggleStickers,
+            onStickers = stickerPanel.composerToggle(composerFocus),
             stickersShown = stickerPanel.shown,
             fieldFocus = composerFocus,
             onFieldFocused = stickerPanel::yieldToKeyboard,
@@ -2726,6 +2694,23 @@ private fun BoxScope.SelectionTapCatcher(onToggle: () -> Unit) {
             .matchParentSize()
             .pointerInput(Unit) { detectTapGestures(onTap = { toggle() }, onLongPress = { toggle() }) },
     )
+}
+
+@Composable
+internal fun Modifier.chatBackdrop(viewer: ViewerBackdrop, actionsVisible: Boolean): Modifier {
+    val blur = remember { Animatable(0f) }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        LaunchedEffect(actionsVisible) {
+            blur.animateTo(if (actionsVisible) 1f else 0f, tween(if (actionsVisible) 220 else 140))
+        }
+    }
+    return graphicsLayer {
+        viewer.apply(this)
+        val radius = ActionsBlurRadius.toPx() * blur.value
+        renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && radius > 0f) {
+            BlurEffect(radius, radius, TileMode.Clamp)
+        } else null
+    }
 }
 
 /** How much the chat behind a message's menu is blurred: just enough that the two do not run together. */

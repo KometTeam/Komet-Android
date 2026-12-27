@@ -1072,7 +1072,7 @@ private fun ProfileActions(
 ) {
     val cs = MaterialTheme.colorScheme
     /** Over the pulled-down photo: dark glass with white, as Telegram's buttons lie on the picture. */
-    val containerColor = if (expandedStyle) Color.Black.copy(alpha = 0.34f) else cs.surfaceContainerHigh
+    val containerColor = if (expandedStyle) cs.scrim.copy(alpha = 0.18f) else cs.surfaceContainerHigh
     val contentColor = if (expandedStyle) Color.White else cs.primary
     val labelColor = if (expandedStyle) Color.White else cs.onSurface
     Column(modifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {

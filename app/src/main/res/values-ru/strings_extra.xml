@@ -640,6 +640,9 @@
     <string name="comment_author_choose">Комментировать от имени</string>
     <string name="comment_author_self">Ваш профиль</string>
     <string name="comment_emoji_stickers">Эмодзи и стикеры</string>
+    <string name="comment_show_keyboard">Открыть клавиатуру</string>
+    <string name="comment_attachment_count">Вложений: %1$d</string>
+    <string name="attach_sheet_selection_limit">Можно выбрать не более %1$d вложений</string>
     <string name="comment_media_unreadable">Не удалось прочитать выбранный файл</string>
     <string name="comment_delivery_unknown">Не удалось подтвердить отправку. Проверьте комментарии перед повторной отправкой.</string>
     <string name="comment_delete_by_user">Удалить все от автора</string>
