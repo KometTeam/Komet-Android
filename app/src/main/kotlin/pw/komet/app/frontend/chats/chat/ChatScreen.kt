@@ -1,5 +1,13 @@
 package pw.komet.app.frontend.chats.chat
 
+import androidx.compose.ui.graphics.TileMode
+
+import androidx.compose.ui.graphics.BlurEffect
+
+import androidx.compose.animation.core.Animatable
+
+import android.os.Build
+
 import pw.komet.app.frontend.calls.call.rememberCallsReachable
 import pw.komet.app.frontend.calls.call.rememberStartCall
 import pw.komet.app.backend.sdk.SdkRuntime
@@ -932,7 +940,22 @@ fun ChatScreen(
     SideEffect { inlineAutoplay.suspended = viewer != null }
     CompositionLocalProvider(LocalInlineAutoplay provides inlineAutoplay, LocalPostViews provides postViews) {
     Box(Modifier.fillMaxSize().onGloballyPositioned { screenBounds = it.unclippedBounds() }) {
-    Column(Modifier.fillMaxSize().graphicsLayer { viewerBackdrop.apply(this) }.background(cs.surface)) {
+    val actionsBlur = remember { Animatable(0f) }
+    LaunchedEffect(actionsFor != null) {
+        actionsBlur.animateTo(if (actionsFor != null) 1f else 0f, tween(if (actionsFor != null) 220 else 140))
+    }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                viewerBackdrop.apply(this)
+                val radius = ActionsBlurRadius.toPx() * actionsBlur.value
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && radius > 0f) {
+                    renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
+                }
+            }
+            .background(cs.surface),
+    ) {
         if (controller.search.active) {
             ChatSearchBar(controller.search, onClose = controller.search::close)
         } else if (controller.selecting) {
@@ -1706,6 +1729,7 @@ fun ChatScreen(
         DeleteMessagesSheet(
             count = targets.size,
             canDeleteForEveryone = targets.all { it.senderId == controller.myId },
+            onlyMine = controller.meta?.isSavedMessages == true,
             onDelete = { forEveryone ->
                 if (controller.selecting) {
                     controller.deleteSelected(forEveryone)
@@ -2244,6 +2268,7 @@ private fun SelectionBar(
 private fun DeleteMessagesSheet(
     count: Int,
     canDeleteForEveryone: Boolean,
+    onlyMine: Boolean,
     onDelete: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -2265,9 +2290,9 @@ private fun DeleteMessagesSheet(
                 fontWeight = FontWeight.W600,
             )
             Spacer(Modifier.height(20.dp))
-            if (canDeleteForEveryone) {
+            if (onlyMine || canDeleteForEveryone) {
                 FilledTonalButton(
-                    onClick = { onDelete(true) },
+                    onClick = { onDelete(!onlyMine) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(
@@ -2277,24 +2302,26 @@ private fun DeleteMessagesSheet(
                     contentPadding = PaddingValues(vertical = 14.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.msg_delete_for_everyone),
+                        text = stringResource(if (onlyMine) R.string.msg_actions_delete else R.string.msg_delete_for_everyone),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.W600,
                     )
                 }
                 Spacer(Modifier.height(8.dp))
             }
-            FilledTonalButton(
-                onClick = { onDelete(false) },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(vertical = 14.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.msg_delete_for_me),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.W600,
-                )
+            if (!onlyMine) {
+                FilledTonalButton(
+                    onClick = { onDelete(false) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(vertical = 14.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.msg_delete_for_me),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.W600,
+                    )
+                }
             }
             Spacer(Modifier.height(8.dp))
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
@@ -2689,3 +2716,6 @@ private fun BoxScope.SelectionTapCatcher(onToggle: () -> Unit) {
             .pointerInput(Unit) { detectTapGestures(onTap = { toggle() }, onLongPress = { toggle() }) },
     )
 }
+
+/** How much the chat behind a message's menu is blurred: just enough that the two do not run together. */
+private val ActionsBlurRadius = 6.dp
