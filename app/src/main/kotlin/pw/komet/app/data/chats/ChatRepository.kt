@@ -319,8 +319,36 @@ class ChatRepository(
     }
 
     fun meta(chatId: Long): ChatMeta? {
-        val chat = snapshot.value[chatId] ?: archivedPayloads.value[chatId] ?: transientChats[chatId] ?: return null
+        val chat = snapshot.value[chatId] ?: archivedPayloads.value[chatId] ?: transientChats[chatId]
+            ?: dialogStandIn(chatId) ?: return null
         return ChatListParser.meta(chat, chatId, accountId, contacts::get)
+    }
+
+    /**
+     * A dialog opened from somewhere that did not [rememberDialog] (a contact card, a member, a
+     * reaction's author) and never written in: its id is the peer's xor the account's, so a known
+     * peer gives it its name and picture instead of the bare "Chat".
+     */
+    private fun dialogStandIn(chatId: Long): ChatPayload? {
+        val peerId = dialogPeerOf(chatId) ?: return null
+        val peer = contacts.get(peerId) ?: return null
+        return ChatPayload.transient(
+            id = chatId,
+            type = "DIALOG",
+            title = peer.name,
+            avatarUrl = peer.avatarUrl,
+            participants = mapOf(accountId to 0L, peerId to 0L),
+        )
+    }
+
+    private fun dialogPeerOf(chatId: Long): Long? =
+        if (accountId == 0L || chatId <= 0L) null else (chatId xor accountId).takeIf { it > 0L && it != accountId }
+
+    /** Asks for the peer of a dialog nothing is known of, so [metaFlow] can name it. */
+    suspend fun resolveUnknownDialog(chatId: Long) {
+        if (meta(chatId) != null) return
+        val peerId = dialogPeerOf(chatId) ?: return
+        contacts.resolve(setOf(peerId))
     }
 
     fun lastMessageOf(chatId: Long): ContentMessagePayload? =

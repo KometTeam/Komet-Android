@@ -362,6 +362,19 @@ class ChatRepositoryTest {
         watching.cancel()
     }
 
+    @Test
+    fun aDialogNobodyRememberedIsNamedAfterItsPeer() = runTest {
+        val contacts = ContactRepository(scope, ACCOUNT, database, source = unused())
+        val repository = ChatRepository(scope, ACCOUNT, contacts, database, source = unused(), readMarks = unused())
+        val dialogId = PEER xor ACCOUNT
+        assertEquals(null, repository.meta(dialogId))
+
+        contacts.remember(PEER, "Anna", verified = false, avatarUrl = null)
+
+        assertEquals("Anna", repository.meta(dialogId)?.title)
+        assertEquals(null, repository.meta(-dialogId))
+    }
+
     /** NOTIF_CHAT as MAX's client reads it: a history cleared elsewhere, the chat deleted, a stale push. */
     @Test
     fun aChatPushClearsTheHistoryRemovesTheChatAndIgnoresAStaleOne() = runTest {

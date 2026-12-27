@@ -226,6 +226,10 @@ class ChatController(
             account.chatAdmin.reactionSettingsFlow(chatId).collect { reactionSettings = it }
         }
         viewModelScope.launch {
+            Api.authorized.first { it }
+            account.chats.resolveUnknownDialog(chatId)
+        }
+        viewModelScope.launch {
             account.chats.payloadFlow(chatId)
                 .filter { it?.type == "CHAT" || it?.type == "CHANNEL" }
                 .map { it?.reactions }
