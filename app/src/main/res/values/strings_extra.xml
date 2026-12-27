@@ -680,4 +680,6 @@
     <string name="password_recovery_resend">Send the code again</string>
     <string name="password_recovery_new_prompt">Choose a new cloud password in place of the forgotten one</string>
     <string name="channel_registered">Registered channel</string>
+    <string name="peer_card_not_contact">Not a contact</string>
+    <string name="peer_card_phone">Phone number</string>
 </resources>

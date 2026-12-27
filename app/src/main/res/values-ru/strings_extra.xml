@@ -690,4 +690,6 @@
     <string name="password_recovery_resend">Отправить код ещё раз</string>
     <string name="password_recovery_new_prompt">Придумайте новый облачный пароль вместо забытого</string>
     <string name="channel_registered">Зарегистрированный канал</string>
+    <string name="peer_card_not_contact">Не в контактах</string>
+    <string name="peer_card_phone">Номер телефона</string>
 </resources>

@@ -1006,11 +1006,20 @@ fun ChatScreen(
                 if (controller.loading) {
                     ChatLoadingShimmer(Modifier.fillMaxSize())
                 } else {
-                    Text(
-                        text = stringResource(R.string.chat_no_messages),
-                        color = cs.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
+                    val card = controller.peerCard
+                    if (card != null) {
+                        PeerInfoCard(
+                            name = controller.meta?.title.orEmpty(),
+                            card = card,
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.chat_no_messages),
+                            color = cs.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                    }
                 }
             }
 
@@ -1117,10 +1126,21 @@ fun ChatScreen(
                         .nestedScroll(pageDown),
                     contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp + with(LocalDensity.current) { composerHeightPx.toDp() }),
                 ) {
+                    val peerCard = controller.peerCard?.takeIf { items.isNotEmpty() && !controller.hasMoreHistory && !controller.loadingMore }
                     items(
-                        count = items.size + if (controller.loadingMore) 1 else 0,
-                        key = { index -> if (index >= items.size) "load_more" else items[items.size - 1 - index].key },
+                        count = items.size + if (controller.loadingMore || peerCard != null) 1 else 0,
+                        key = { index ->
+                            when {
+                                index < items.size -> items[items.size - 1 - index].key
+                                peerCard != null -> "peer_card"
+                                else -> "load_more"
+                            }
+                        },
                     ) { index ->
+                        if (index >= items.size && peerCard != null) {
+                            PeerInfoCard(name = controller.meta?.title.orEmpty(), card = peerCard)
+                            return@items
+                        }
                         if (index >= items.size) {
                             Box(
                                 Modifier.fillMaxWidth().padding(vertical = 12.dp),

@@ -41,6 +41,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pw.komet.app.backend.Api
 import pw.komet.app.backend.ApiError
+import pw.komet.app.backend.ApiException
 import pw.komet.app.data.chats.ChatReactionSettings
 import pw.komet.app.backend.protocol.ContentMessagePayload
 import pw.komet.app.backend.protocol.ServerPush
@@ -126,7 +127,11 @@ class ChatController(
         private set
     var loadingMore by mutableStateOf(false)
         private set
-    var hasMoreHistory = true
+    var hasMoreHistory by mutableStateOf(true)
+        private set
+
+    /** The country and joining month of a dialog's peer who is not in the address book. */
+    var peerCard by mutableStateOf<PeerCard?>(null)
         private set
 
     /** What is typed, plus where the cursor is: the format menu acts on the selection. */
@@ -228,6 +233,10 @@ class ChatController(
         viewModelScope.launch {
             Api.authorized.first { it }
             account.chats.resolveUnknownDialog(chatId)
+            val peer = account.chats.meta(chatId)?.takeIf { it.type == "DIALOG" }?.otherId
+                ?.takeIf { it > 0 && it != myId } ?: return@launch
+            fetchPresence(peer)
+            loadPeerCard(peer)
         }
         viewModelScope.launch {
             account.chats.payloadFlow(chatId)
@@ -286,13 +295,6 @@ class ChatController(
         }
         viewModelScope.launch { crypto.warmKey(chatId) }
         viewModelScope.launch { outbox.progress.slots.collect { uploads = it } }
-        val otherId = meta?.otherId
-        if (meta?.type == "DIALOG" && otherId != null && otherId > 0) {
-            viewModelScope.launch {
-                Api.authorized.first { it }
-                fetchPresence(otherId)
-            }
-        }
     }
 
     /**
@@ -1414,6 +1416,18 @@ class ChatController(
     private suspend fun onNotifDelete(push: ServerPush.MessagesDeleted) {
         if (push.chatId != chatId) return
         if (push.messageIds.isNotEmpty()) messageDao.markDeletedAll(myId, push.messageIds)
+    }
+
+    private suspend fun loadPeerCard(peer: Long) {
+        if (preview || peer in account.contacts.savedContactIds) return
+        try {
+            if (account.contacts.knownBot(peer) == true) return
+            val contact = account.contacts.profiles(listOf(peer)).firstOrNull { it.resolvedId == peer } ?: return
+            if ("BOT" in contact.options || peer in account.contacts.savedContactIds) return
+            peerCard = PeerCard.of(contact)
+        } catch (failure: ApiException) {
+            return
+        }
     }
 
     private suspend fun fetchPresence(otherId: Long) {

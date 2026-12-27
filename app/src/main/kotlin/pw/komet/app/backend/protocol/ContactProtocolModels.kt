@@ -32,6 +32,10 @@ data class ContactPayload(
     val about: String? = null,
     val link: String? = null,
     val accountStatus: JsonElement? = null,
+    /** When the account was created; MAX's own client reads it as milliseconds. */
+    val registrationTime: JsonElement? = null,
+    /** The country of the account's number, as an ISO code. */
+    val country: String? = null,
 ) {
     val resolvedId: Long get() = id.longValue() ?: 0L
     val resolvedPhone: Long get() = phone.longValue() ?: 0L
