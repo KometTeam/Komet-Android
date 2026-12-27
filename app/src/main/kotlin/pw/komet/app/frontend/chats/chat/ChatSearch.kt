@@ -24,6 +24,7 @@ import pw.komet.app.data.chats.MessageSearchPage
  */
 class ChatSearch(
     private val scope: CoroutineScope,
+    private val onOpen: suspend () -> Unit = {},
     private val search: suspend (query: String, marker: String?) -> MessageSearchPage,
 ) {
     var active by mutableStateOf(false)
@@ -64,7 +65,9 @@ class ChatSearch(
     private var paging: Job? = null
 
     fun open() {
+        if (active) return
         active = true
+        scope.launch { onOpen() }
     }
 
     fun close() {

@@ -39,7 +39,14 @@ class SdkSignIn(
 
         data class Code(val length: Int?, val canResend: Boolean, val rejection: ApiError? = null) : Step
 
-        data class Password(val hint: String?, val rejection: ApiError? = null) : Step
+        /** [recoveryEmail] is the address a forgotten password can be recovered through, masked; null when none. */
+        data class Password(val hint: String?, val rejection: ApiError? = null, val recoveryEmail: String? = null) : Step
+
+        /** The code mailed to [email] (masked) while a forgotten password is recovered. */
+        data class EmailCode(val email: String?, val rejection: ApiError? = null) : Step
+
+        /** The password replacing the forgotten one. */
+        data class NewPassword(val rejection: ApiError? = null) : Step
 
         data class Registration(val avatars: List<JsonObject>, val canRequestAvatars: Boolean) : Step
 
@@ -119,6 +126,16 @@ class SdkSignIn(
         return answer(AuthAnswer.Raw(Ksdk.AUTH_REGISTRATION, form.toString()))
     }
 
+    suspend fun forgotPassword(): Step = answer(AuthAnswer.ForgotPassword)
+
+    suspend fun resendEmailCode(): Step = answer(AuthAnswer.ResendEmailCode)
+
+    suspend fun newPassword(password: String, hint: String): Step =
+        answer(AuthAnswer.NewPassword(password, hint.trim().takeIf { it.isNotEmpty() }))
+
+    /** From the mailed code back to the password. */
+    suspend fun back(): Step = answer(AuthAnswer.Back)
+
     suspend fun callNumberShown(): Step = answer(AuthAnswer.CallNumberDisplayed)
 
     suspend fun cancel(): Step = answer(AuthAnswer.Cancel)
@@ -134,9 +151,15 @@ class SdkSignIn(
             challenge.server?.let(onServer)
             Step.Phone
         }
-        "verification_code", "email_code" ->
+        "verification_code" ->
             Step.Code(challenge.codeLength?.toInt(), challenge.canResendSms == true, rejectionOf(challenge))
-        "password" -> Step.Password(challenge.hint, rejectionOf(challenge))
+        "email_code" -> Step.EmailCode(challenge.email?.takeIf { it.isNotBlank() }, rejectionOf(challenge))
+        "new_password" -> Step.NewPassword(rejectionOf(challenge))
+        "password" -> Step.Password(
+            challenge.hint,
+            rejectionOf(challenge),
+            challenge.recoveryEmail?.takeIf { it.isNotBlank() },
+        )
         "registration" -> Step.Registration(challenge.presetAvatars.orEmpty(), challenge.canRequestAvatars == true)
         "outgoing_call" -> Step.CallNumber(challenge.callNumber.orEmpty(), challenge.expiresAfterMs?.toLongOrNull())
         else -> Step.Failed(ApiError.UnexpectedAuthResponse)

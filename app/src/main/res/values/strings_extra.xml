@@ -674,4 +674,10 @@
     <string name="e2ee_exported_and_disabled">Transfer created. Encryption is now off on this device: import the file on the new one and turn it on there.</string>
     <string name="e2ee_legacy_description">Key-based encryption from the old version is on in this chat. It works separately from the new one. Turn it off so messages are sent without the key.</string>
     <string name="e2ee_legacy_disable">Turn off old encryption</string>
+    <string name="password_recovery_forgot">Forgot password?</string>
+    <string name="password_recovery_title">Password recovery</string>
+    <string name="password_recovery_code_prompt">Enter the code from the email</string>
+    <string name="password_recovery_resend">Send the code again</string>
+    <string name="password_recovery_new_prompt">Choose a new cloud password in place of the forgotten one</string>
+    <string name="channel_registered">Registered channel</string>
 </resources>

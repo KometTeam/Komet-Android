@@ -26,14 +26,17 @@ class SdkPostViews(private val sdk: SdkCalls) : PostViewsSource {
         }.toMap()
 }
 
-/** A post's reactions, which a channel's history leaves out; null when the server names none. */
+/** Posts' reactions, which a channel's history leaves out; posts the server names none for are left out. */
 fun interface PostReactionsSource {
-    suspend fun reactions(chatId: Long, messageId: Long): ReactionInfoPayload?
+    suspend fun reactions(chatId: Long, messageIds: List<Long>): Map<Long, ReactionInfoPayload>
 }
 
 class SdkPostReactions(private val sdk: SdkCalls) : PostReactionsSource {
-    override suspend fun reactions(chatId: Long, messageId: Long): ReactionInfoPayload? =
-        sdk.run { messagesGetReactions(chatId, messageId) }.reactionInfo?.let(SdkMessageActions::reactions)
+    override suspend fun reactions(chatId: Long, messageIds: List<Long>): Map<Long, ReactionInfoPayload> =
+        sdk.run { messagesGetReactionsMany(chatId, messageIds.toLongArray()) }.reactions.mapNotNull { (id, info) ->
+            val messageId = id.toLongOrNull() ?: return@mapNotNull null
+            info?.let { messageId to SdkMessageActions.reactions(it) }
+        }.toMap()
 }
 
 /**
@@ -41,8 +44,9 @@ class SdkPostReactions(private val sdk: SdkCalls) : PostReactionsSource {
  * for 300 ms and sent 50 at a time (`messagesStats`). Deviation: a post is asked once per opened
  * chat, not again after a minute — the SDK has no read-only form, so every ask counts a view.
  * A refusal stops asking for the rest of the chat. Main thread only.
- * The same posts' reactions are asked one by one after their counters (MAX asks 180 for the posts
- * it shows) and handed to [storeReactions]; a refusal there stops only the reactions.
+ * The same posts' reactions are asked in one request after their counters (MAX's 180 for the posts
+ * it shows, `messagesGetReactionsMany`) and handed to [storeReactions]; a refusal there stops only
+ * the reactions.
  */
 class PostViews(
     private val scope: CoroutineScope,
@@ -94,16 +98,16 @@ class PostViews(
 
     private suspend fun askReactions(batch: List<Long>) {
         val source = reactions ?: return
-        for (id in batch) {
-            if (reactionsRefused) return
-            try {
-                source.reactions(chatId, id)?.let { storeReactions(id, it) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                reactionsRefused = true
-            }
+        if (reactionsRefused) return
+        val found = try {
+            source.reactions(chatId, batch)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            reactionsRefused = true
+            return
         }
+        for (id in batch) found[id]?.let { storeReactions(id, it) }
     }
 
     companion object {

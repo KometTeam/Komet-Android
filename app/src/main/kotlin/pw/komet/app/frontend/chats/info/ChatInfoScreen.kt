@@ -604,6 +604,12 @@ fun ChatInfoScreen(
                             Spacer(Modifier.height(8.dp))
                         }
                     }
+                    if (info.registered) {
+                        item(key = "registered") {
+                            RegisteredChannelRow()
+                            Spacer(Modifier.height(8.dp))
+                        }
+                    }
                     if (!info.description.isNullOrEmpty()) {
                         item(key = "description") {
                             InfoCard(
@@ -1241,6 +1247,23 @@ private fun InfoCard(label: String, value: String, onQr: (() -> Unit)? = null) {
                     IconButton(onClick = onQr) { SymbolIcon(Symbols.qr_code_2, color = cs.primary, size = 22.dp) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RegisteredChannelRow() {
+    val cs = MaterialTheme.colorScheme
+    KometPill(
+        color = cs.surfaceContainerHigh,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth(),
+        padding = PaddingValues(horizontal = 16.dp, vertical = 13.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SymbolIcon(Symbols.verified_user, color = cs.primary, size = 22.dp)
+            Spacer(Modifier.width(12.dp))
+            Text(stringResource(R.string.channel_registered), color = cs.onSurface, fontSize = 15.sp, lineHeight = 20.sp)
         }
     }
 }

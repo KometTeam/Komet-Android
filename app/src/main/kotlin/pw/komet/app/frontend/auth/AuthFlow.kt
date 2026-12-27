@@ -49,6 +49,15 @@ fun AuthFlow(onSignedIn: () -> Unit) {
 
     fun report(error: ApiError) = showNotification(error.text(context))
 
+    fun stepError(result: AuthStepResult): String? = when (result) {
+        AuthStepResult.SignedIn -> {
+            onSignedIn()
+            null
+        }
+        is AuthStepResult.Failed -> result.error.text(context)
+        else -> null
+    }
+
     LaunchedEffect(state.signedIn) {
         if (state.signedIn) onSignedIn()
     }
@@ -82,6 +91,7 @@ fun AuthFlow(onSignedIn: () -> Unit) {
                         }
                         AuthStepResult.NeedsPassword -> null
                         AuthStepResult.NeedsRegistration -> null
+                        AuthStepResult.Continue -> null
                         is AuthStepResult.Failed -> result.error.text(context)
                     }
                 },
@@ -109,7 +119,9 @@ fun AuthFlow(onSignedIn: () -> Unit) {
         ) {
             Password2FAScreen(
                 hint = state.twoFaHint,
+                recoveryEmail = state.recoveryEmail,
                 onBack = viewModel::close2fa,
+                onForgot = { stepError(viewModel.forgotPassword()) },
                 onSubmitPassword = { password ->
                     when (val result = viewModel.submitPassword(password)) {
                         AuthStepResult.SignedIn -> {
@@ -120,6 +132,28 @@ fun AuthFlow(onSignedIn: () -> Unit) {
                         else -> null
                     }
                 },
+            )
+        }
+        AnimatedVisibility(
+            visible = state.showing2fa && state.recovery == RecoveryStage.Code,
+            enter = slideInHorizontally(tween(300)) { it },
+            exit = slideOutHorizontally(tween(300)) { it },
+        ) {
+            PasswordRecoveryCodeScreen(
+                email = state.recoveryCodeEmail,
+                onBack = { scope.launch { viewModel.leaveRecovery() } },
+                onSubmitCode = { code -> stepError(viewModel.submitRecoveryCode(code)) },
+                onResend = { viewModel.resendRecoveryCode()?.text(context) },
+            )
+        }
+        AnimatedVisibility(
+            visible = state.showing2fa && state.recovery == RecoveryStage.NewPassword,
+            enter = slideInHorizontally(tween(300)) { it },
+            exit = slideOutHorizontally(tween(300)) { it },
+        ) {
+            PasswordRecoveryNewScreen(
+                onBack = { scope.launch { viewModel.leaveRecovery() } },
+                onSubmit = { password, hint -> stepError(viewModel.submitNewPassword(password, hint)) },
             )
         }
         AnimatedVisibility(

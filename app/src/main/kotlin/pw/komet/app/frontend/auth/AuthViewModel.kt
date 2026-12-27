@@ -32,6 +32,12 @@ data class AuthUiState(
     val codePhone: String? = null,
     val twoFaHint: String? = null,
     val showing2fa: Boolean = false,
+    /** The masked address a forgotten password can be recovered through; null when the server names none. */
+    val recoveryEmail: String? = null,
+    /** Which recovery screen is up over the password, if any. */
+    val recovery: RecoveryStage? = null,
+    /** The address the recovery code went to, masked. */
+    val recoveryCodeEmail: String? = null,
     val registering: Boolean = false,
     val presetAvatars: List<PresetAvatarCategoryPayload> = emptyList(),
     /** The number being confirmed by an outgoing call, while that screen is up. */
@@ -99,7 +105,49 @@ class AuthViewModel(defaultCountry: Country, private val appContext: Context) : 
     fun close2fa() {
         sdkSignIn.abandon()
         stopCall()
-        _state.update { it.copy(showing2fa = false, codePhone = null) }
+        _state.update { it.copy(showing2fa = false, codePhone = null, recovery = null, recoveryEmail = null) }
+    }
+
+    /** The original has no recovery; MAX's: a code to the bound address, then a new password, then signed in. */
+    suspend fun forgotPassword(): AuthStepResult = recoveryStep(sdkSignIn.forgotPassword(), ApiError.UnexpectedAuthResponse)
+
+    suspend fun submitRecoveryCode(code: String): AuthStepResult = recoveryStep(sdkSignIn.code(code), ApiError.UnexpectedAuthResponse)
+
+    suspend fun resendRecoveryCode(): ApiError? = when (val step = sdkSignIn.resendEmailCode()) {
+        is SdkSignIn.Step.EmailCode -> step.rejection
+        else -> errorOf(step)
+    }
+
+    suspend fun submitNewPassword(password: String, hint: String): AuthStepResult =
+        recoveryStep(sdkSignIn.newPassword(password, hint), ApiError.UnexpectedAuthResponse)
+
+    /** Back from the code to the password; from the new password the attempt starts over, as the SDK allows no way back there. */
+    suspend fun leaveRecovery() {
+        when (_state.value.recovery) {
+            RecoveryStage.Code -> when (val step = sdkSignIn.back()) {
+                is SdkSignIn.Step.Password -> _state.update { it.copy(recovery = null, recoveryEmail = step.recoveryEmail ?: it.recoveryEmail) }
+                else -> close2fa()
+            }
+            RecoveryStage.NewPassword -> close2fa()
+            null -> Unit
+        }
+    }
+
+    private suspend fun recoveryStep(step: SdkSignIn.Step, refused: ApiError): AuthStepResult = when (step) {
+        is SdkSignIn.Step.EmailCode -> if (_state.value.recovery == RecoveryStage.Code) {
+            AuthStepResult.Failed(step.rejection ?: refused)
+        } else {
+            _state.update { it.copy(recovery = RecoveryStage.Code, recoveryCodeEmail = step.email ?: it.recoveryEmail) }
+            AuthStepResult.Continue
+        }
+        is SdkSignIn.Step.NewPassword -> if (_state.value.recovery == RecoveryStage.NewPassword) {
+            AuthStepResult.Failed(step.rejection ?: refused)
+        } else {
+            _state.update { it.copy(recovery = RecoveryStage.NewPassword) }
+            AuthStepResult.Continue
+        }
+        is SdkSignIn.Step.Password -> AuthStepResult.Failed(step.rejection ?: refused)
+        else -> sdkStep(step, refused)
     }
 
     fun closeCallScreen() {
@@ -153,7 +201,7 @@ class AuthViewModel(defaultCountry: Country, private val appContext: Context) : 
                 else -> when (val result = sdkStep(step, ApiError.UnexpectedAuthResponse)) {
                     AuthStepResult.SignedIn -> _state.update { it.copy(signedIn = true) }
                     is AuthStepResult.Failed -> _state.update { it.copy(callError = result.error) }
-                    AuthStepResult.NeedsPassword, AuthStepResult.NeedsRegistration -> Unit
+                    AuthStepResult.NeedsPassword, AuthStepResult.NeedsRegistration, AuthStepResult.Continue -> Unit
                 }
             }
         }
@@ -212,7 +260,7 @@ class AuthViewModel(defaultCountry: Country, private val appContext: Context) : 
         is SdkSignIn.Step.Password -> if (_state.value.showing2fa) {
             AuthStepResult.Failed(step.rejection ?: refused)
         } else {
-            _state.update { it.copy(twoFaHint = step.hint, showing2fa = true) }
+            _state.update { it.copy(twoFaHint = step.hint, showing2fa = true, recoveryEmail = step.recoveryEmail, recovery = null) }
             AuthStepResult.NeedsPassword
         }
         is SdkSignIn.Step.Registration -> if (step.avatars.isEmpty() && step.canRequestAvatars && !_state.value.registering) {
@@ -242,8 +290,13 @@ sealed interface AuthStepResult {
 
     data object NeedsRegistration : AuthStepResult
 
+    /** The next screen of the same flow is up. */
+    data object Continue : AuthStepResult
+
     data class Failed(val error: ApiError) : AuthStepResult
 }
+
+enum class RecoveryStage { Code, NewPassword }
 
 /** The SDK's groups `{name, avatars: [{photo_id, url}]}` as the registration screen reads them. */
 internal fun presetAvatars(groups: List<JsonObject>): List<PresetAvatarCategoryPayload> = groups.map { group ->

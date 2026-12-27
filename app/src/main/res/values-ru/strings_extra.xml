@@ -684,4 +684,10 @@
     <string name="e2ee_exported_and_disabled">Перенос создан. На этом устройстве шифрование выключено: импортируйте файл на новом и включите там.</string>
     <string name="e2ee_legacy_description">В этом чате включено старое шифрование по ключу. Оно работает отдельно от нового и не выключается здесь само. Выключите его, чтобы сообщения шли без ключа.</string>
     <string name="e2ee_legacy_disable">Выключить старое шифрование</string>
+    <string name="password_recovery_forgot">Забыли пароль?</string>
+    <string name="password_recovery_title">Восстановление пароля</string>
+    <string name="password_recovery_code_prompt">Введите код из письма</string>
+    <string name="password_recovery_resend">Отправить код ещё раз</string>
+    <string name="password_recovery_new_prompt">Придумайте новый облачный пароль вместо забытого</string>
+    <string name="channel_registered">Зарегистрированный канал</string>
 </resources>

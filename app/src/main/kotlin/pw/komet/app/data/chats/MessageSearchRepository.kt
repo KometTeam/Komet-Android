@@ -1,5 +1,6 @@
 package pw.komet.app.data.chats
 
+import kotlinx.coroutines.CancellationException
 import pw.komet.app.backend.protocol.ChatMessageSearchResponse
 import pw.komet.app.backend.sdk.SdkCalls
 import pw.komet.app.backend.sdk.SdkWire
@@ -18,7 +19,20 @@ class MessageSearchAnswer(val response: ChatMessageSearchResponse, val next: Str
  * which the next page is asked from; a page past the last answers with no marker.
  * Checked against the live server: it ignores any sender filter (`senderId`, `userId`).
  */
-class MessageSearchRepository(private val source: MessageSearchSource) {
+class MessageSearchRepository(
+    private val source: MessageSearchSource,
+    private val touch: suspend (chatId: Long) -> Unit = {},
+) {
+    /** MAX's 72 as its search opens in a chat; nothing is shown of the answer, a failure is let go. */
+    suspend fun opened(chatId: Long) {
+        try {
+            touch(chatId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+
     suspend fun search(chatId: Long, query: String, marker: String? = null, count: Int = PAGE): MessageSearchPage {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return MessageSearchPage.EMPTY

@@ -126,4 +126,50 @@ class SdkSignInTest {
             answers,
         )
     }
+
+    /** A forgotten password: the mailed code (a wrong one first), then a new password the server refuses once. */
+    private suspend fun recoveryServer(ask: suspend (EventAuthChallenge) -> AuthAnswer): Session {
+        answers += ask(EventAuthChallenge(id = "1", type = "phone_number"))
+        answers += ask(EventAuthChallenge(id = "2", type = "verification_code", codeLength = 6))
+        answers += ask(EventAuthChallenge(id = "3", type = "password", hint = "cat", recoveryEmail = "a***@mail.ru"))
+        answers += ask(EventAuthChallenge(id = "4", type = "email_code", email = "a***@mail.ru"))
+        answers += ask(
+            EventAuthChallenge(
+                id = "5", type = "email_code", email = "a***@mail.ru",
+                rejection = AuthStepRejection("wrong_code", ServerError("verify.code.wrong", "Неверный код")),
+            ),
+        )
+        answers += ask(EventAuthChallenge(id = "6", type = "new_password"))
+        answers += ask(
+            EventAuthChallenge(
+                id = "7", type = "new_password",
+                rejection = AuthStepRejection("invalid_password", ServerError("password.invalid", "Слишком простой")),
+            ),
+        )
+        return Session(profile = "android-26.45.0", userId = "7", revision = "1", restored = false)
+    }
+
+    @Test
+    fun aForgottenPasswordIsReplacedThroughTheMailedCode() = runTest {
+        val signIn = SdkSignIn(backgroundScope, ::recoveryServer)
+        signIn.start()
+        signIn.phone("+79990000000")
+
+        assertEquals(Step.Password("cat", recoveryEmail = "a***@mail.ru"), signIn.code("123456"))
+        assertEquals(Step.EmailCode("a***@mail.ru"), signIn.forgotPassword())
+        assertEquals(Step.EmailCode("a***@mail.ru", ApiError.Server("Неверный код", "verify.code.wrong")), signIn.code("000000"))
+        assertEquals(Step.NewPassword(), signIn.code("424242"))
+        assertEquals(Step.NewPassword(ApiError.Server("Слишком простой", "password.invalid")), signIn.newPassword("123", " "))
+        assertEquals("7", (signIn.newPassword("long secret", " dog ") as Step.SignedIn).session.userId)
+        assertEquals(
+            listOf(
+                AuthAnswer.ForgotPassword,
+                AuthAnswer.Text("000000"),
+                AuthAnswer.Text("424242"),
+                AuthAnswer.NewPassword("123", null),
+                AuthAnswer.NewPassword("long secret", "dog"),
+            ),
+            answers.drop(2),
+        )
+    }
 }

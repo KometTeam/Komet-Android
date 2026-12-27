@@ -56,6 +56,8 @@ data class ChatInfoDetails(
     val peer: ContactProfileInfo?,
     val members: List<ChatMemberInfo>,
     val anchorMessageId: String?,
+    /** MAX's "Registered channel" (`A_PLUS_CHANNEL`). */
+    val registered: Boolean = false,
 )
 
 /** CHAT_INFO (48), batched CONTACT_INFO (32) and presence (35), with an offline fallback. */
@@ -153,6 +155,7 @@ class ChatInfoService(private val account: AccountSession) {
                 }
             },
             anchorMessageId = chat?.lastMessage?.resolvedId,
+            registered = type == "CHANNEL" && account.chats.payloadOf(chatId)?.enabledOptions()?.contains(REGISTERED_CHANNEL) == true,
         )
     }
 
@@ -204,6 +207,7 @@ class ChatInfoService(private val account: AccountSession) {
 
     private companion object {
         const val MAX_MEMBERS = 100
+        const val REGISTERED_CHANNEL = "A_PLUS_CHANNEL"
     }
 }
 

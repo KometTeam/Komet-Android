@@ -152,7 +152,7 @@ class AccountSession(
         storedOldest = { chatId -> database.messages().oldestTime(accountId, chatId) },
     )
     val activity = ChatActivityRepository(scope, accountId, send = SdkActivitySender(sdk))
-    val messageSearch = MessageSearchRepository(SdkMessageSearch(sdk))
+    val messageSearch = MessageSearchRepository(SdkMessageSearch(sdk)) { chatId -> sdk.run { messagesSearchTouch(chatId) } }
     val historyGaps = HistoryGapStore(accountId, database)
     val animoji = AnimojiRepository(RecentAnimojiStore(context), source = SdkAnimoji(sdk))
     val stickers = StickerRepository(scope, source = SdkStickers(sdk))

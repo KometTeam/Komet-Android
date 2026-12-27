@@ -548,13 +548,17 @@ class ChatController(
     }
 
     /** MSG_SEARCH matches what the server holds, which in an encrypted chat is ciphertext. */
-    val search = ChatSearch(viewModelScope) { query, marker ->
-        if (crypto.isEnabled(chatId)) {
-            encryptedSearch.search(query, marker)
-        } else {
-            account.messageSearch.search(chatId, query, marker)
-        }
-    }
+    val search = ChatSearch(
+        viewModelScope,
+        search = { query, marker ->
+            if (crypto.isEnabled(chatId)) {
+                encryptedSearch.search(query, marker)
+            } else {
+                account.messageSearch.search(chatId, query, marker)
+            }
+        },
+        onOpen = { if (!crypto.isEnabled(chatId)) account.messageSearch.opened(chatId) },
+    )
 
     /** The message the list should bring into view; cleared by the screen once it has. */
     var scrollTarget by mutableStateOf<String?>(null)
