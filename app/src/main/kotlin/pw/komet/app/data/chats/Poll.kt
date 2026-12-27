@@ -17,6 +17,12 @@ data class PollAnswer(
     val mine: Boolean = false,
 )
 
+data class PollVoterQuery(val chatId: Long, val messageId: Long, val pollId: Long, val answerId: Int)
+
+data class PollVoter(val userId: Long, val timestamp: Long?)
+
+data class PollVoterPage(val voteCount: Long, val voters: List<PollVoter>, val nextMarker: Long?)
+
 data class Poll(
     val pollId: Long,
     val title: String,
@@ -25,8 +31,15 @@ data class Poll(
     val answers: List<PollAnswer> = emptyList(),
 ) {
     val isMultiple: Boolean get() = settings and MULTIPLE != 0
+    val isAnonymous: Boolean get() = settings and ANONYMOUS != 0
 
     fun votedBy(userId: Long): Boolean = answers.any { it.mine || userId in it.voters }
+
+    fun voterQuery(chatId: Long, messageId: String, answerId: Long): PollVoterQuery? {
+        if (isAnonymous || pollId == 0L || answerId == 0L || answerId.toInt().toLong() != answerId) return null
+        val sourceId = messageId.toLongOrNull()?.takeIf { it > 0L } ?: return null
+        return PollVoterQuery(chatId, sourceId, pollId, answerId.toInt())
+    }
 
     /** The server's `settings` bits, as MAX reads them (checked live: 2 shows as several answers). */
     companion object {

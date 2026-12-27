@@ -15,7 +15,7 @@ object CallHistoryParser {
      * checked against a live answer.
      */
     fun parseHistory(items: List<CallHistoryItem>, myId: Long): List<CallEntry> =
-        group(items.map { raw(it, myId) }.sortedByDescending { it.time })
+        group(items.map { raw(it, myId) }.sortedByDescending { it.time }.distinctBy { it.id })
 
     private fun raw(item: CallHistoryItem, myId: Long): RawCall {
         val caller = item.callerId.toLongOrNull() ?: 0L
@@ -76,11 +76,10 @@ object CallHistoryParser {
             }
             out.add(
                 CallEntry(
-                    id = head.id,
+                    historyIds = raw.subList(index, next).map { it.id },
                     peerId = head.peerId,
                     status = head.status,
                     timeMillis = head.time,
-                    count = next - index,
                     isGroup = head.hasJoinLink,
                 ),
             )

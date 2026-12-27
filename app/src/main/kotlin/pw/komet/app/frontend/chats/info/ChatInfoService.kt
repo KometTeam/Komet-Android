@@ -30,6 +30,7 @@ data class ContactProfileInfo(
     val lastName: String? = null,
     /** The picture at its own size, for the profile's pulled-down photo. */
     val rawAvatarUrl: String? = null,
+    val photoId: Long? = null,
 )
 
 data class ChatMemberInfo(
@@ -244,6 +245,7 @@ internal fun parseContactProfiles(
                     deleted = contact.resolvedAccountStatus != 0,
                     saved = id in savedIds || customName != null,
                     rawAvatarUrl = contact.baseRawUrl?.ifEmpty { null },
+                    photoId = contact.resolvedPhotoId?.takeIf { it > 0 },
                     firstName = shown?.firstName?.trim() ?: shown?.name?.trim(),
                     lastName = shown?.lastName?.trim(),
                 ),

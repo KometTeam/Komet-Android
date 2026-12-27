@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,6 +35,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +59,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,6 +76,7 @@ import kotlinx.coroutines.launch
 import pw.komet.app.R
 import pw.komet.app.data.chats.Poll
 import pw.komet.app.data.chats.PollAnswer
+import pw.komet.app.data.chats.PollVoterQuery
 import pw.komet.app.frontend.LocalAccountSession
 import pw.komet.app.frontend.contacts.ContactAvatar
 import pw.komet.app.frontend.observedContacts
@@ -260,7 +268,8 @@ internal fun PollContent(
             Spacer(Modifier.height(10.dp))
             if (poll != null && showResults) {
                 poll.answers.forEach { answer ->
-                    PollResultRow(answer, poll, accent, textColor, dimColor) { reveal.value }
+                    val query = if (attach.draft == null) poll.voterQuery(sourceChat, sourceMessage, answer.answerId) else null
+                    PollResultRow(answer, poll, accent, textColor, dimColor, query, onLongPress) { reveal.value }
                 }
             } else if (poll != null) {
                 poll.answers.forEach { answer ->
@@ -394,12 +403,31 @@ private fun PollResultRow(
     accent: Color,
     textColor: Color,
     dimColor: Color,
+    query: PollVoterQuery?,
+    onLongPress: (Offset) -> Unit,
     progress: () -> Float,
 ) {
     val share = if (poll.total > 0) answer.voteCount.toFloat() / poll.total else 0f
     val value = if (answer.rate > 0) (answer.rate / 100.0).toFloat().coerceIn(0f, 1f) else share
     val percent = (if (answer.rate > 0) answer.rate else share * 100.0).roundToInt()
-    Column(Modifier.padding(bottom = 8.dp)) {
+    val target = if (query != null) {
+        var showingVoters by rememberSaveable(query) { mutableStateOf(false) }
+        if (showingVoters) PollVotersSheet(query, answer) { showingVoters = false }
+        val label = stringResource(R.string.poll_show_voters)
+        Modifier.fillMaxWidth()
+            .heightIn(min = PollResultTouchHeight)
+            .clip(MaterialTheme.shapes.small)
+            .tapWithBounds(onLongPress) { showingVoters = true }
+            .clearAndSetSemantics {
+                contentDescription = "${answer.text}, $percent%"
+                role = Role.Button
+                onClick(label) {
+                    showingVoters = true
+                    true
+                }
+            }
+    } else Modifier
+    Column(target.padding(bottom = 8.dp), verticalArrangement = Arrangement.Center) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
@@ -450,6 +478,7 @@ private fun PollResultRow(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.W600,
                     )
+                    if (query != null) SymbolIcon(Symbols.chevron_right, color = dimColor, size = 16.dp)
                 }
             }
         }
@@ -479,6 +508,8 @@ private fun PollResultRow(
         )
     }
 }
+
+private val PollResultTouchHeight = 48.dp
 
 private fun morph(t: Float): Float = EaseOutCubic.transform((t / 0.55f).coerceIn(0f, 1f))
 

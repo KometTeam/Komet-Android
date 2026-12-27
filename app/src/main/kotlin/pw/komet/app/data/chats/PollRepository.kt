@@ -38,6 +38,8 @@ class PollRepository(private val source: PollSource) {
         }
     }
 
+    suspend fun voters(query: PollVoterQuery, marker: Long): PollVoterPage = source.voters(query, marker)
+
     suspend fun vote(chatId: Long, messageId: String, pollId: Long, answerIds: List<Long>): Boolean {
         val state = try {
             source.vote(chatId, messageId.toLongOrNull() ?: 0L, pollId, answerIds)

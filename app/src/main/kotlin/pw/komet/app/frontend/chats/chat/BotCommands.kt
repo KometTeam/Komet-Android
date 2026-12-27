@@ -18,7 +18,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -33,9 +32,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import pw.komet.app.backend.Api
 import pw.komet.app.backend.sdk.SdkCalls
-
-@Immutable
-data class BotCommand(val botId: Long, val name: String, val description: String)
+import pw.komet.app.data.chats.BotCommand
+import pw.komet.app.data.chats.botCommands
 
 fun interface BotCommandSource {
     suspend fun commands(chatId: Long): List<BotCommand>
@@ -43,11 +41,7 @@ fun interface BotCommandSource {
 
 class SdkBotCommands(private val sdk: SdkCalls) : BotCommandSource {
     override suspend fun commands(chatId: Long): List<BotCommand> =
-        sdk.run { chatsBotCommands(chatId) }.commands.mapNotNull { command ->
-            val name = command.name.trim().removePrefix("/").takeIf { it.isNotEmpty() && it.none(Char::isWhitespace) }
-                ?: return@mapNotNull null
-            BotCommand(command.botId.toLongOrNull() ?: 0L, name, command.description.trim())
-        }.distinctBy { it.botId to it.name }
+        botCommands(sdk.run { chatsBotCommands(chatId) }.commands)
 }
 
 /**
@@ -131,7 +125,7 @@ internal fun BotCommandPanel(state: BotCommandsState, onSelect: (BotCommand) -> 
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                 ) {
                     Text(
-                        text = "/" + command.name,
+                        text = command.text,
                         color = cs.onSurface,
                         fontSize = 15.sp,
                         lineHeight = 18.sp,

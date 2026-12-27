@@ -15,6 +15,7 @@ import pw.komet.app.backend.ApiError
 import pw.komet.app.backend.ApiException
 import pw.komet.app.backend.protocol.ServerPush
 import pw.komet.app.core.coroutines.surviving
+import pw.komet.app.data.media.CommentMedia
 
 class CommentRepository(
     private val accountScope: CoroutineScope,
@@ -53,11 +54,20 @@ class CommentRepository(
     suspend fun send(thread: CommentThread, cid: Long, text: String, replyTo: Long?, asChannel: Boolean?) =
         source.send(thread, cid, text, replyTo, asChannel)
 
+    suspend fun sendMedia(thread: CommentThread, cid: Long, media: CommentMedia, caption: String, asChannel: Boolean?) =
+        source.sendMedia(thread, cid, media, caption, asChannel)
+
+    suspend fun sendSticker(thread: CommentThread, cid: Long, stickerId: Long, asChannel: Boolean?) =
+        source.sendSticker(thread, cid, stickerId, asChannel)
+
     suspend fun edit(thread: CommentThread, id: Long, text: String) = source.edit(thread, id, text)
 
     suspend fun delete(thread: CommentThread, id: Long) {
         if (!source.delete(thread, id)) throw ApiException(ApiError.Rejected("delete"))
     }
+
+    suspend fun deleteByUser(thread: CommentThread, userId: Long, messageId: Long) =
+        source.deleteByUser(thread, userId, messageId)
 
     suspend fun react(thread: CommentThread, id: Long, emoji: String?) = source.react(thread, id, emoji)
 

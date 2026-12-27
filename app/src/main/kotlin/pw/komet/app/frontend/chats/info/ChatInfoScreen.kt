@@ -81,6 +81,7 @@ import androidx.core.view.WindowCompat
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -94,6 +95,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pw.komet.app.R
 import pw.komet.app.data.complaints.ComplaintTarget
 import pw.komet.app.frontend.LocalAccountSession
+import pw.komet.app.frontend.chats.BotCommandRow
+import pw.komet.app.frontend.chats.rememberBotInfo
 import pw.komet.app.frontend.chats.chat.pushEncryptionScreen
 import pw.komet.app.frontend.chats.chat.ChatScreen
 import pw.komet.app.frontend.chats.chat.viewer.AccountMediaViewerSource
@@ -168,6 +171,13 @@ fun ChatInfoScreen(
 
     val type = details?.type ?: fallback?.type ?: "DIALOG"
     val peer = details?.peer
+    val botId = peer?.takeIf {
+        type == "DIALOG" && chatId != 0L && it.id != account.accountId && !it.deleted &&
+            (it.bot || account.contacts.knownBot(it.id) == true)
+    }?.id
+    val botInfo = rememberBotInfo(botId)
+    val botAbout = botInfo?.about ?: peer?.bio
+    val sendFailed = stringResource(R.string.chat_list_share_send_failed)
     val storyOwnerId = (peer?.id ?: fallback?.otherId)?.takeIf {
         type == "DIALOG" && chatId != 0L && it != account.accountId && peer?.deleted != true &&
             peer?.bot != true && account.contacts.knownBot(it) != true
@@ -348,6 +358,7 @@ fun ChatInfoScreen(
                 }
 
                 override suspend fun onPreFling(available: Velocity): Velocity {
+                    if (available.y == 0f && pullState.progress == 1f) return Velocity.Zero
                     if (pullState.expansionPx <= 0f || pullState.maxExpansionPx <= 0f) {
                         return Velocity.Zero
                     }
@@ -568,9 +579,9 @@ fun ChatInfoScreen(
                             Spacer(Modifier.height(8.dp))
                         }
                     }
-                    if (!peer.bio.isNullOrEmpty()) {
+                    if (!botAbout.isNullOrEmpty()) {
                         item(key = "bio") {
-                            InfoCard(stringResource(R.string.chat_info_bio), peer.bio)
+                            InfoCard(stringResource(R.string.chat_info_bio), botAbout)
                             Spacer(Modifier.height(8.dp))
                         }
                     }
@@ -595,7 +606,7 @@ fun ChatInfoScreen(
                             Spacer(Modifier.height(8.dp))
                         }
                     }
-                    if (!info.description.isNullOrEmpty()) {
+                    if (!info.description.isNullOrEmpty() && (botId == null || botAbout.isNullOrEmpty())) {
                         item(key = "description") {
                             InfoCard(
                                 stringResource(
@@ -641,6 +652,19 @@ fun ChatInfoScreen(
                                 onTap = { openSettings(info) },
                             )
                             Spacer(Modifier.height(8.dp))
+                        }
+                    }
+                }
+                val commands = botInfo?.commands.orEmpty()
+                if (commands.isNotEmpty()) {
+                    item(key = "bot_commands") { SectionTitle(stringResource(R.string.bot_profile_commands)) }
+                    items(commands, key = { "bot_command:${it.botId}:${it.name}" }) { command ->
+                        BotCommandRow(command) {
+                            openChat()
+                            account.scope.launch(Dispatchers.Main) {
+                                val text = account.crypto.outgoing(chatId, command.text)
+                                if (text == null || account.outbox.enqueue(chatId, text) == null) showNotification(sendFailed)
+                            }
                         }
                     }
                 }
@@ -707,6 +731,8 @@ fun ChatInfoScreen(
                 ),
                 avatarUrl = avatarUrl,
                 rawAvatarUrl = details?.rawAvatarUrl,
+                photos = rememberProfilePhotos(storyOwnerId, avatarUrl, peer?.rawAvatarUrl, peer?.photoId, pullState),
+                verticalScroll = listState,
                 verified = verified,
                 width = profileWidth,
                 savedMessages = fallback?.isSavedMessages == true,

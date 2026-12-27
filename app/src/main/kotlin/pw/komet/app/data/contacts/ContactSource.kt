@@ -8,6 +8,8 @@ import pw.komet.app.backend.protocol.ContactPresencePayload
 interface ContactSource {
     suspend fun byIds(ids: List<Long>): List<ContactPayload>
 
+    suspend fun photos(userId: Long, offset: Int): ContactPhotoPage
+
     suspend fun addressBook(): List<ContactPayload>
 
     /** The server's card of the added contact, when it sends one. */

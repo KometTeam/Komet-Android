@@ -91,6 +91,11 @@ class ContactRepository(
     /** The people as the server describes them now, nothing stored; throws on failure. */
     suspend fun profiles(ids: List<Long>): List<ContactPayload> = source.byIds(ids)
 
+    suspend fun photos(userId: Long, offset: Int): ContactPhotoPage {
+        require(userId > 0 && offset >= 0)
+        return source.photos(userId, offset)
+    }
+
     /** Who of [ids] is online now, nothing stored; throws on failure. */
     suspend fun presences(ids: List<Long>): Map<Long, ContactPresencePayload> = source.presence(ids)
 

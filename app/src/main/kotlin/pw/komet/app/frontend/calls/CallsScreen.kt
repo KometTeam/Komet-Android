@@ -1,12 +1,12 @@
 package pw.komet.app.frontend.calls
 
-import pw.komet.app.frontend.calls.call.rememberCallsReachable
-import pw.komet.app.frontend.calls.call.rememberStartCall
 import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
@@ -34,30 +33,40 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import pw.komet.app.R
 import pw.komet.app.data.calls.CallStatus
 import pw.komet.app.frontend.LocalAccountSession
+import pw.komet.app.frontend.calls.call.rememberCallsReachable
+import pw.komet.app.frontend.calls.call.rememberStartCall
 import pw.komet.app.frontend.contacts.ContactAvatar
+import pw.komet.app.frontend.widgets.ConfirmCard
 import pw.komet.app.frontend.widgets.EmptyState
+import pw.komet.app.frontend.widgets.Haptics
 import pw.komet.app.frontend.widgets.LoadingState
-import pw.komet.app.ui.format.formatCallDate
 import pw.komet.app.frontend.widgets.LocalShowNotification
 import pw.komet.app.frontend.widgets.SymbolIcon
 import pw.komet.app.frontend.widgets.Symbols
+import pw.komet.app.ui.format.formatCallDate
 import pw.komet.app.ui.theme.UnboundedFontFamily
 
 @Composable
@@ -69,15 +78,20 @@ fun CallsScreen(bottomContentPadding: Dp, onBack: (() -> Unit)? = null) {
     val reachable = rememberCallsReachable()
     val viewModel = viewModel { CallsViewModel(account) }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val notPorted = stringResource(R.string.feature_not_ported)
+    val deleteFailed = stringResource(R.string.calls_delete_failed)
+    val clearFailed = stringResource(R.string.calls_clear_history_failed)
 
-    var deleted by remember { mutableStateOf(emptySet<String>()) }
-    val calls = state.calls
-    val visible = remember(calls, selectedTab, deleted) {
-        if (selectedTab == 0 && deleted.isEmpty()) calls else calls.filter { item ->
-            item.entry.id !in deleted && (selectedTab == 0 || item.entry.status == CallStatus.Missed)
+    fun editHistory(failure: String, edit: suspend () -> Boolean) {
+        account.scope.launch {
+            if (!edit()) withContext(Dispatchers.Main.immediate) { showNotification(failure) }
         }
+    }
+
+    val calls = state.calls
+    val visible = remember(calls, selectedTab) {
+        if (selectedTab == 0) calls else calls.filter { it.entry.status == CallStatus.Missed }
     }
 
     Column(Modifier.fillMaxSize().background(cs.surface)) {
@@ -89,12 +103,17 @@ fun CallsScreen(bottomContentPadding: Dp, onBack: (() -> Unit)? = null) {
             }
             Text(
                 text = stringResource(R.string.calls_title),
-                modifier = Modifier.padding(start = if (onBack != null) 4.dp else 20.dp, top = 16.dp, end = 20.dp, bottom = 8.dp),
+                modifier = Modifier.weight(1f).padding(start = if (onBack != null) 4.dp else 20.dp, top = 16.dp, bottom = 8.dp),
                 color = cs.onSurface,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.W700,
                 fontFamily = UnboundedFontFamily,
             )
+            if (calls.isNotEmpty()) {
+                CallHistoryMenu(Modifier.padding(end = 4.dp, top = 8.dp)) {
+                    editHistory(clearFailed) { account.calls.clearHistory() }
+                }
+            }
         }
         Row(
             modifier = Modifier
@@ -122,8 +141,8 @@ fun CallsScreen(bottomContentPadding: Dp, onBack: (() -> Unit)? = null) {
 
         when {
             state.loading -> LoadingState(Modifier.weight(1f).fillMaxWidth())
-            state.calls.isEmpty() -> EmptyState(
-                text = stringResource(R.string.calls_empty),
+            visible.isEmpty() -> EmptyState(
+                text = stringResource(if (selectedTab == 0) R.string.calls_empty else R.string.calls_empty_missed),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
             else -> LazyColumn(
@@ -138,13 +157,64 @@ fun CallsScreen(bottomContentPadding: Dp, onBack: (() -> Unit)? = null) {
                             placementSpec = tween(260, easing = EaseOutCubic),
                             fadeOutSpec = tween(260, easing = EaseOutCubic),
                         ),
-                        onDelete = { deleted += item.entry.id },
+                        onDelete = { editHistory(deleteFailed) { account.calls.delete(item.entry) } },
                         onCallBack = { startCall?.invoke(item.entry.peerId) ?: showNotification(notPorted) },
                         callEnabled = reachable,
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CallHistoryMenu(modifier: Modifier = Modifier, onClear: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    var expanded by remember { mutableStateOf(false) }
+    var confirm by rememberSaveable { mutableStateOf(false) }
+    Box(modifier) {
+        CallMenuButton { expanded = true }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = cs.surfaceContainerHigh,
+            shape = MaterialTheme.shapes.large,
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.calls_clear_history), color = cs.error) },
+                leadingIcon = { SymbolIcon(Symbols.delete, color = cs.error) },
+                onClick = {
+                    expanded = false
+                    confirm = true
+                },
+            )
+        }
+    }
+    if (confirm) {
+        ConfirmCard(
+            title = stringResource(R.string.calls_clear_history_title),
+            message = stringResource(R.string.calls_clear_history_body),
+            confirmLabel = stringResource(R.string.chat_info_clear_history_confirm),
+            cancelLabel = stringResource(R.string.chat_info_action_cancel),
+            destructive = true,
+            onConfirm = {
+                confirm = false
+                onClear()
+            },
+            onDismiss = { confirm = false },
+        )
+    }
+}
+
+@Composable
+private fun CallMenuButton(onClick: () -> Unit) {
+    val more = stringResource(R.string.attach_sheet_more_actions)
+    IconButton(onClick = onClick) {
+        SymbolIcon(
+            Symbols.more_vert,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.clearAndSetSemantics { contentDescription = more },
+        )
     }
 }
 
@@ -172,6 +242,7 @@ private fun TabPill(label: String, selected: Boolean, onTap: () -> Unit) {
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CallItem(
     item: CallListItem,
@@ -200,12 +271,18 @@ private fun CallItem(
     )
     val name = if (isGroup) stringResource(R.string.call_link_group_call) else item.peer!!.name
     val displayName = if (call.count > 1) "$name (${call.count})" else name
+    var menuOpen by remember(call.historyIds) { mutableStateOf(false) }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(enabled = callEnabled, onClick = onCallBack)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .combinedClickable(
+                onClick = { if (callEnabled) onCallBack() else menuOpen = true },
+                onLongClickLabel = stringResource(R.string.attach_sheet_more_actions),
+                onLongClick = { menuOpen = true },
+                hapticFeedbackEnabled = Haptics.enabled,
+            )
+            .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (isGroup) {
@@ -252,23 +329,12 @@ private fun CallItem(
         )
         Spacer(Modifier.width(4.dp))
         Box {
-            var menuOpen by remember { mutableStateOf(false) }
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { menuOpen = true },
-                contentAlignment = Alignment.Center,
-            ) {
-                SymbolIcon(Symbols.more_vert, color = cs.onSurfaceVariant, size = 20.dp)
-            }
+            CallMenuButton { menuOpen = true }
             DropdownMenu(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },
                 containerColor = cs.surfaceContainerHigh,
-                shape = RoundedCornerShape(16.dp),
+                shape = MaterialTheme.shapes.large,
             ) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.msg_actions_delete), color = cs.error) },

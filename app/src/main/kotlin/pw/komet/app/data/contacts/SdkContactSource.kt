@@ -16,6 +16,14 @@ class SdkContactSource(private val sdk: SdkCalls) : ContactSource {
             sdk.run { usersGetMany(chunk.toLongArray()) }.items.map { it.toPayload() }
         }
 
+    override suspend fun photos(userId: Long, offset: Int): ContactPhotoPage {
+        val page = sdk.run { usersContactPhotos(userId, offset) }
+        return ContactPhotoPage(
+            items = page.items.map { ContactPhoto(it.url, it.photoId?.toLongOrNull()) },
+            total = page.total?.toLongOrNull(),
+        )
+    }
+
     /** The book the SDK keeps from sign-in and its contact events; the server is not asked here. */
     override suspend fun addressBook(): List<ContactPayload> =
         sdk.run { usersContacts() }.items.map { it.card.toPayload() }

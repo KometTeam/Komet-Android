@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -71,7 +74,9 @@ import pw.komet.app.ui.theme.UnboundedFontFamily
 @Stable
 internal class ProfilePullState(val maxExpansionPx: Float) {
     var expansionPx by mutableFloatStateOf(0f)
-    var photoTopIsLight by mutableStateOf(false)
+    var avatarTopIsLight by mutableStateOf(false)
+    var galleryTopIsLight by mutableStateOf<Boolean?>(null)
+    val photoTopIsLight: Boolean get() = galleryTopIsLight ?: avatarTopIsLight
 
     val progress: Float
         get() = if (maxExpansionPx > 0f) {
@@ -93,6 +98,8 @@ internal fun ProfileMorphHeader(
     verified: Boolean,
     width: Dp,
     rawAvatarUrl: String? = null,
+    photos: ProfilePhotos?,
+    verticalScroll: ScrollableState,
     savedMessages: Boolean = false,
     storyPreview: StoryPreview?,
     onStoryTap: (StoryPreview) -> Unit,
@@ -111,7 +118,12 @@ internal fun ProfileMorphHeader(
     val widthPx = with(density) { width.toPx() }
     val collapsedHeightPx = with(density) { collapsedHeight.toPx() }
     val expandedHeightPx = with(density) { expandedHeight.toPx() }
-    val avatarPx = with(density) { 96.dp.toPx() }
+    val avatarSize = 96.dp
+    val avatarPx = with(density) { avatarSize.toPx() }
+    val actionsShown by remember(pullState) { derivedStateOf { pullState.actionsOverlayProgress > 0f } }
+    val delegateScroll by remember(pullState, verticalScroll) {
+        derivedStateOf { pullState.expansionPx > 0f || verticalScroll.isScrollInProgress }
+    }
     val avatarStartX = (widthPx - avatarPx) / 2f
     val avatarStartY = with(density) { (topInset + 52.dp).toPx() }
     val titleLeftPx = with(density) { 18.dp.toPx() }
@@ -151,6 +163,11 @@ internal fun ProfileMorphHeader(
         modifier
             .fillMaxWidth()
             .height(expandedHeight)
+            .then(
+                if (photos != null && delegateScroll) {
+                    Modifier.scrollable(verticalScroll, Orientation.Vertical, reverseDirection = true)
+                } else Modifier,
+            )
             .drawWithContent {
                 clipRect(bottom = collapsedHeightPx + pullState.expansionPx) {
                     this@drawWithContent.drawContent()
@@ -159,8 +176,8 @@ internal fun ProfileMorphHeader(
     ) {
         Box(
             modifier = Modifier
-                .offset((width - 96.dp) / 2f, topInset + 52.dp)
-                .size(96.dp)
+                .offset((width - avatarSize) / 2f, topInset + 52.dp)
+                .size(avatarSize)
                 .then(if (transitionOrigin?.avatar == null) Modifier else Modifier.onGloballyPositioned { targetAvatar = it.boundsInRoot() })
                 .profileHero(
                     origin = transitionOrigin?.avatar,
@@ -184,7 +201,7 @@ internal fun ProfileMorphHeader(
                 AsyncImage(
                     model = avatarUrl,
                     contentDescription = null,
-                    onSuccess = { pullState.photoTopIsLight = it.result.drawable.photoTopIsLight() },
+                    onSuccess = { pullState.avatarTopIsLight = it.result.drawable.photoTopIsLight() },
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                 )
@@ -192,10 +209,13 @@ internal fun ProfileMorphHeader(
                     AsyncImage(
                         model = highResolutionModel,
                         contentDescription = null,
-                        onSuccess = { pullState.photoTopIsLight = it.result.drawable.photoTopIsLight() },
+                        onSuccess = { pullState.avatarTopIsLight = it.result.drawable.photoTopIsLight() },
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
                     )
+                }
+                if (photos != null && actionsShown) {
+                    ProfilePhotoPager(photos, pullState, width, avatarSize)
                 }
                 Box(
                     Modifier
@@ -214,6 +234,14 @@ internal fun ProfileMorphHeader(
             } else {
                 ContactAvatar(title, size = 96.dp, avatarUrl = null, savedMessages = savedMessages)
             }
+        }
+
+        if (photos != null && actionsShown) {
+            ProfilePhotoSegments(
+                photos,
+                pullState.photoTopIsLight,
+                Modifier.padding(top = topInset + 1.dp).graphicsLayer { alpha = pullState.actionsOverlayProgress },
+            )
         }
 
         if (storyPreview != null) {
@@ -278,7 +306,6 @@ internal fun ProfileMorphHeader(
         }
 
 
-        val actionsShown by remember(pullState) { derivedStateOf { pullState.actionsOverlayProgress > 0f } }
         if (actionsShown) {
             Box(
                 modifier = Modifier
@@ -412,7 +439,7 @@ internal fun HeaderButton(
     }
 }
 
-private fun Drawable.photoTopIsLight(): Boolean {
+internal fun Drawable.photoTopIsLight(): Boolean {
     val bitmap = runCatching {
         toBitmap(96, 96, Bitmap.Config.ARGB_8888)
     }.getOrNull() ?: return false

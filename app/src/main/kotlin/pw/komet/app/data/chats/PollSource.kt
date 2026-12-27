@@ -1,6 +1,7 @@
 package pw.komet.app.data.chats
 
 import kolibri.sdk.PollState
+import kolibri.sdk.PollVoters
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -16,6 +17,8 @@ interface PollSource {
 
     /** The poll's new `state`, when the answer carries one. */
     suspend fun vote(chatId: Long, messageId: Long, pollId: Long, answerIds: List<Long>): JsonObject?
+
+    suspend fun voters(query: PollVoterQuery, marker: Long): PollVoterPage
 }
 
 /**
@@ -31,7 +34,20 @@ class SdkPollSource(private val sdk: SdkCalls) : PollSource {
     override suspend fun vote(chatId: Long, messageId: Long, pollId: Long, answerIds: List<Long>): JsonObject? =
         wire(sdk.run { messagesVotePoll(chatId, messageId, pollId, JsonArray(answerIds.map(::JsonPrimitive)).toString()) })
 
+    override suspend fun voters(query: PollVoterQuery, marker: Long): PollVoterPage = voterPage(
+        sdk.run { messagesPollVoters(query.chatId, query.messageId, query.pollId, query.answerId, marker) },
+    )
+
     companion object {
+        internal fun voterPage(page: PollVoters) = PollVoterPage(
+            voteCount = page.voteCount,
+            voters = page.voters.mapNotNull { voter ->
+                val id = voter.userId.toLongOrNull()?.takeIf { it > 0L } ?: return@mapNotNull null
+                PollVoter(id, voter.timestamp.toLongOrNull()?.takeIf { it > 0L })
+            },
+            nextMarker = page.nextMarker?.toLongOrNull()?.takeIf { it > 0L },
+        )
+
         fun wire(poll: SdkPoll): JsonObject = buildJsonObject {
             put("pollId", poll.pollId.toLongOrNull() ?: 0L)
             put("title", poll.title)

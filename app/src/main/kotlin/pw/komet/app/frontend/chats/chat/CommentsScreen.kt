@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -65,6 +65,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,8 +76,13 @@ import kotlinx.coroutines.launch
 import pw.komet.app.R
 import pw.komet.app.backend.text
 import pw.komet.app.data.chats.CommentThread
+import pw.komet.app.data.media.CommentMedia
 import pw.komet.app.frontend.LocalAccountSession
 import pw.komet.app.frontend.chats.chat.note.VideoNotePlayback
+import pw.komet.app.frontend.chats.chat.stickers.PeekAction
+import pw.komet.app.frontend.chats.chat.stickers.StickerPanelState
+import pw.komet.app.frontend.chats.chat.stickers.StickerPeekOverlay
+import pw.komet.app.frontend.chats.chat.stickers.StickerPeekState
 import pw.komet.app.frontend.chats.chat.viewer.AccountMediaViewerSource
 import pw.komet.app.frontend.chats.chat.viewer.MediaViewerOverlay
 import pw.komet.app.frontend.chats.chat.viewer.MediaViewerRequest
@@ -116,16 +122,34 @@ internal fun CommentsScreen(
     val notify = LocalShowNotification.current
     LaunchedEffect(model) {
         model.start()
-        model.failures.collect { notify(it.text(context)) }
+        model.notices.collect { notice ->
+            val text = when (notice) {
+                is CommentNotice.Failure -> notice.error.text(context)
+                CommentNotice.DeletedByUser -> context.getString(R.string.comment_deleted_by_user)
+                CommentNotice.UnknownDelivery -> context.getString(R.string.comment_delivery_unknown)
+                CommentNotice.Unreadable -> context.getString(R.string.comment_media_unreadable)
+            }
+            notify(text)
+        }
     }
     val rights by remember(account, chatId) { account.chatAdmin.rightsFlow(chatId) }
         .collectAsStateWithLifecycle(account.chatAdmin.rightsOf(chatId))
     val reactions by account.animoji.animojis.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val panel = remember(scope, context) { StickerPanelState(scope, context) }
+    val peek = remember { StickerPeekState() }
     val cs = MaterialTheme.colorScheme
     val list = rememberLazyListState()
     val viewport = remember { LayoutRef(Rect.Zero) }
     val items = remember(model.messages) { buildItems(model.messages, 0L, emptyList()) }
+    val sentId = model.sentAttachmentId
+    val lastShown = remember(model) { LayoutRef(sentId) }
+    LaunchedEffect(sentId) {
+        if (sentId == null || sentId == lastShown.value) return@LaunchedEffect
+        lastShown.value = sentId
+        val index = items.indexOfFirst { it is MessageItem && it.message.id == sentId }
+        if (index >= 0) list.requestScrollToItem(index + 1)
+    }
     val last = remember { LayoutRef<String?>(null) }
     val latest = model.messages.lastOrNull()
     SideEffect {
@@ -140,12 +164,18 @@ internal fun CommentsScreen(
     }
     var menu by remember { mutableStateOf<MessageActionsRequest?>(null) }
     var deleting by remember { mutableStateOf<ChatMessage?>(null) }
+    var moderating by remember { mutableStateOf<ChatMessage?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
     var viewer by remember { mutableStateOf<MediaViewerRequest?>(null) }
     val original = remember(post) { post.copy(keyboard = null) }
     val channelAuthor = remember(chatId, channelName, channelAvatar) { ChannelAuthor(chatId, channelName, channelAvatar) }
     val profile by account.profile.profile.collectAsStateWithLifecycle()
     val ownsChannel = rights?.isOwner == true
+    val isAdmin = rights?.isAdmin == true
+    fun sendSticker(id: Long) {
+        panel.hide()
+        model.sendSticker(id, ownsChannel)
+    }
     val self = remember(myId, profile) { profile?.let { ChannelAuthor(myId, it.fullName, it.avatarUrl) } }
     val unavailable = stringResource(R.string.reaction_unavailable)
     fun react(message: ChatMessage, emoji: String) {
@@ -162,7 +192,7 @@ internal fun CommentsScreen(
     }
     CompositionLocalProvider(LocalSelfAuthor provides self) {
     Box(Modifier.fillMaxSize().background(cs.surface)) {
-        Column(Modifier.fillMaxSize().safeBarsPadding(WindowInsetsSides.Horizontal).imePadding()) {
+        Column(Modifier.fillMaxSize().safeBarsPadding(WindowInsetsSides.Horizontal)) {
             CommentsHeader(channelName, onBack)
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val width = minOf(maxWidth * 0.75f, 560.dp)
@@ -236,6 +266,9 @@ internal fun CommentsScreen(
                 myId = myId,
                 reply = model.reply,
                 edit = model.editing,
+                media = model.media,
+                onPick = model::attach,
+                panel = panel,
                 saving = model.saving,
                 onChange = model::change,
                 onCancel = model::cancelContext,
@@ -244,6 +277,16 @@ internal fun CommentsScreen(
                 asChannel = model.asChannel ?: ownsChannel,
                 onWriteAs = model::writeAs,
             )
+            CommentStickerPanel(panel, peek, ::sendSticker) { emoji ->
+                val value = model.composer
+                val start = value.selection.min
+                val text = value.text.replaceRange(start, value.selection.max, emoji)
+                model.change(TextFieldValue(text, TextRange(start + emoji.length)))
+            }
+        }
+        val sendLabel = stringResource(R.string.chat_send_confirm_action)
+        StickerPeekOverlay(peek) { sticker ->
+            listOf(PeekAction(Symbols.send, sendLabel) { sendSticker(sticker.id) })
         }
         menu?.let { request ->
             val row = request.item
@@ -257,17 +300,32 @@ internal fun CommentsScreen(
                 viewport = viewport.value,
                 tapPoint = request.tapPoint,
                 actions = buildList {
-                    add(MessageAction(Symbols.reply, stringResource(R.string.msg_actions_reply)) { model.replyTo(message) })
+                    if (model.media == null && !model.saving) {
+                        add(MessageAction(Symbols.reply, stringResource(R.string.msg_actions_reply)) {
+                            panel.hide()
+                            model.replyTo(message)
+                        })
+                    }
                     if (message.text.isNotEmpty()) {
                         add(MessageAction(Symbols.content_copy, stringResource(R.string.msg_actions_copy)) {
                             clipboard.setText(AnnotatedString(message.text))
                             notify(copied)
                         })
-                        if (mine) add(MessageAction(Symbols.edit, stringResource(R.string.msg_actions_edit)) { model.edit(message) })
+                        if (mine && model.media == null && !model.saving) {
+                            add(MessageAction(Symbols.edit, stringResource(R.string.msg_actions_edit)) {
+                                panel.hide()
+                                model.edit(message)
+                            })
+                        }
                     }
-                    if (mine || rights?.isAdmin == true) {
+                    if (mine || isAdmin) {
                         add(MessageAction(Symbols.delete, stringResource(R.string.msg_actions_delete), destructive = true) {
                             deleting = message
+                        })
+                    }
+                    if (isAdmin && message.canModerateAuthor(myId)) {
+                        add(MessageAction(Symbols.delete, stringResource(R.string.comment_delete_by_user), destructive = true) {
+                            moderating = message
                         })
                     }
                 },
@@ -294,6 +352,17 @@ internal fun CommentsScreen(
                 destructive = true,
                 onConfirm = { deleting = null; model.delete(message) },
                 onDismiss = { deleting = null },
+            )
+        }
+        moderating?.let { message ->
+            ConfirmCard(
+                title = stringResource(R.string.comment_delete_by_user),
+                message = stringResource(R.string.comment_delete_by_user_confirm, senderLabel(message, myId)),
+                confirmLabel = stringResource(R.string.msg_actions_delete),
+                cancelLabel = stringResource(R.string.chat_info_action_cancel),
+                destructive = true,
+                onConfirm = { moderating = null; model.deleteByUser(message, isAdmin) },
+                onDismiss = { moderating = null },
             )
         }
         failed?.let { id ->
@@ -343,6 +412,9 @@ private fun CommentComposer(
     myId: Long,
     reply: ChatMessage?,
     edit: ChatMessage?,
+    media: CommentMedia?,
+    onPick: (CommentMedia) -> Unit,
+    panel: StickerPanelState,
     saving: Boolean,
     onChange: (TextFieldValue) -> Unit,
     onCancel: () -> Unit,
@@ -361,9 +433,9 @@ private fun CommentComposer(
             keyboard?.show()
         }
     }
-    val top = if (target == null) FieldRadius else JoinRadius
+    val top = if (target == null && media == null) FieldRadius else JoinRadius
     Row(
-        Modifier.fillMaxWidth().safeBarsPadding(WindowInsetsSides.Bottom)
+        Modifier.fillMaxWidth()
             .padding(start = ComposerSide, end = ComposerSide, bottom = ComposerBottom),
         verticalAlignment = Alignment.Bottom,
     ) {
@@ -372,40 +444,59 @@ private fun CommentComposer(
             Spacer(Modifier.width(ButtonGap))
         }
         Column(Modifier.weight(1f)) {
-            if (target != null) {
+            if (target != null || media != null) {
                 Box(Modifier.background(cs.surfaceContainerHighest, RoundedCornerShape(CardRadius, CardRadius, JoinRadius, JoinRadius))) {
-                    ComposerContextBar(
-                        icon = if (edit == null) Symbols.reply else Symbols.edit,
-                        title = if (edit == null) senderLabel(target, myId) else stringResource(R.string.msg_edit_title),
-                        subtitle = target.text.ifEmpty { target.attachPreview?.label().orEmpty() },
-                        onClose = onCancel,
-                    )
+                    if (media != null) {
+                        val title = when (media.kind) {
+                            CommentMedia.Kind.Photo -> R.string.scheduled_attach_photo
+                            CommentMedia.Kind.Video -> R.string.scheduled_attach_video
+                            CommentMedia.Kind.File -> R.string.scheduled_attach_file
+                        }
+                        ComposerContextBar(Symbols.attachment, stringResource(title), media.name, onCancel)
+                    } else if (target != null) {
+                        ComposerContextBar(
+                            icon = if (edit == null) Symbols.reply else Symbols.edit,
+                            title = if (edit == null) senderLabel(target, myId) else stringResource(R.string.msg_edit_title),
+                            subtitle = target.text.ifEmpty { target.attachPreview?.label().orEmpty() },
+                            onClose = onCancel,
+                        )
+                    }
                 }
                 Spacer(Modifier.height(JoinGap))
             }
-            BasicTextField(
-                value = value,
-                onValueChange = onChange,
-                readOnly = saving,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
-                cursorBrush = SolidColor(cs.primary),
-                maxLines = 6,
-                modifier = Modifier.fillMaxWidth().focusRequester(focus).heightIn(min = FieldHeight)
-                    .background(cs.surfaceContainerHighest, RoundedCornerShape(top, top, FieldRadius, FieldRadius))
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                decorationBox = { input ->
-                    Box(contentAlignment = Alignment.CenterStart) {
-                        if (value.text.isEmpty()) Text(stringResource(R.string.composer_hint_comment), color = cs.onSurfaceVariant)
-                        input()
-                    }
-                },
-            )
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = FieldHeight)
+                    .background(cs.surfaceContainerHighest, RoundedCornerShape(top, top, FieldRadius, FieldRadius)),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = onChange,
+                    readOnly = saving,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
+                    cursorBrush = SolidColor(cs.primary),
+                    maxLines = 6,
+                    modifier = Modifier.weight(1f).focusRequester(focus)
+                        .onFocusChanged { if (it.isFocused) panel.yieldToKeyboard() }
+                        .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                    decorationBox = { input ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (value.text.isEmpty()) {
+                                val hint = if (media == null) R.string.composer_hint_comment else R.string.attach_sheet_add_caption_hint
+                                Text(stringResource(hint), color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            input()
+                        }
+                    },
+                )
+                if (target == null && media == null && !saving) CommentAttachmentButton(panel, onPick)
+            }
         }
         Spacer(Modifier.width(ButtonGap))
         val label = stringResource(if (edit == null) R.string.chat_send_confirm_action else R.string.msg_actions_edit)
-        val enabled = value.text.isNotBlank() && !saving
+        val enabled = (media != null || value.text.isNotBlank()) && !saving
         FilledIconButton(onClick = onSubmit, enabled = enabled, modifier = Modifier.size(FieldHeight)) {
-            SymbolIcon(
+            if (saving) CircularProgressIndicator(Modifier.size(AuthorAvatar / 2)) else SymbolIcon(
                 if (edit == null) Symbols.send else Symbols.check,
                 if (enabled) cs.onPrimary else cs.onSurfaceVariant,
                 Modifier.clearAndSetSemantics { contentDescription = label },

@@ -1,0 +1,143 @@
+package pw.komet.app.frontend.chats.info
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import pw.komet.app.R
+import pw.komet.app.backend.Api
+import pw.komet.app.data.contacts.ContactPhoto
+import pw.komet.app.data.contacts.ContactPhotoHistory
+import pw.komet.app.frontend.LocalAccountSession
+
+internal class ProfilePhotos(val items: List<ContactPhoto>, val pager: PagerState)
+
+@Composable
+internal fun rememberProfilePhotos(
+    peerId: Long?,
+    thumbnail: String?,
+    rawUrl: String?,
+    photoId: Long?,
+    pullState: ProfilePullState,
+): ProfilePhotos? {
+    if (peerId == null || peerId <= 0 || thumbnail.isNullOrBlank() || pullState.maxExpansionPx <= 0f) return null
+    val contacts = LocalAccountSession.current.contacts
+    return key(contacts, peerId, thumbnail, rawUrl, photoId) {
+        var history by remember { mutableStateOf(ContactPhotoHistory()) }
+        val items by remember {
+            val avatar = ContactPhoto(rawUrl ?: thumbnail, photoId)
+            derivedStateOf { history.gallery(avatar, thumbnail) }
+        }
+        val pageCount = items.size
+        val pager = rememberPagerState { pageCount }
+        LaunchedEffect(pullState, pager) {
+            snapshotFlow {
+                if (pullState.progress >= 0.999f && history.shouldLoad(pager.currentPage, items.size)) {
+                    history.nextOffset
+                } else null
+            }.collect { offset ->
+                if (offset == null) return@collect
+                Api.authorized.first { it }
+                val page = try {
+                    contacts.photos(peerId, offset)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    return@collect
+                }
+                history = history.append(page)
+            }
+        }
+        remember(items, pager) { if (items.size > 1) ProfilePhotos(items, pager) else null }
+    }
+}
+
+@Composable
+internal fun ProfilePhotoPager(
+    photos: ProfilePhotos,
+    pullState: ProfilePullState,
+    width: Dp,
+    avatarSize: Dp,
+    modifier: Modifier = Modifier,
+) {
+    HorizontalPager(
+        state = photos.pager,
+        key = { photos.items[it].url },
+        modifier = modifier.requiredSize(width).graphicsLayer {
+            scaleX = avatarSize / width
+            scaleY = scaleX
+            alpha = pullState.actionsOverlayProgress
+        },
+    ) { page ->
+        val photo = photos.items[page]
+        var light by remember(photo.url) { mutableStateOf<Boolean?>(null) }
+        if (page == photos.pager.currentPage) {
+            DisposableEffect(pullState, light) {
+                pullState.galleryTopIsLight = light
+                onDispose { pullState.galleryTopIsLight = null }
+            }
+        }
+        AsyncImage(
+            model = photo.url,
+            contentDescription = stringResource(R.string.photo_viewer_counter, page + 1, photos.items.size),
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+            onSuccess = { light = it.result.drawable.photoTopIsLight() },
+        )
+    }
+}
+
+private val SegmentHeight = 2.dp
+private val SegmentGap = 2.dp
+private val SegmentInset = 5.dp
+private const val MaxSegments = 20
+
+@Composable
+internal fun ProfilePhotoSegments(photos: ProfilePhotos, lightTop: Boolean, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val useForeground = (colors.surface.luminance() > colors.onSurface.luminance()) == lightTop
+    val ink = if (useForeground) colors.onSurface else colors.surface
+    val outline = (if (useForeground) colors.surface else colors.onSurface).copy(alpha = 0.36f)
+    Canvas(modifier.fillMaxWidth().padding(horizontal = SegmentInset).height(SegmentHeight)) {
+        val count = minOf(photos.items.size, MaxSegments)
+        val current = photos.pager.currentPage
+        val first = (current / count * count).coerceAtMost(photos.items.size - count)
+        val gap = SegmentGap.toPx()
+        val step = (size.width + gap) / count
+        val radius = size.height / 2
+        repeat(count) { index ->
+            val start = Offset(index * step + radius, radius)
+            val end = Offset((index + 1) * step - gap - radius, radius)
+            drawLine(outline, start, end, size.height + 1.dp.toPx(), StrokeCap.Round)
+            drawLine(ink, start, end, size.height, StrokeCap.Round, alpha = if (index + first == current) 1f else 0.33f)
+        }
+    }
+}

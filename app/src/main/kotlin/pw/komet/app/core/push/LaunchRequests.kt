@@ -105,7 +105,7 @@ object LaunchRequests {
      * would let any app have Komet's private files sent into a chat. The system reads an
      * authority past a `user@` prefix, so the comparison does too.
      */
-    private fun isForeignContent(uri: Uri): Boolean {
+    internal fun isForeignContent(uri: Uri): Boolean {
         if (uri.scheme != ContentResolver.SCHEME_CONTENT) return false
         val authority = uri.authority?.substringAfterLast('@') ?: return false
         return authority != BuildConfig.APPLICATION_ID && !authority.startsWith("${BuildConfig.APPLICATION_ID}.")

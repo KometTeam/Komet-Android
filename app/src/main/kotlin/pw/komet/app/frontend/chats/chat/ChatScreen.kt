@@ -178,6 +178,8 @@ import pw.komet.app.frontend.chats.chat.note.NotePlaybackPill
 import pw.komet.app.frontend.chats.chat.note.openNote
 import pw.komet.app.data.complaints.ComplaintTarget
 import pw.komet.app.frontend.chats.ForwardMultiPickerScreen
+import pw.komet.app.frontend.chats.BotGreetingCard
+import pw.komet.app.frontend.chats.rememberBotInfo
 import pw.komet.app.frontend.chats.rememberToggleMute
 import kotlinx.coroutines.Dispatchers
 import pw.komet.app.data.links.MaxLink
@@ -478,6 +480,15 @@ fun ChatScreen(
 
     val meta = controller.meta
     val chatType = meta?.type ?: "DIALOG"
+    val peerId = chatId xor account.accountId
+    val checkBot = !preview && meta?.type == "DIALOG" && chatId != 0L
+    val peerIsBot by produceState(checkBot && account.contacts.knownBot(peerId) == true, account, peerId, checkBot) {
+        if (checkBot && account.contacts.knownBot(peerId) == null) Api.authorized.first { it }
+        value = checkBot && account.contacts.isBot(peerId)
+    }
+    var botStartPressed by remember(chatId) { mutableStateOf(botStart != null) }
+    val botStartDue = peerIsBot && !controller.loading && !botStartPressed && controller.messages.isEmpty()
+    val greeting = rememberBotInfo(peerId.takeIf { botStartDue && !controller.search.active && joinLink == null })?.startMessage
     val animoji = account.animoji
     val reactionSet by animoji.animojis.collectAsStateWithLifecycle()
     val quickReactions = reactionSet.take(6)
@@ -1033,7 +1044,7 @@ fun ChatScreen(
             val currentItems by rememberUpdatedState(items)
             val floatingDate = remember(listState) { FloatingDateState(listState) { currentItems } }
 
-            if (messages.isEmpty()) {
+            if (messages.isEmpty() && greeting == null) {
                 if (controller.loading) {
                     ChatLoadingShimmer(Modifier.fillMaxSize())
                 } else {
@@ -1284,6 +1295,12 @@ fun ChatScreen(
                     }
                 }
                 FloatingDate(floatingDate, listState, Modifier.align(Alignment.TopCenter))
+                if (greeting != null) {
+                    BotGreetingCard(
+                        greeting,
+                        Modifier.padding(bottom = with(LocalDensity.current) { composerHeightPx.toDp() }),
+                    )
+                }
             }
 
             if (controller.search.active && controller.search.showingList) {
@@ -1386,12 +1403,7 @@ fun ChatScreen(
                 }
             }
         }
-        var botStartPressed by remember { mutableStateOf(botStart != null) }
-        val peerIsBot by produceState(false, chatId, controller.meta?.type) {
-            if (controller.meta?.type == "DIALOG") value = account.contacts.isBot(chatId xor account.accountId)
-        }
-        val botStartDue = peerIsBot && !controller.loading && !botStartPressed && controller.messages.isEmpty()
-        val peerMiniApp = peerIsBot && account.contacts.knownMiniApp(chatId xor account.accountId) == true
+        val peerMiniApp = peerIsBot && account.contacts.knownMiniApp(peerId) == true
         val botCommands = remember(chatId) { BotCommandsState(scope, SdkBotCommands(SdkRuntime.calls)) }
         LaunchedEffect(peerIsBot, controller.meta?.type) {
             if (peerIsBot || controller.meta?.type == "CHAT") botCommands.load(chatId)
@@ -1421,7 +1433,7 @@ fun ChatScreen(
         }
         MentionPanel(controller.mentions, onSelect = controller::insertMention)
         BotCommandPanel(botCommands) { command ->
-            controller.onComposerChanged(TextFieldValue("/" + command.name))
+            controller.onComposerChanged(TextFieldValue(command.text))
             controller.send()
         }
         val replyTarget = controller.replyTo
@@ -1480,7 +1492,6 @@ fun ChatScreen(
             },
             onMiniApp = if (peerMiniApp && controller.editing == null) {
                 {
-                    val peerId = chatId xor account.accountId
                     val name = account.contacts.get(peerId)?.name?.ifBlank { null } ?: controller.meta?.title ?: miniAppFallback
                     navigator?.openMiniApp(peerId, name, chatId = chatId)
                 }

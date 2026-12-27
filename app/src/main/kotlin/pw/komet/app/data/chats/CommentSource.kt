@@ -1,14 +1,21 @@
 package pw.komet.app.data.chats
 
+import android.content.Context
 import kolibri.sdk.CommentAuthor
 import kolibri.sdk.Ksdk
 import kolibri.sdk.ParseMode
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import pw.komet.app.backend.ApiError
 import pw.komet.app.backend.ApiException
 import pw.komet.app.backend.protocol.ContentMessagePayload
 import pw.komet.app.backend.protocol.ReactionInfoPayload
 import pw.komet.app.backend.sdk.SdkCalls
 import pw.komet.app.backend.sdk.SdkWire
+import pw.komet.app.data.media.CommentMedia
+import pw.komet.app.data.media.PickedMediaStore
 
 data class CommentThread(val chatId: Long, val postId: Long)
 
@@ -17,12 +24,29 @@ interface CommentSource {
     suspend fun subscribe(thread: CommentThread, enabled: Boolean)
     suspend fun history(thread: CommentThread, from: Long, forward: Int): List<ContentMessagePayload>
     suspend fun send(thread: CommentThread, cid: Long, text: String, replyTo: Long?, asChannel: Boolean?): ContentMessagePayload
+    suspend fun sendMedia(thread: CommentThread, cid: Long, media: CommentMedia, caption: String, asChannel: Boolean?): ContentMessagePayload
+    suspend fun sendSticker(thread: CommentThread, cid: Long, stickerId: Long, asChannel: Boolean?): ContentMessagePayload
     suspend fun edit(thread: CommentThread, id: Long, text: String): ContentMessagePayload
     suspend fun delete(thread: CommentThread, id: Long): Boolean
+    suspend fun deleteByUser(thread: CommentThread, userId: Long, messageId: Long)
     suspend fun react(thread: CommentThread, id: Long, emoji: String?): ReactionInfoPayload
 }
 
-class SdkComments(private val sdk: SdkCalls) : CommentSource {
+internal fun commentMediaData(kind: CommentMedia.Kind, path: String, caption: String, asChannel: Boolean?) =
+    buildJsonObject {
+        putJsonArray("attachments") {
+            addJsonObject { put(kind.name.lowercase(), path) }
+        }
+        if (caption.isNotEmpty()) put("caption", caption)
+        if (asChannel != null) put("author", if (asChannel) "channel" else "user")
+    }.toString()
+
+internal fun commentStickerData(stickerId: Long, asChannel: Boolean) = buildJsonObject {
+    put("sticker_id", stickerId)
+    put("author", if (asChannel) "channel" else "user")
+}.toString()
+
+class SdkComments(private val sdk: SdkCalls, private val context: Context) : CommentSource {
     override suspend fun counts(chatId: Long, postIds: List<Long>): Map<Long, Int> =
         sdk.run { messagesCommentCounts(chatId, postIds.toLongArray()) }.items.mapNotNull { item ->
             val id = item.postId.toLongOrNull() ?: return@mapNotNull null
@@ -47,6 +71,26 @@ class SdkComments(private val sdk: SdkCalls) : CommentSource {
         return SdkWire.message(receipt.message)
     }
 
+    override suspend fun sendMedia(
+        thread: CommentThread,
+        cid: Long,
+        media: CommentMedia,
+        caption: String,
+        asChannel: Boolean?,
+    ) = PickedMediaStore.withCommentUpload(context, media) { file ->
+        val data = commentMediaData(media.kind, file.absolutePath, caption, asChannel)
+        val receipt = sdk.run { messagesCommentSendMedia(thread.chatId, thread.postId, cid, data) }
+        SdkWire.message(receipt.message)
+    }
+
+    override suspend fun sendSticker(thread: CommentThread, cid: Long, stickerId: Long, asChannel: Boolean?): ContentMessagePayload {
+        val receipt = sdk.run {
+            if (asChannel == null) messagesCommentSendSticker(thread.chatId, thread.postId, cid, stickerId)
+            else messagesCommentSend(thread.chatId, thread.postId, cid, commentStickerData(stickerId, asChannel))
+        }
+        return SdkWire.message(receipt.message)
+    }
+
     override suspend fun edit(thread: CommentThread, id: Long, text: String): ContentMessagePayload =
         SdkWire.message(sdk.run { messagesCommentEditText(thread.chatId, thread.postId, id, text) }.message)
 
@@ -56,6 +100,9 @@ class SdkComments(private val sdk: SdkCalls) : CommentSource {
         }
         return id.toString() in receipt.deletedIds
     }
+
+    override suspend fun deleteByUser(thread: CommentThread, userId: Long, messageId: Long) =
+        sdk.run { messagesDeleteUserMessages(thread.chatId, userId, thread.postId, messageId) }
 
     override suspend fun react(thread: CommentThread, id: Long, emoji: String?): ReactionInfoPayload {
         val receipt = sdk.run {

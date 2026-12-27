@@ -629,6 +629,12 @@
     <string name="proxy_direct_calls_hint">Calls may not connect through a proxy. With this on, call audio goes directly, and the other side and the call server see your real IP address.</string>
     <string name="comment_author_choose">Comment as</string>
     <string name="comment_author_self">Your profile</string>
+    <string name="comment_emoji_stickers">Emoji and stickers</string>
+    <string name="comment_media_unreadable">Couldn\'t read the selected file</string>
+    <string name="comment_delivery_unknown">Couldn\'t confirm delivery. Check the thread before sending again.</string>
+    <string name="comment_delete_by_user">Delete all from this user</string>
+    <string name="comment_delete_by_user_confirm">Delete all comments by %1$s under this post? This can’t be undone.</string>
+    <string name="comment_deleted_by_user">This user’s comments were removed from the thread</string>
     <string name="e2ee_title">End-to-end encryption</string>
     <string name="e2ee_status_none">Off</string>
     <string name="e2ee_status_offered">Waiting for %1$s to accept</string>
@@ -693,4 +699,16 @@
     <string name="chat_mute_four_hours">Mute for 4 hours</string>
     <string name="chat_mute_day">Mute for 24 hours</string>
     <string name="chat_mute_forever">Mute forever</string>
+    <string name="bot_profile_commands">Commands</string>
+    <string name="bot_greeting_title">What can this bot do?</string>
+    <string name="calls_delete_failed">Could not delete the call</string>
+    <string name="calls_clear_history">Clear call history</string>
+    <string name="calls_clear_history_title">Clear call history?</string>
+    <string name="calls_clear_history_body">All calls, including missed calls, will be permanently removed from your call history.</string>
+    <string name="calls_clear_history_failed">Could not clear call history</string>
+    <string name="poll_show_voters">Show voters</string>
+    <string name="poll_voters">Voters</string>
+    <string name="poll_voters_empty">No voters to show</string>
+    <string name="poll_voters_failed">Couldn\'t load voters</string>
+    <string name="calls_empty_missed">No missed calls</string>
 </resources>

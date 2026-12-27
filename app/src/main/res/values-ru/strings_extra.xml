@@ -639,6 +639,12 @@
     <string name="proxy_direct_calls_hint">Через прокси звонок может не соединиться. Если включить, звук звонка пойдёт напрямую, и собеседник и сервер звонков увидят ваш настоящий IP-адрес.</string>
     <string name="comment_author_choose">Комментировать от имени</string>
     <string name="comment_author_self">Ваш профиль</string>
+    <string name="comment_emoji_stickers">Эмодзи и стикеры</string>
+    <string name="comment_media_unreadable">Не удалось прочитать выбранный файл</string>
+    <string name="comment_delivery_unknown">Не удалось подтвердить отправку. Проверьте комментарии перед повторной отправкой.</string>
+    <string name="comment_delete_by_user">Удалить все от автора</string>
+    <string name="comment_delete_by_user_confirm">Удалить все комментарии пользователя %1$s под этой записью? Это действие нельзя отменить.</string>
+    <string name="comment_deleted_by_user">Комментарии этого пользователя удалены из обсуждения</string>
     <string name="e2ee_title">Сквозное шифрование</string>
     <string name="e2ee_status_none">Выключено</string>
     <string name="e2ee_status_offered">Ждём, пока %1$s примет запрос</string>
@@ -705,4 +711,16 @@
     <string name="chat_mute_four_hours">Отключить на 4 часа</string>
     <string name="chat_mute_day">Отключить на 24 часа</string>
     <string name="chat_mute_forever">Отключить навсегда</string>
+    <string name="bot_profile_commands">Команды</string>
+    <string name="bot_greeting_title">Что умеет этот бот?</string>
+    <string name="calls_delete_failed">Не удалось удалить вызов</string>
+    <string name="calls_clear_history">Очистить историю звонков</string>
+    <string name="calls_clear_history_title">Очистить историю звонков?</string>
+    <string name="calls_clear_history_body">Все звонки, включая пропущенные, будут навсегда удалены из вашей истории звонков.</string>
+    <string name="calls_clear_history_failed">Не удалось очистить историю звонков</string>
+    <string name="poll_show_voters">Показать, кто проголосовал</string>
+    <string name="poll_voters">Кто проголосовал</string>
+    <string name="poll_voters_empty">Список проголосовавших пуст</string>
+    <string name="poll_voters_failed">Не удалось загрузить список проголосовавших</string>
+    <string name="calls_empty_missed">Нет пропущенных звонков</string>
 </resources>

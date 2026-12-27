@@ -9,8 +9,15 @@ import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import pw.komet.app.core.push.LaunchRequests
 import java.io.File
+
+data class CommentMedia(val uri: String, val kind: Kind, val name: String) {
+    enum class Kind { Photo, Video, File }
+}
 
 /**
  * Where a picked file waits for its turn.
@@ -23,6 +30,59 @@ import java.io.File
 object PickedMediaStore {
     private const val DIRECTORY = "outbox-media"
     private const val THUMBNAIL_SIZE = 512
+
+    suspend fun commentMedia(context: Context, source: Uri, document: Boolean): CommentMedia =
+        withContext(Dispatchers.IO) {
+            if (!LaunchRequests.isForeignContent(source)) throw MediaException.Unreadable
+            val kind = when {
+                document -> CommentMedia.Kind.File
+                kindOf(context, source) == PendingAttachmentKind.VIDEO -> CommentMedia.Kind.Video
+                else -> CommentMedia.Kind.Photo
+            }
+            val name = queryName(context, source)?.let(::commentFileName) ?: when (kind) {
+                CommentMedia.Kind.Photo -> FALLBACK_PHOTO
+                CommentMedia.Kind.Video -> FALLBACK_VIDEO
+                CommentMedia.Kind.File -> "file"
+            }
+            CommentMedia(source.toString(), kind, name)
+        }
+
+    internal fun commentFileName(name: String): String? =
+        name.substringAfterLast('/').substringAfterLast('\\').filterNot(Char::isISOControl).trim()
+            .takeIf { it.isNotBlank() && it != "." && it != ".." && it.toByteArray().size <= 255 }
+
+    internal suspend fun <T> withCommentUpload(context: Context, media: CommentMedia, send: suspend (File) -> T): T =
+        withContext(Dispatchers.IO) {
+            val source = Uri.parse(media.uri)
+            if (!LaunchRequests.isForeignContent(source)) throw MediaException.Unreadable
+            val directory = File(context.cacheDir, "$UPLOADS_DIRECTORY/comment_${System.nanoTime()}")
+            if (!directory.mkdirs()) throw MediaException.Unreadable
+            try {
+                val target = when (media.kind) {
+                    CommentMedia.Kind.Photo -> PhotoOptimizer.prepare(context, source, File(directory, FALLBACK_PHOTO))
+                    CommentMedia.Kind.Video, CommentMedia.Kind.File -> {
+                        val file = File(directory, commentFileName(media.name) ?: throw MediaException.Unreadable)
+                        val input = context.contentResolver.openInputStream(source) ?: throw MediaException.Unreadable
+                        input.use { stream ->
+                            file.outputStream().use { output ->
+                                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                                while (true) {
+                                    currentCoroutineContext().ensureActive()
+                                    val count = stream.read(buffer)
+                                    if (count < 0) break
+                                    output.write(buffer, 0, count)
+                                }
+                            }
+                        }
+                        if (file.length() == 0L) throw MediaException.Unreadable
+                        file
+                    }
+                }
+                send(target)
+            } finally {
+                directory.deleteRecursively()
+            }
+        }
 
     /** A draft owns its own copy, so it survives a temporary picker permission ending. */
     suspend fun copyStorySource(context: Context, source: Uri): Pair<Uri, Boolean>? = withContext(Dispatchers.IO) {
@@ -196,6 +256,9 @@ object PickedMediaStore {
         listOf(DIRECTORY, UPLOADS_DIRECTORY, EXPORT_DIRECTORY).forEach { name ->
             File(context.cacheDir, name).listFiles()?.forEach { file ->
                 if (file.isFile && file.lastModified() < cutoff && file.absolutePath !in referenced) file.delete()
+                if (name == UPLOADS_DIRECTORY && file.isDirectory && file.name.startsWith("comment_") && file.lastModified() < cutoff) {
+                    file.deleteRecursively()
+                }
             }
         }
     }

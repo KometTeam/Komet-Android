@@ -28,8 +28,19 @@ import pw.komet.app.data.chats.ChatReactionSettings
 import pw.komet.app.data.chats.CommentRepository
 import pw.komet.app.data.chats.CommentThread
 import pw.komet.app.data.chats.MessagePreview
+import pw.komet.app.data.media.CommentMedia
 
 internal enum class CommentPage { Loading, More, Retry, End }
+
+internal sealed interface CommentNotice {
+    data class Failure(val error: ApiError) : CommentNotice
+    data object DeletedByUser : CommentNotice
+    data object UnknownDelivery : CommentNotice
+    data object Unreadable : CommentNotice
+}
+
+internal fun ChatMessage.canModerateAuthor(myId: Long) =
+    senderId > 0L && senderId != myId && !asChannel && (id.toLongOrNull() ?: 0L) > 0L
 
 internal class CommentTimeline(private val myId: Long) {
     private val rows = mutableMapOf<String, ChatMessage>()
@@ -47,6 +58,10 @@ internal class CommentTimeline(private val myId: Long) {
     fun remove(id: String) {
         rows.remove(id)
         if (id.toLongOrNull() != null) removed += id
+    }
+
+    fun removeByUser(userId: Long) {
+        rows.values.filter { it.senderId == userId && it.canModerateAuthor(myId) }.forEach { remove(it.id) }
     }
 
     fun reactions(id: String, info: ReactionInfoPayload, own: Boolean) {
@@ -84,8 +99,9 @@ internal class CommentsViewModel(
     private val worker: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
     private val timeline = CommentTimeline(myId)
-    private val errors = Channel<ApiError>(Channel.BUFFERED)
-    val failures = errors.receiveAsFlow()
+    private val events = Channel<CommentNotice>(Channel.BUFFERED)
+    val notices = events.receiveAsFlow()
+    private val moderating = mutableSetOf<Long>()
     var messages by mutableStateOf<List<ChatMessage>>(emptyList())
         private set
     var page by mutableStateOf(CommentPage.Loading)
@@ -96,6 +112,11 @@ internal class CommentsViewModel(
         private set
     var editing by mutableStateOf<ChatMessage?>(null)
         private set
+    var media by mutableStateOf<CommentMedia?>(null)
+        private set
+    var sentAttachmentId by mutableStateOf<String?>(null)
+        private set
+    private var mediaCid: Long? = null
     var saving by mutableStateOf(false)
         private set
     var asChannel by mutableStateOf<Boolean?>(null)
@@ -177,7 +198,7 @@ internal class CommentsViewModel(
     }
 
     fun writeAs(channel: Boolean) {
-        asChannel = channel
+        if (!saving) asChannel = channel
     }
 
     fun change(value: TextFieldValue) {
@@ -185,13 +206,13 @@ internal class CommentsViewModel(
     }
 
     fun replyTo(message: ChatMessage) {
-        if (saving) return
+        if (saving || media != null) return
         cancelContext()
         reply = message
     }
 
     fun edit(message: ChatMessage) {
-        if (saving || message.senderId != myId) return
+        if (saving || media != null || message.senderId != myId) return
         cancelContext()
         beforeEdit = composer
         editing = message
@@ -203,11 +224,73 @@ internal class CommentsViewModel(
         if (editing != null) composer = beforeEdit
         editing = null
         reply = null
+        media = null
+        mediaCid = null
+    }
+
+    private fun nextCid(now: Long = System.currentTimeMillis()): Long {
+        lastCid = maxOf(now, lastCid + 1L)
+        return lastCid
+    }
+
+    fun attach(pick: CommentMedia) {
+        if (saving || editing != null || reply != null) return
+        media = pick
+        mediaCid = nextCid()
+    }
+
+    fun sendSticker(stickerId: Long, ownsChannel: Boolean) {
+        if (stickerId <= 0L || saving || editing != null || reply != null || media != null) return
+        val cid = nextCid()
+        val author = asChannel?.takeIf { ownsChannel || !it }
+        sendAttachment { repository.sendSticker(thread, cid, stickerId, author) }
+    }
+
+    private fun sendAttachment(send: suspend () -> ContentMessagePayload) {
+        saving = true
+        viewModelScope.launch {
+            try {
+                val receipt = send()
+                if (!timeline.merge(receipt)) throw ApiException(ApiError.MalformedResponse, unknownDelivery = true)
+                publish()
+                sentAttachmentId = receipt.resolvedId
+                clearMedia()
+            } catch (e: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                events.send(CommentNotice.Failure(ApiError.NotConnected))
+            } catch (e: ApiException) {
+                if (e.unknownDelivery || e.error == ApiError.MalformedResponse) {
+                    clearMedia()
+                    events.send(CommentNotice.UnknownDelivery)
+                } else {
+                    events.send(CommentNotice.Failure(e.error))
+                }
+            } catch (_: Exception) {
+                events.send(CommentNotice.Unreadable)
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    private fun clearMedia() {
+        if (media == null) return
+        media = null
+        mediaCid = null
+        composer = TextFieldValue()
     }
 
     fun submit(ownsChannel: Boolean = false) {
+        if (saving) return
         val text = composer.text.trim()
-        if (text.isEmpty() || saving) return
+        val pick = media
+        if (pick != null) {
+            val cid = requireNotNull(mediaCid)
+            val author = asChannel?.takeIf { ownsChannel || !it }
+            sendAttachment { repository.sendMedia(thread, cid, pick, text, author) }
+            return
+        }
+        if (text.isEmpty()) return
         val edit = editing
         if (edit != null) {
             val id = edit.id.toLongOrNull() ?: return
@@ -224,8 +307,7 @@ internal class CommentsViewModel(
             return
         }
         val now = System.currentTimeMillis()
-        val cid = maxOf(now, lastCid + 1L)
-        lastCid = cid
+        val cid = nextCid(now)
         val quote = reply?.let {
             ReplyPreview(it.id, it.senderId, it.text, it.formats, it.attachPreview ?: MessagePreview.Empty, it.time)
         }
@@ -271,6 +353,24 @@ internal class CommentsViewModel(
         }
     }
 
+    fun deleteByUser(message: ChatMessage, isAdmin: Boolean) {
+        if (!isAdmin || !message.canModerateAuthor(myId)) return
+        val userId = message.senderId
+        if (timeline.get(message.id)?.senderId != userId || !moderating.add(userId)) return
+        viewModelScope.launch {
+            try {
+                request {
+                    repository.deleteByUser(thread, userId, message.id.toLong())
+                    timeline.removeByUser(userId)
+                    publish()
+                    events.send(CommentNotice.DeletedByUser)
+                }
+            } finally {
+                moderating.remove(userId)
+            }
+        }
+    }
+
     fun react(message: ChatMessage, emoji: String) {
         val id = message.id.toLongOrNull() ?: return
         val mine = message.yourReaction?.let(ChatReactionSettings::normalize)
@@ -288,10 +388,10 @@ internal class CommentsViewModel(
         block()
     } catch (e: CancellationException) {
         currentCoroutineContext().ensureActive()
-        errors.send(ApiError.NotConnected)
+        events.send(CommentNotice.Failure(ApiError.NotConnected))
         null
     } catch (e: Exception) {
-        errors.send((e as? ApiException)?.error ?: ApiError.MalformedResponse)
+        events.send(CommentNotice.Failure((e as? ApiException)?.error ?: ApiError.MalformedResponse))
         null
     }
 }

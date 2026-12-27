@@ -9,6 +9,8 @@ import pw.komet.app.data.profile.SdkTwoFactor
 import pw.komet.app.data.profile.SdkUserSettings
 import pw.komet.app.data.calls.SdkCallSource
 import pw.komet.app.data.chats.SdkChatSource
+import pw.komet.app.data.chats.BotInfoRepository
+import pw.komet.app.data.chats.SdkBotInfoSource
 import pw.komet.app.data.chats.SdkReadMarks
 import pw.komet.app.data.chats.SdkChatMembers
 import pw.komet.app.data.chats.SdkScheduledSource
@@ -122,8 +124,9 @@ class AccountSession(
         readMarks = SdkReadMarks(sdk),
     )
     val members = ChatMembersRepository(contacts, source = SdkChatMembers(sdk))
+    val botInfo = BotInfoRepository(SdkBotInfoSource(sdk))
     val scheduled = ScheduledRepository(SdkScheduledSource(sdk))
-    val comments = CommentRepository(scope, SdkComments(sdk))
+    val comments = CommentRepository(scope, SdkComments(sdk, context))
     val drafts = DraftRepository(scope, accountId, database)
     val outbox = OutboxRepository(
         scope,
