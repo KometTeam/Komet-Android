@@ -319,8 +319,9 @@ class ChatRepository(
     }
 
     fun meta(chatId: Long): ChatMeta? {
-        val chat = snapshot.value[chatId] ?: archivedPayloads.value[chatId] ?: transientChats[chatId]
-            ?: dialogStandIn(chatId) ?: return null
+        val chat = snapshot.value[chatId] ?: archivedPayloads.value[chatId]
+            ?: transientChats[chatId]?.takeUnless { it.type == "DIALOG" && it.participants.isEmpty() }
+            ?: dialogStandIn(chatId) ?: transientChats[chatId] ?: return null
         return ChatListParser.meta(chat, chatId, accountId, contacts::get)
     }
 

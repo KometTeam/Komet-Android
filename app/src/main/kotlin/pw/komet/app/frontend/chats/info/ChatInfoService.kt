@@ -83,7 +83,7 @@ class ChatInfoService(private val account: AccountSession) {
     suspend fun load(chatId: Long): ChatInfoDetails = coroutineScope {
         val fallback = account.chats.meta(chatId)
         val chat = if (Api.authorized.value) requestChat(chatId) else null
-        if (chat != null) {
+        if (chat != null && chat.type?.ifEmpty { null } != "DIALOG") {
             account.chats.rememberSearchChat(
                 id = chat.resolvedId,
                 type = chat.type.orEmpty().ifEmpty { "DIALOG" },
@@ -123,6 +123,7 @@ class ChatInfoService(private val account: AccountSession) {
         val peer = peerId?.let(profiles::get)
         peer?.let { profile ->
             contacts.remember(profile.id, profile.name.orEmpty(), profile.verified, profile.avatarUrl)
+            if (account.chats.payloadOf(chatId) == null) account.chats.rememberDialog(profile.id, profile.name.orEmpty(), profile.avatarUrl)
         }
         val title = when {
             type == "DIALOG" && peer != null -> peer.name

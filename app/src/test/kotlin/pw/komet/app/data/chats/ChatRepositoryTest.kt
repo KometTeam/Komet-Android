@@ -368,6 +368,7 @@ class ChatRepositoryTest {
         val repository = ChatRepository(scope, ACCOUNT, contacts, database, source = unused(), readMarks = unused())
         val dialogId = PEER xor ACCOUNT
         assertEquals(null, repository.meta(dialogId))
+        repository.rememberSearchChat(dialogId, "DIALOG", "", null)
 
         contacts.remember(PEER, "Anna", verified = false, avatarUrl = null)
 
