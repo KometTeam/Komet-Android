@@ -69,10 +69,21 @@ class SdkContactSource(private val sdk: SdkCalls) : ContactSource {
         sdk.run { usersPresence(ids.distinct().toLongArray()) }.items.mapNotNull { row ->
             val id = row.userId.toLongOrNull() ?: return@mapNotNull null
             id to ContactPresencePayload(
-                status = row.statusCode?.let(::JsonPrimitive),
+                status = Presence.presenceCode(row.status, row.statusCode)?.let(::JsonPrimitive),
                 seen = row.lastSeenUnixSeconds?.toLongOrNull()?.let(::JsonPrimitive),
             )
         }.toMap()
+
+    internal object Presence {
+        /** The server's own number for the status the SDK names; it hands the number over only for an unknown one. */
+        fun presenceCode(status: String, code: Long?): Long? = when (status) {
+            "offline" -> 0L
+            "online" -> 1L
+            "was_recently" -> 2L
+            "was_long_ago" -> 3L
+            else -> code
+        }
+    }
 
     private fun User.toPayload(): ContactPayload = SdkWire.decode(rawMsgpackHex, ContactPayload.serializer())
 
