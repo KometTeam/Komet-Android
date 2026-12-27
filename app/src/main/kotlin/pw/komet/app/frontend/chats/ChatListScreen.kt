@@ -63,6 +63,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import kotlinx.coroutines.flow.drop
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Badge
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -133,6 +134,7 @@ import pw.komet.app.frontend.chats.folders.FolderEditSheet
 import pw.komet.app.backend.protocol.ChatFolderPayload
 import pw.komet.app.data.chats.FolderDraft
 import pw.komet.app.data.chats.ChatActivity
+import pw.komet.app.data.chats.ALL_CHATS_FOLDER_ID
 import pw.komet.app.data.chats.ChatFolder
 import pw.komet.app.data.chats.ChatPreview
 import pw.komet.app.data.chats.MessagePreview
@@ -188,13 +190,11 @@ fun ChatListScreen(
     fun tapChat(chatId: Long) {
         if (selection.active) selection.toggle(chatId) else openChat(chatId)
     }
-    var previewing by remember { mutableStateOf<ChatPreview?>(null) }
-    previewing?.let { chat ->
+    var previewing by remember { mutableStateOf<Long?>(null) }
+    previewing?.let { chatId ->
         ChatPreviewCard(
-            chatId = chat.id,
-            hasUnread = chat.unreadCount > 0,
-            onOpen = { openChat(chat.id) },
-            onMarkRead = { account.chatActions.markRead(listOf(chat.id)) },
+            chat = state.chatsByFolder[ALL_CHATS_FOLDER_ID]?.firstOrNull { it.id == chatId },
+            onOpen = { openChat(chatId) },
             onDismiss = { previewing = null },
         )
     }
@@ -536,6 +536,7 @@ fun ChatListScreen(
                                 Box {
                                     ArchiveEntry(
                                         unread = remember(state.archived) { state.archived.sumOf { it.unreadCount } },
+                                        markedAsUnread = remember(state.archived) { state.archived.any { it.markedAsUnread } },
                                         accent = pulled,
                                         avatarVisible = !settling,
                                         onTap = { origin ->
@@ -577,7 +578,7 @@ fun ChatListScreen(
                                     encrypted = chat.id in state.encryptedChats,
                                     selected = chat.id in selection,
                                     onLongPress = { selection.toggle(chat.id) },
-                                    onAvatarLongPress = if (selection.active) null else ({ previewing = chat }),
+                                    onAvatarLongPress = if (selection.active) null else ({ previewing = chat.id }),
                                 ) { tapChat(chat.id) }
                             }
                         }
@@ -732,7 +733,13 @@ fun ChatListScreen(
 
 /** `_buildArchiveEntry`: a 60 dp row on top of the all-chats page, only while the archive has chats. */
 @Composable
-private fun ArchiveEntry(unread: Int, onTap: (Offset?) -> Unit, accent: Boolean = false, avatarVisible: Boolean = true) {
+private fun ArchiveEntry(
+    unread: Int,
+    markedAsUnread: Boolean,
+    onTap: (Offset?) -> Unit,
+    accent: Boolean = false,
+    avatarVisible: Boolean = true,
+) {
     val cs = MaterialTheme.colorScheme
     var origin by remember { mutableStateOf<Offset?>(null) }
     Row(
@@ -773,6 +780,9 @@ private fun ArchiveEntry(unread: Int, onTap: (Offset?) -> Unit, accent: Boolean 
             ) {
                 Text(unread.toString(), color = cs.onPrimary, fontSize = 12.sp, fontWeight = FontWeight.W600)
             }
+            Spacer(Modifier.width(8.dp))
+        } else if (markedAsUnread) {
+            UnreadDot(cs.primary)
             Spacer(Modifier.width(8.dp))
         }
         SymbolIcon(Symbols.chevron_right, color = cs.outline, size = 20.dp)
@@ -1091,10 +1101,21 @@ fun ChatTile(
                             lineHeight = 12.1.sp,
                         )
                     }
+                } else if (chat.markedAsUnread) {
+                    UnreadDot(if (chat.isMuted) cs.outline else cs.primary, Modifier.align(Alignment.CenterVertically))
                 }
             }
         }
     }
+}
+
+@Composable
+private fun UnreadDot(color: Color, modifier: Modifier = Modifier) {
+    val unread = stringResource(R.string.message_list_unread_messages)
+    Badge(
+        modifier = modifier.size(10.dp).clearAndSetSemantics { contentDescription = unread },
+        containerColor = color,
+    )
 }
 
 @Composable

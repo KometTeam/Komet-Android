@@ -93,7 +93,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pw.komet.app.R
 import pw.komet.app.data.complaints.ComplaintTarget
-import pw.komet.app.frontend.widgets.ComplaintCard
 import pw.komet.app.frontend.LocalAccountSession
 import pw.komet.app.frontend.chats.chat.pushEncryptionScreen
 import pw.komet.app.frontend.chats.chat.ChatScreen
@@ -103,6 +102,7 @@ import pw.komet.app.frontend.chats.chat.viewer.ViewerBackdrop
 import pw.komet.app.frontend.chats.chat.viewer.MediaViewerRequest
 import pw.komet.app.frontend.chats.chat.formatLastSeen
 import pw.komet.app.frontend.contacts.ContactAvatar
+import pw.komet.app.frontend.chats.rememberToggleMute
 import pw.komet.app.frontend.widgets.KometPill
 import pw.komet.app.frontend.stories.openStories
 import pw.komet.app.frontend.stories.rememberStoryRing
@@ -186,8 +186,7 @@ fun ChatInfoScreen(
     var editingContact by remember { mutableStateOf(false) }
     var addingMembers by remember { mutableStateOf(false) }
     var removingMember by remember { mutableStateOf<ChatMemberInfo?>(null) }
-    var confirmingBlock by remember { mutableStateOf(false) }
-    var reporting by remember { mutableStateOf<Pair<ComplaintTarget, Long>?>(null) }
+    var reportingChannel by remember { mutableStateOf(false) }
     var showingQr by remember { mutableStateOf(false) }
     var qrLink by remember { mutableStateOf<String?>(null) }
     val blockedIds by account.blacklist.blocked.collectAsStateWithLifecycle()
@@ -196,29 +195,23 @@ fun ChatInfoScreen(
         if (blockablePeer != null && account.blacklist.blocked.value == null) account.blacklist.load()
     }
     val peerBlocked = blockablePeer != null && blockedIds?.contains(blockablePeer.id) == true
-    val blockDone = stringResource(R.string.chat_info_block_done)
-    val unblockDone = stringResource(R.string.chat_info_unblock_done)
-    val blockFailed = stringResource(R.string.chat_info_block_failed)
-
-    fun setBlocked(blocked: Boolean) {
-        val peer = blockablePeer ?: return
-        scope.launch {
-            val error = account.blacklist.setBlocked(peer.id, blocked)
-            showNotification(
-                when {
-                    error != null -> blockFailed
-                    blocked -> blockDone
-                    else -> unblockDone
-                },
-            )
-            if (error == null && blocked && account.complaints.offeredAfterBlock(chatId)) {
-                reporting = ComplaintTarget.USER to peer.id
+    val blockPeer = rememberBlockPeer(chatId)
+    val rights = rememberAdminRights(chatId)
+    val groupsPeerId = (peer?.id ?: fallback?.otherId)?.takeIf {
+        type == "DIALOG" && chatId != 0L && it > 0L && it != account.accountId
+    }
+    val commonGroups = rememberProfileCommonGroups(groupsPeerId)
+    val hasGroups = commonGroups?.groups?.isNotEmpty() == true
+    val tabs = remember(type, hasGroups) {
+        ProfileTab.entries.filter { tab ->
+            when (tab) {
+                ProfileTab.Members -> type == "CHAT"
+                ProfileTab.CommonGroups -> hasGroups
+                else -> true
             }
         }
     }
-    val rights = rememberAdminRights(chatId)
-    val tabs = remember(type) { if (type == "CHAT") ProfileTab.entries else ProfileTab.entries - ProfileTab.Members }
-    var selectedTab by remember(chatId, type) { mutableStateOf(tabs.first()) }
+    var selectedTab by remember(chatId, type, groupsPeerId) { mutableStateOf(tabs.first()) }
     val tabIndicator = remember(chatId, type) { ProfileTabIndicator() }
     var tabsIndex by remember(chatId) { mutableIntStateOf(-1) }
     var pinnedTab by remember(chatId) { mutableStateOf<ProfileTab?>(null) }
@@ -257,20 +250,7 @@ fun ChatInfoScreen(
     }
     val canDelete = canDeleteChat(chatId, type)
 
-    fun toggleMute() {
-        scope.launch {
-            val failed = account.chatActions.setMuted(listOf(chatId), !muted)
-            showNotification(
-                resources.getString(
-                    when {
-                        failed > 0 -> R.string.error_generic
-                        muted -> R.string.chat_info_notifications_on
-                        else -> R.string.chat_info_notifications_off
-                    },
-                ),
-            )
-        }
-    }
+    val toggleMute = rememberToggleMute(chatId, muted)
 
     val removeWithUndo = rememberChatRemoval(chatId)
     val avatarUrl = details?.avatarUrl ?: fallback?.avatarUrl
@@ -452,7 +432,12 @@ fun ChatInfoScreen(
                 }
                 snapshotFlow {
                     val shared = tab.shared?.let(sharedState::tab)
-                    listOf(shared?.loaded, shared?.items?.size, membersState.members.size, fillerPx)
+                    val rows = when (tab) {
+                        ProfileTab.Members -> membersState.members.size
+                        ProfileTab.CommonGroups -> commonGroups?.groups?.size
+                        else -> shared?.items?.size
+                    }
+                    listOf(shared?.loaded, rows, fillerPx)
                 }.collect {
                     withFrameNanos { }
                     pinTabs()
@@ -493,7 +478,7 @@ fun ChatInfoScreen(
                 expandedStyle = expandedStyle,
                 onChat = ::openChat,
                 muted = muted,
-                onSound = ::toggleMute,
+                onSound = toggleMute,
                 onCall = { details?.peer?.id?.let { startCall?.invoke(it) } },
                 onLeave = { confirming = ChatInfoConfirm.Leave },
                 encrypted = chatId in encryptedChats,
@@ -684,6 +669,12 @@ fun ChatInfoScreen(
                                 }
                             }
                         }
+                    } else if (selectedTab == ProfileTab.CommonGroups && commonGroups != null) {
+                        commonGroupItems(commonGroups) { group ->
+                            val target = navigator ?: return@commonGroupItems
+                            account.chats.rememberSearchChat(group.id, "CHAT", group.title.orEmpty(), group.avatarUrl)
+                            target.push("Chat") { ChatScreen(chatId = group.id, onBack = { target.pop() }) }
+                        }
                     } else {
                         sharedContentItems(
                             state = sharedState,
@@ -820,7 +811,7 @@ fun ChatInfoScreen(
                             if (peerBlocked) cs.onSurface else cs.error,
                         ) {
                             menuOpen = false
-                            if (peerBlocked) setBlocked(false) else confirmingBlock = true
+                            blockPeer(blockablePeer, !peerBlocked)
                         }
                     }
                     if (canDelete) {
@@ -832,7 +823,7 @@ fun ChatInfoScreen(
                     if (type == "CHANNEL" && chatId != 0L && rights?.ownerId != account.accountId) {
                         ChatInfoMenuItem(Symbols.flag, stringResource(R.string.chat_info_complaint_title), cs.error) {
                             menuOpen = false
-                            reporting = ComplaintTarget.CHANNEL to chatId
+                            reportingChannel = true
                         }
                     }
                     ChatInfoMenuItem(Symbols.mop, stringResource(R.string.chat_info_menu_clear_history), cs.error) {
@@ -881,33 +872,8 @@ fun ChatInfoScreen(
         ChatQrSheet(name = title, avatarUrl = details?.avatarUrl ?: fallback?.avatarUrl, link = qrLink, onDismiss = { showingQr = false })
     }
 
-    reporting?.let { (target, id) ->
-        val sent = stringResource(R.string.chat_info_complaint_sent)
-        val failed = stringResource(R.string.chat_info_complaint_failed)
-        ComplaintCard(
-            loadReasons = { account.complaints.reasonsFor(target) },
-            onSend = { reason ->
-                val ok = account.complaints.send(target, reason, listOf(id))
-                showNotification(if (ok) sent else failed)
-                ok
-            },
-            onDismiss = { reporting = null },
-        )
-    }
-
-    if (confirmingBlock) {
-        ConfirmCard(
-            title = stringResource(R.string.chat_info_block_confirm_title),
-            message = stringResource(R.string.chat_info_block_confirm_message, blockablePeer?.name ?: title),
-            confirmLabel = stringResource(R.string.chat_info_menu_block),
-            cancelLabel = stringResource(R.string.chat_info_action_cancel),
-            destructive = true,
-            onConfirm = {
-                confirmingBlock = false
-                setBlocked(true)
-            },
-            onDismiss = { confirmingBlock = false },
-        )
+    if (reportingChannel) {
+        ChatComplaintCard(ComplaintTarget.CHANNEL, chatId) { reportingChannel = false }
     }
 
     removingMember?.let { member ->

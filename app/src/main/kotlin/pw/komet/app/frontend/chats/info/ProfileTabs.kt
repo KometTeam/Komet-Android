@@ -54,6 +54,7 @@ enum class ProfileTab(val shared: SharedContentKind?) {
     Files(SharedContentKind.FILES),
     Voice(SharedContentKind.VOICE),
     Links(SharedContentKind.LINKS),
+    CommonGroups(null),
 }
 
 val ProfileTabStripHeight = 48.dp
@@ -166,6 +167,7 @@ private fun ProfileTab.label(): Int = when (this) {
     ProfileTab.Files -> R.string.chat_info_tab_files
     ProfileTab.Voice -> R.string.chat_info_tab_voice
     ProfileTab.Links -> R.string.chat_info_tab_links
+    ProfileTab.CommonGroups -> R.string.notifications_groups_label
 }
 
 /** Lets a row ignore the list's side padding, as Telegram's media grid runs edge to edge. */

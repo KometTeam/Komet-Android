@@ -692,4 +692,17 @@
     <string name="channel_registered">Зарегистрированный канал</string>
     <string name="peer_card_not_contact">Не в контактах</string>
     <string name="peer_card_phone">Номер телефона</string>
+    <string name="peer_common_groups">Общие группы</string>
+    <plurals name="peer_common_group_count">
+        <item quantity="one">%1$d группа</item>
+        <item quantity="few">%1$d группы</item>
+        <item quantity="many">%1$d групп</item>
+        <item quantity="other">%1$d группы</item>
+    </plurals>
+    <string name="chat_show_pin">Показать закреплённое сообщение</string>
+    <string name="chat_hide_pin">Скрыть закреплённое сообщение у меня</string>
+    <string name="chat_mute_hour">Отключить на 1 час</string>
+    <string name="chat_mute_four_hours">Отключить на 4 часа</string>
+    <string name="chat_mute_day">Отключить на 24 часа</string>
+    <string name="chat_mute_forever">Отключить навсегда</string>
 </resources>

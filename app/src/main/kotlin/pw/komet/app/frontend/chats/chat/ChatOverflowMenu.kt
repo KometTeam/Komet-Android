@@ -17,18 +17,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import pw.komet.app.frontend.chats.rememberToggleMute
 import pw.komet.app.R
 import pw.komet.app.frontend.webapp.WebAppEntryPoint
 import pw.komet.app.frontend.webapp.openMiniApp
@@ -54,8 +54,7 @@ internal fun ChatOverflowMenu(controller: ChatController, onSearch: () -> Unit) 
     val account = LocalAccountSession.current
     val navigator = LocalScreenNavigator.current
     val showNotification = LocalShowNotification.current
-    val resources = LocalContext.current.resources
-    val scope = rememberCoroutineScope()
+    val pinFailed = stringResource(R.string.pinned_message_failed)
     val chatId = controller.chatId
     val type = controller.meta?.type
     var open by remember { mutableStateOf(false) }
@@ -63,6 +62,8 @@ internal fun ChatOverflowMenu(controller: ChatController, onSearch: () -> Unit) 
     val listed by account.chats.chats.collectAsStateWithLifecycle()
     val archived by account.chats.archivedChats.collectAsStateWithLifecycle()
     val muted = (listed.firstOrNull { it.id == chatId } ?: archived.firstOrNull { it.id == chatId })?.isMuted == true
+    val toggleMute = rememberToggleMute(chatId, muted)
+    val hiddenPin = controller.meta?.takeIf { it.hidePinnedMessage }?.pinned
     val encryptedChats by account.crypto.encryptedChats.collectAsStateWithLifecycle()
     val encrypted = chatId in encryptedChats
     val canDelete = canDeleteChat(chatId, type)
@@ -94,18 +95,14 @@ internal fun ChatOverflowMenu(controller: ChatController, onSearch: () -> Unit) 
                 stringResource(if (muted) R.string.notifications_fkm_enable_label else R.string.chat_screen_menu_mute),
                 cs.onSurface,
             ) {
-                close {
-                    scope.launch {
-                        val failed = account.chatActions.setMuted(listOf(chatId), !muted)
-                        showNotification(
-                            resources.getString(
-                                when {
-                                    failed > 0 -> R.string.error_generic
-                                    muted -> R.string.chat_info_notifications_on
-                                    else -> R.string.chat_info_notifications_off
-                                },
-                            ),
-                        )
+                close(toggleMute)
+            }
+            if (hiddenPin != null) {
+                ChatMenuRow(Symbols.push_pin, stringResource(R.string.chat_show_pin), cs.onSurface) {
+                    close {
+                        account.scope.launch(Dispatchers.Main) {
+                            if (!account.chats.setPinVisible(chatId, hiddenPin.id, true)) showNotification(pinFailed)
+                        }
                     }
                 }
             }

@@ -170,6 +170,8 @@ import pw.komet.app.frontend.chats.chat.note.NotePlaybackPill
 import pw.komet.app.frontend.chats.chat.note.openNote
 import pw.komet.app.data.complaints.ComplaintTarget
 import pw.komet.app.frontend.chats.ForwardMultiPickerScreen
+import pw.komet.app.frontend.chats.rememberToggleMute
+import kotlinx.coroutines.Dispatchers
 import pw.komet.app.data.links.MaxLink
 import pw.komet.app.frontend.links.rememberMaxLinkOpener
 import pw.komet.app.backend.text
@@ -970,10 +972,16 @@ fun ChatScreen(
                     canUnpin = controller.meta?.canPin == true,
                     onTap = { jump(target.id.toString(), target.time, null) },
                     onUnpin = { scope.launch { reportPin(controller.unpin()) } },
+                    onHide = {
+                        account.scope.launch(Dispatchers.Main) {
+                            if (!account.chats.setPinVisible(chatId, target.id, false)) showNotification(pinFailed)
+                        }
+                    },
                 )
             }
         }
         if (!preview && !controller.search.active && !controller.selecting) {
+            if (meta?.type == "DIALOG" && !meta.isSavedMessages) NonContactBar(controller)
             NotePlaybackPill(
                 shape = RectangleShape,
                 onOpen = { track ->
@@ -1382,11 +1390,7 @@ fun ChatScreen(
         if (!controller.search.active && !joinable && !botStartDue && readOnlyChannel) {
             val muted = (listed.firstOrNull { it.id == chatId } ?: archivedChats.firstOrNull { it.id == chatId })
                 ?.isMuted == true
-            ChannelMuteBar(muted = muted) {
-                scope.launch {
-                    if (account.chatActions.setMuted(listOf(chatId), !muted) > 0) showNotification(connectionError)
-                }
-            }
+            ChannelMuteBar(muted = muted, onToggle = rememberToggleMute(chatId, muted))
         }
         if (!controller.search.active && !joinable && !botStartDue && !readOnlyChannel) {
         if (controller.meta?.type == "DIALOG") {
@@ -1622,7 +1626,7 @@ fun ChatScreen(
                     )
                 }
                 if (controller.canPin(message)) {
-                    val isPinned = controller.pinned.value?.id == message.id.toLongOrNull()
+                    val isPinned = controller.meta?.pinned?.id == message.id.toLongOrNull()
                     add(
                         MessageAction(
                             if (isPinned) Symbols.keep_off else Symbols.keep,
@@ -1854,6 +1858,7 @@ private fun PinnedMessageBar(
     canUnpin: Boolean,
     onTap: () -> Unit,
     onUnpin: () -> Unit,
+    onHide: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val body = pinned.preview.label()
@@ -1907,10 +1912,14 @@ private fun PinnedMessageBar(
             }
         }
         if (canUnpin) {
-            Spacer(Modifier.width(8.dp))
-            IconButton(onClick = onUnpin) {
-                SymbolIcon(Symbols.close, color = cs.onSurfaceVariant, size = 20.dp)
+            val unpin = stringResource(R.string.msg_actions_unpin)
+            IconButton(onClick = onUnpin, modifier = Modifier.semantics { contentDescription = unpin }) {
+                SymbolIcon(Symbols.keep_off, color = cs.onSurfaceVariant, size = 20.dp)
             }
+        }
+        val hide = stringResource(R.string.chat_hide_pin)
+        IconButton(onClick = onHide, modifier = Modifier.semantics { contentDescription = hide }) {
+            SymbolIcon(Symbols.close, color = cs.onSurfaceVariant, size = 20.dp)
         }
     }
 }

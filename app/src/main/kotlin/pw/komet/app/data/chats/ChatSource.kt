@@ -1,5 +1,10 @@
 package pw.komet.app.data.chats
 
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import pw.komet.app.backend.ApiException
 import pw.komet.app.backend.protocol.ChatInfoPayload
 import pw.komet.app.backend.protocol.ChatPayload
 import pw.komet.app.backend.protocol.ChatsListResponse
@@ -16,6 +21,10 @@ interface ChatSource {
      */
     suspend fun setPinnedMessage(chatId: Long, messageId: Long?): ChatPayload?
 
+    suspend fun setPinVisible(chatId: Long, visible: Boolean): Boolean
+
+    suspend fun commonGroups(peerId: Long, marker: String?): CommonGroupsPage
+
     /** One page after [marker]; the next marker is 0 when the list is done. */
     suspend fun page(marker: Long, count: Int): ChatsListResponse
 
@@ -29,6 +38,32 @@ interface ChatSource {
 
 /** The same through the SDK, each row read from its raw answer. */
 class SdkChatSource(private val sdk: SdkCalls) : ChatSource {
+    override suspend fun setPinVisible(chatId: Long, visible: Boolean): Boolean =
+        sdk.run { messagesSetPinVisibility(chatId, if (visible) 1 else 0) }.visible
+
+    override suspend fun commonGroups(peerId: Long, marker: String?): CommonGroupsPage {
+        val query = buildJsonObject {
+            putJsonArray("user_ids") { add(JsonPrimitive(peerId.toString())) }
+            put("count", 50)
+            if (marker != null) put("marker", marker)
+        }
+        val page = sdk.run { chatsCommon(query.toString()) }
+        val groups = page.chats.mapNotNull { item ->
+            val chat = try {
+                SdkWire.decode(item.rawMsgpackHex, ChatPayload.serializer())
+            } catch (_: ApiException) {
+                return@mapNotNull null
+            }
+            CommonGroup(
+                chat.resolvedIdOrNull ?: return@mapNotNull null,
+                chat.title?.ifBlank { null },
+                chat.baseIconUrl?.ifBlank { null } ?: chat.baseUrl,
+                chat.resolvedParticipantsCount,
+            )
+        }.distinctBy { it.id }
+        return CommonGroupsPage(groups, page.nextMarker?.takeUnless { it.isBlank() || it == marker })
+    }
+
     /** `messagesSetSinglePin`: the same CHAT_UPDATE, checked by the SDK against CHAT_INFO; it names no chat back. */
     override suspend fun setPinnedMessage(chatId: Long, messageId: Long?): ChatPayload? {
         sdk.run { messagesSetSinglePin(chatId, messageId ?: 0L, if (messageId != null) 1 else 0) }

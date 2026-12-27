@@ -4,6 +4,7 @@ import pw.komet.app.testing.unused
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
@@ -289,14 +290,51 @@ class ChatRepositoryTest {
     }
 
     @Test
+    fun aPinIsHiddenImmediatelyAndRestoredIfTheRequestIsCancelled() = runTest {
+        val source = object : ChatSource by unused() {
+            override suspend fun setPinVisible(chatId: Long, visible: Boolean): Boolean {
+                assertTrue(ChatEntityMapper.toPayload(database.chats().chat(ACCOUNT, chatId)!!).hidePinnedMessage)
+                throw CancellationException()
+            }
+        }
+        val contacts = ContactRepository(scope, ACCOUNT, database, source = unused())
+        val repository = ChatRepository(scope, ACCOUNT, contacts, database, source, readMarks = unused())
+        repository.applyLoginSnapshot(login(listOf(chat(9, 100).copy(pinnedMessage = message("1", 100)))))
+        try {
+            repository.setPinVisible(9, 1, false)
+            error("Expected cancellation")
+        } catch (_: CancellationException) {
+            assertFalse(ChatEntityMapper.toPayload(database.chats().chat(ACCOUNT, 9L)!!).hidePinnedMessage)
+        }
+    }
+
+    @Test
+    fun aNewPinInEitherKindOfPushReopensTheHiddenBar() = runTest {
+        val repository = repository()
+        val original = chat(9, 100).copy(type = "CHAT", hidePinnedMessage = true, pinnedMessage = message("1", 100))
+        val control = ContentMessagePayload(
+            attaches = listOf(ContentAttachmentPayload(type = "CONTROL", event = "pin", pinnedMessage = message("2", 200))),
+        )
+        assertFalse(repository.applyControl(original, control).hidePinnedMessage)
+        repository.applyLoginSnapshot(login(listOf(original)))
+        repository.applyChatPush(ProtocolJson.parseToJsonElement(
+            """{"chat":{"id":9,"pinnedMessage":{"id":"3","time":300}}}""",
+        ) as kotlinx.serialization.json.JsonObject)
+        val updated = ChatEntityMapper.toPayload(database.chats().chat(ACCOUNT, 9L)!!)
+        assertEquals("3", updated.pinnedMessage?.resolvedId)
+        assertFalse(updated.hidePinnedMessage)
+    }
+
+    @Test
     fun markingAChatReadClearsItsUnreadCount() = runTest {
         val repository = repository()
-        repository.applyLoginSnapshot(login(listOf(chat(7, 100, unread = 5))))
+        repository.applyLoginSnapshot(login(listOf(chat(7, 100, unread = 5).copy(markedAsUnread = true))))
 
         repository.markChatReadLocal(7L, 900L)
 
         val row = await { database.chats().chat(ACCOUNT, 7L)?.takeIf { it.unreadCount == 0 } }
         assertEquals(0, row.unreadCount)
+        assertFalse(ChatEntityMapper.toPayload(row).markedAsUnread)
         assertEquals(
             900L,
             database.chats().participants(ACCOUNT, 7L).single { it.participantId == ACCOUNT }.readMark,

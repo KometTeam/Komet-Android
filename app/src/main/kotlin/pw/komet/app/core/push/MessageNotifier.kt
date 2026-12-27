@@ -194,7 +194,7 @@ class MessageNotifier(
         }
         if (message.delayedAttributes != null) return
         if (sender == 0L && chats.meta(chatId)?.type != "CHANNEL") return
-        if (chats.preview(chatId)?.isMuted == true) return
+        if (ChatListParser.isMuted(chats.preview(chatId)?.dontDisturbUntil ?: 0L, System.currentTimeMillis())) return
         if (!ChatPreferences[ChatPreferences.Flag.NOTIFICATIONS]) return
         val settings = privacy.settings.value
         if (!pushAllowed(settings, chats.meta(chatId)?.type, message)) return

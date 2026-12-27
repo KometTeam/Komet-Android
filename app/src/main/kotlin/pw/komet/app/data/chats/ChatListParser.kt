@@ -52,6 +52,8 @@ object ChatListParser {
             lastMessageTime = lastMessageTime,
             avatarUrl = if (isDialog) peer?.avatarUrl else chat.baseIconUrl?.ifEmpty { null },
             unreadCount = chat.resolvedUnreadCount,
+            markedAsUnread = chat.markedAsUnread,
+            dontDisturbUntil = config?.resolvedDontDisturbUntil ?: 0L,
             isMuted = isMuted(config?.resolvedDontDisturbUntil ?: 0L, now),
             isVerified = peer?.verified ?: (!isDialog && "OFFICIAL" in options),
             isPinned = favIndex > 0,
@@ -98,6 +100,7 @@ object ChatListParser {
             unreadCount = chat.resolvedUnreadCount,
             isSavedMessages = chatId == 0L,
             pinned = pinnedMessage(chat.pinnedMessage),
+            hidePinnedMessage = chat.hidePinnedMessage,
             canPin = canPinMessages(type, chat, myId),
             lastMentionId = chat.lastMentionMessageId.longValue()?.takeIf { it > 0 } ?: 0L,
             commentsEnabled = type == "CHANNEL" && "COMMENTS" in chat.enabledOptions(),
@@ -134,7 +137,7 @@ object ChatListParser {
         return if (readByPeer) OwnStatus.READ else OwnStatus.SENT
     }
 
-    private fun isMuted(dontDisturbUntil: Long, now: Long): Boolean = when {
+    fun isMuted(dontDisturbUntil: Long, now: Long): Boolean = when {
         dontDisturbUntil == 0L -> false
         dontDisturbUntil < 0L -> true
         else -> dontDisturbUntil > now
@@ -303,8 +306,8 @@ object FolderParser {
 
     /** Unknown restrictions restrict nothing, as in the original. */
     private fun matchesRestriction(filter: Int, chat: ParsedChat): Boolean = when (filter) {
-        FILTER_UNREAD -> chat.preview.unreadCount > 0
-        FILTER_READ -> chat.preview.unreadCount == 0
+        FILTER_UNREAD -> chat.preview.hasUnread
+        FILTER_READ -> !chat.preview.hasUnread
         FILTER_MUTED -> chat.preview.isMuted
         FILTER_NOT_MUTED -> !chat.preview.isMuted
         else -> true

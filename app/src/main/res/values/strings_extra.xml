@@ -682,4 +682,15 @@
     <string name="channel_registered">Registered channel</string>
     <string name="peer_card_not_contact">Not a contact</string>
     <string name="peer_card_phone">Phone number</string>
+    <string name="peer_common_groups">Common groups</string>
+    <plurals name="peer_common_group_count">
+        <item quantity="one">%1$d group</item>
+        <item quantity="other">%1$d groups</item>
+    </plurals>
+    <string name="chat_show_pin">Show pinned message</string>
+    <string name="chat_hide_pin">Hide pinned message for me</string>
+    <string name="chat_mute_hour">Mute for 1 hour</string>
+    <string name="chat_mute_four_hours">Mute for 4 hours</string>
+    <string name="chat_mute_day">Mute for 24 hours</string>
+    <string name="chat_mute_forever">Mute forever</string>
 </resources>

@@ -1,11 +1,7 @@
 package pw.komet.app.data.chats
 
 import kolibri.sdk.Ksdk
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 import pw.komet.app.backend.ApiError
 import pw.komet.app.backend.ApiException
 import pw.komet.app.backend.protocol.ChatFolderPayload
@@ -16,9 +12,25 @@ data class ChatTarget(val chatId: Long, val type: String?, val owned: Boolean, v
 
 data class ArchiveChange(val folder: ChatFolderPayload, val order: List<String>?)
 
+enum class MuteDuration(val seconds: Long) {
+    Hour(3600), FourHours(14400), Day(86400), Forever(0);
+
+    fun request(muted: Boolean): MuteRequest = when {
+        !muted -> MuteRequest(Ksdk.MUTE_OFF, 0)
+        this == Forever -> MuteRequest(Ksdk.MUTE_FOREVER, 0)
+        else -> MuteRequest(Ksdk.MUTE_FOR, seconds)
+    }
+}
+
+data class MuteRequest(val mode: Int, val durationSeconds: Long)
+
 /** Whole-chat actions on the server; failures are thrown. */
 interface ChatActionsSource {
-    suspend fun setMuted(chatId: Long, muted: Boolean)
+    suspend fun setMuted(chatId: Long, request: MuteRequest): Long
+
+    suspend fun markUnread(chatId: Long): Int?
+
+    suspend fun hideNonContactBar(chatId: Long)
 
     /** [allChats] is the all-chats folder as stored; the answer is that folder after the change. */
     suspend fun setPinned(allChats: ChatFolderPayload, chatIds: Collection<Long>, pinned: Boolean): ChatFolderPayload
@@ -39,8 +51,18 @@ interface ChatActionsSource {
  * does not own, and Saved messages, it refuses before sending (see `KOLIBRI_SDK_GAPS.md`).
  */
 class SdkChatActions(private val sdk: SdkCalls) : ChatActionsSource {
-    override suspend fun setMuted(chatId: Long, muted: Boolean) {
-        sdk.run { chatsSetNotificationMute(chatId, if (muted) Ksdk.MUTE_FOREVER else Ksdk.MUTE_OFF, 0L) }
+    override suspend fun setMuted(chatId: Long, request: MuteRequest): Long =
+        sdk.run { chatsSetNotificationMute(chatId, request.mode, request.durationSeconds) }
+            .dontDisturbUntil.toLongOrNull() ?: throw ApiException(ApiError.MalformedResponse)
+
+    override suspend fun markUnread(chatId: Long): Int? {
+        val receipt = sdk.run { chatsMarkUnread(chatId) }
+        if (receipt.success == false) throw ApiException(ApiError.Rejected("mark_unread"))
+        return receipt.unread?.toIntOrNull()
+    }
+
+    override suspend fun hideNonContactBar(chatId: Long) {
+        sdk.run { chatsSetNonContactBarHidden(chatId, 1) }
     }
 
     override suspend fun setPinned(allChats: ChatFolderPayload, chatIds: Collection<Long>, pinned: Boolean): ChatFolderPayload {

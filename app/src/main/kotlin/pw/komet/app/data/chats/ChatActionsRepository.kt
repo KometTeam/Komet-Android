@@ -10,6 +10,8 @@ import pw.komet.app.backend.ApiError
 import pw.komet.app.backend.ApiException
 import pw.komet.app.backend.asApiError
 import pw.komet.app.core.database.KometDatabase
+import pw.komet.app.core.database.SyncKeys
+import pw.komet.app.core.database.put
 
 /**
  * What can be done to a chat as a whole — the original's `ChatsModule` actions: mute, pin,
@@ -26,12 +28,33 @@ class ChatActionsRepository(
     private val archiveMove = Mutex()
 
     /** One chat per request, as the original sends it; the number that failed. */
-    suspend fun setMuted(chatIds: Collection<Long>, muted: Boolean): Int {
-        val value = if (muted) MUTE_FOREVER else MUTE_OFF
+    suspend fun setMuted(chatIds: Collection<Long>, muted: Boolean, duration: MuteDuration = MuteDuration.Forever): Int {
+        val request = duration.request(muted)
         var failed = 0
         for (chatId in chatIds) {
-            val ok = attempt("mute $chatId") { source.setMuted(chatId, muted) }
-            if (ok) chats.setDontDisturb(listOf(chatId), value) else failed++
+            val ok = attempt("mute $chatId") {
+                chats.setDontDisturb(listOf(chatId), source.setMuted(chatId, request))
+            }
+            if (!ok) failed++
+        }
+        return failed
+    }
+
+    suspend fun nonContactBarHidden(chatId: Long): Boolean =
+        database.syncState().value(accountId, SyncKeys.nonContactBarHidden(chatId)) != null
+
+    suspend fun hideNonContactBar(chatId: Long) {
+        database.syncState().put(accountId, SyncKeys.nonContactBarHidden(chatId), "1")
+        attempt("hide non-contact bar $chatId") { source.hideNonContactBar(chatId) }
+    }
+
+    suspend fun markUnread(chatIds: Collection<Long>): Int {
+        var failed = 0
+        for (chatId in chatIds) {
+            val ok = attempt("mark unread $chatId") {
+                chats.markChatUnreadLocal(chatId, source.markUnread(chatId))
+            }
+            if (!ok) failed++
         }
         return failed
     }
@@ -169,7 +192,5 @@ class ChatActionsRepository(
 
     companion object {
         private const val TAG = "ChatActions"
-        const val MUTE_OFF = 0L
-        const val MUTE_FOREVER = -1L
     }
 }

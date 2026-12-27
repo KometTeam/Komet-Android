@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.update
 import pw.komet.app.core.database.markDeletedAll
 import pw.komet.app.core.coroutines.surviving
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -64,6 +67,9 @@ class ChatRepository(
     /** CHAT_INFO for the chat's profile; throws on failure. */
     suspend fun chatInfo(chatId: Long) = source.info(chatId)
 
+    suspend fun commonGroups(peerId: Long, marker: String? = null): CommonGroupsPage =
+        source.commonGroups(peerId, marker)
+
     suspend fun sendReadMark(chatId: Long, messageId: Long, time: Long) = readMarks.markRead(chatId, messageId, time)
 
     private val dao = database.chats()
@@ -78,6 +84,7 @@ class ChatRepository(
     private val transientChats = LinkedHashMap<Long, ChatPayload>()
 
     private val writeMutex = Mutex()
+    private val pinVisibilityMutex = Mutex()
     private var paginationJob: Job? = null
     private var membership: Map<String, Set<Long>?> = emptyMap()
     private var presence: Map<String, ContactPresencePayload> = emptyMap()
@@ -442,6 +449,30 @@ class ChatRepository(
         return true
     }
 
+    suspend fun setPinVisible(chatId: Long, pinId: Long, visible: Boolean): Boolean = pinVisibilityMutex.withLock {
+        suspend fun setLocal(show: Boolean) = writeMutex.withLock {
+            var changed = false
+            applyToChat(chatId) { chat ->
+                if (chat.pinnedMessage?.resolvedId?.toLongOrNull() != pinId || chat.hidePinnedMessage != show) return@applyToChat chat
+                changed = true
+                chat.copy(hidePinnedMessage = !show)
+            }
+            changed
+        }
+        if (!setLocal(visible)) return true
+        var accepted = false
+        try {
+            accepted = source.setPinVisible(chatId, visible) == visible
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return false
+        } finally {
+            if (!accepted) withContext(NonCancellable) { setLocal(!visible) }
+        }
+        accepted
+    }
+
     fun payloadFlow(chatId: Long): Flow<ChatPayload?> = snapshot.map { it[chatId] }.distinctUntilChanged()
 
     /**
@@ -451,8 +482,9 @@ class ChatRepository(
      */
     fun metaFlow(chatId: Long): Flow<ChatMeta?> = combine(
         snapshot.map { it[chatId] }.distinctUntilChanged(),
+        archivedPayloads.map { it[chatId] }.distinctUntilChanged(),
         contacts.revision,
-    ) { _, _ -> meta(chatId) }
+    ) { _, _, _ -> meta(chatId) }
         .distinctUntilChanged()
 
     /**
@@ -480,8 +512,11 @@ class ChatRepository(
                 val encoded = ProtocolJson.encodeToJsonElement(ChatPayload.serializer(), current)
                 JsonObject((encoded as? JsonObject).orEmpty() + incoming)
             }
-            val chat = runCatching { ProtocolJson.decodeFromJsonElement(ChatPayload.serializer(), merged) }.getOrNull()
+            val decoded = runCatching { ProtocolJson.decodeFromJsonElement(ChatPayload.serializer(), merged) }.getOrNull()
                 ?: return
+            val chat = if (current != null && current.pinnedMessage?.resolvedId != decoded.pinnedMessage?.resolvedId) {
+                decoded.copy(hidePinnedMessage = false)
+            } else decoded
             if (row == null && chat.type == null) return
             val effect = if (current == null) {
                 if (chat.status == "REMOVED") ChatPushEffect.Ignore else ChatPushEffect.Store
@@ -507,7 +542,7 @@ class ChatRepository(
                     database.messages().clearChatUpTo(accountId, id, effect.upTo)
                     val standing = database.messages().latest(accountId, id, 1).firstOrNull()
                         ?.let(ChatEntityMapper::toMessagePayload)
-                    val cleared = chat.copy(lastMessage = standing, newMessages = null)
+                    val cleared = chat.copy(lastMessage = standing, newMessages = null, markedAsUnread = false)
                     store(listOf(cleared), config = null)
                     cleared
                 }
@@ -548,7 +583,7 @@ class ChatRepository(
             if (last.resolvedId !in messageIds) return
             val standing = database.messages().latest(accountId, chatId, 1).firstOrNull()
                 ?.let(ChatEntityMapper::toMessagePayload)
-            applyToChat(chatId) { it.copy(lastMessage = standing) }
+            applyToChat(chatId) { it.copy(lastMessage = standing, markedAsUnread = standing != null && it.markedAsUnread) }
         }
     }
 
@@ -558,7 +593,11 @@ class ChatRepository(
     }
 
     fun clearLastMessage(chatId: Long) {
-        updateChat(chatId) { it.copy(lastMessage = null, newMessages = null) }
+        updateChat(chatId) { it.copy(lastMessage = null, newMessages = null, markedAsUnread = false) }
+    }
+
+    suspend fun markChatUnreadLocal(chatId: Long, unread: Int?) {
+        writeMutex.withLock { applyToChat(chatId) { it.markedUnread(unread) } }
     }
 
     fun markChatReadLocal(chatId: Long, mark: Long) {
@@ -663,11 +702,17 @@ class ChatRepository(
      * until the next login.
      */
     private fun onMarkPush(push: ServerPush.Mark) {
-        if (push.userId == 0L || push.mark == 0L || push.setAsUnread) return
+        if (push.userId == 0L) return
+        if (push.setAsUnread) {
+            if (push.userId == accountId) updateChat(push.chatId) { it.markedUnread(push.unread) }
+            return
+        }
+        if (push.mark == 0L) return
         if (push.userId == accountId) {
             updateChat(push.chatId) { chat ->
                 val unread = push.unread ?: if ((chat.lastMessage?.resolvedTime ?: 0L) <= push.mark) 0 else null
-                chat.withReadMark(accountId, push.mark).let { if (unread != null) it.copy(newMessages = jsonNumber(unread)) else it }
+                val read = chat.withReadMark(accountId, push.mark, clearUnread = unread == 0)
+                if (unread != null) read.copy(newMessages = jsonNumber(unread)) else read
             }
             return
         }

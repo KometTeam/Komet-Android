@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pw.komet.app.R
@@ -54,6 +55,7 @@ import pw.komet.app.data.chats.ChatPreview
 import pw.komet.app.frontend.LocalAccountSession
 import pw.komet.app.frontend.widgets.LocalShowNotification
 import pw.komet.app.frontend.widgets.LocalShowUndo
+import pw.komet.app.frontend.widgets.Symbols
 
 /** The chat list's multi-select, the original's `_selectedChatIds`: a long press starts it. */
 @Stable
@@ -84,8 +86,22 @@ fun AccountSession.deleteCategory(chatId: Long): DeleteCategory? {
     }
 }
 
+internal enum class ChatReadAction(val icon: Int, val label: Int, val failure: Int) {
+    Read(Symbols.done_all, R.string.chat_preview_mark_read, R.string.chats_mark_read_failed),
+    Unread(Symbols.mark_chat_unread, R.string.msg_actions_mark_unread, R.string.chat_screen_mark_unread_failed);
+
+    companion object {
+        fun forChats(chats: List<ChatPreview>): ChatReadAction? = when {
+            chats.any { it.hasUnread } -> Read
+            chats.isNotEmpty() && chats.all { it.id != 0L && it.lastMessageTime > 0L } -> Unread
+            else -> null
+        }
+    }
+}
+
 @Stable
 class ChatListActions internal constructor(
+    internal val mark: (List<ChatPreview>, ChatReadAction) -> Job,
     val archive: (List<ChatPreview>, Boolean) -> Unit,
     val pin: (List<ChatPreview>, Boolean) -> Unit,
     val mute: (List<ChatPreview>, Boolean) -> Unit,
@@ -100,14 +116,27 @@ fun rememberChatListActions(selection: ChatSelectionState? = null): ChatListActi
     val showNotification = LocalShowNotification.current
     val showUndo = LocalShowUndo.current
     val haptics = LocalView.current
+    val changeMute = rememberMuteAction { selection?.clear() }
     /**
      * The actions run on the account's scope: this composable lives in the selection's action
      * bar, which fades out as the selection clears — its own scope died ~200 ms after the tap and
      * took a pin or a mute still in flight with it.
      */
-    return remember(account, selection) {
+    return remember(account, selection, changeMute) {
         val resources = context.resources
         ChatListActions(
+            mark = { targets, action ->
+                selection?.clear()
+                account.scope.launch {
+                    val failed = when (action) {
+                        ChatReadAction.Read -> account.chatActions.markRead(targets.filter { it.hasUnread }.map { it.id })
+                        ChatReadAction.Unread -> account.chatActions.markUnread(targets.map { it.id })
+                    }
+                    if (failed > 0) withContext(Dispatchers.Main) {
+                        showNotification(resources.getString(action.failure))
+                    }
+                }
+            },
             archive = { targets, archived ->
                 val ids = targets.map { it.id }
                 selection?.clear()
@@ -134,20 +163,7 @@ fun rememberChatListActions(selection: ChatSelectionState? = null): ChatListActi
                 }
             },
             mute = { targets, muted ->
-                val ids = targets.map { it.id }
-                selection?.clear()
-                account.scope.launch(Dispatchers.Main) {
-                    val failed = account.chatActions.setMuted(ids, muted)
-                    if (failed > 0) {
-                        showNotification(
-                            resources.getString(
-                                R.string.chat_list_mute_failed_count,
-                                failed,
-                                resources.getString(R.string.error_generic),
-                            ),
-                        )
-                    }
-                }
+                changeMute(targets.map { it.id }, muted)
             },
             delete = { targets, forAll ->
                 val ids = targets.map { it.id }
@@ -166,7 +182,7 @@ fun rememberChatListActions(selection: ChatSelectionState? = null): ChatListActi
                 )
             },
             readAll = {
-                val unread = account.chats.chats.value.filter { it.unreadCount > 0 }.map { it.id }
+                val unread = account.chats.chats.value.filter { it.hasUnread }.map { it.id }
                 account.scope.launch {
                     val failed = account.chatActions.markRead(unread)
                     val text = if (failed == 0) R.string.chats_all_marked_read else R.string.chats_mark_read_failed

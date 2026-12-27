@@ -11,6 +11,8 @@ import pw.komet.app.backend.protocol.ChatFolderPayload
 import pw.komet.app.backend.protocol.ChatPayload
 import pw.komet.app.backend.protocol.ContentAttachmentPayload
 import pw.komet.app.backend.protocol.ContentMessagePayload
+import pw.komet.app.backend.protocol.ProtocolJson
+import kolibri.sdk.Ksdk
 import pw.komet.app.data.contacts.ContactRef
 
 private const val MY_ID = 1000L
@@ -52,6 +54,41 @@ class ChatListParserTest {
 
     private fun parse(chat: ChatPayload, config: Map<String, ChatConfigPayload> = emptyMap()) =
         ChatListParser.parse(chat, MY_ID, config, emptyMap(), ::contact, now = 1_000L)
+
+    @Test
+    fun aManualMarkSurvivesAZeroCountUntilRead() {
+        val payload = ProtocolJson.decodeFromString(
+            ChatPayload.serializer(), """{"id":7,"newMessages":0,"markedAsUnread":true}""",
+        )
+        val preview = parse(payload)!!.preview
+        assertTrue(preview.markedAsUnread)
+        assertTrue(preview.hasUnread)
+        assertEquals(0, preview.unreadCount)
+        assertTrue(parse(payload.withReadMark(PEER_ID, 500L))!!.preview.hasUnread)
+        assertFalse(parse(payload.withReadMark(MY_ID, 500L, clearUnread = true))!!.preview.hasUnread)
+    }
+
+    @Test
+    fun aHiddenPinStaysInMetaButANewPinShows() {
+        val chat = ProtocolJson.decodeFromString(
+            ChatPayload.serializer(), """{"id":7,"hidePinnedMessage":true,"pinnedMessage":{"id":55,"text":"a"}}""",
+        )
+        fun meta(payload: ChatPayload) = ChatListParser.meta(payload, 7L, MY_ID, ::contact)
+        assertEquals(55L, meta(chat).pinned?.id)
+        assertNull(meta(chat).visiblePin)
+        assertNull(meta(chat.withPinnedMessage(chat.pinnedMessage)).visiblePin)
+        assertEquals(56L, meta(chat.withPinnedMessage(message().copy(id = JsonPrimitive(56)))).visiblePin?.id)
+        assertFalse(meta(chat.withPinnedMessage(null)).hidePinnedMessage)
+    }
+
+    @Test
+    fun muteModesUsePositiveSecondsOnlyForTimedMutes() {
+        assertEquals(MuteRequest(Ksdk.MUTE_FOR, 3_600), MuteDuration.Hour.request(true))
+        assertEquals(MuteRequest(Ksdk.MUTE_FOR, 14_400), MuteDuration.FourHours.request(true))
+        assertEquals(MuteRequest(Ksdk.MUTE_FOR, 86_400), MuteDuration.Day.request(true))
+        assertEquals(MuteRequest(Ksdk.MUTE_FOREVER, 0), MuteDuration.Forever.request(true))
+        for (duration in MuteDuration.entries) assertEquals(MuteRequest(Ksdk.MUTE_OFF, 0), duration.request(false))
+    }
 
     @Test
     fun onlyAChannelWithCommentsEnabledOffersThreads() {
@@ -189,6 +226,7 @@ class ChatListParserTest {
         )
 
         assertTrue(parse(dialog(), config)!!.preview.isMuted)
+        assertFalse(ChatListParser.isMuted(parse(dialog(), config)!!.preview.dontDisturbUntil, 2_000))
         assertFalse(parse(dialog(), expired)!!.preview.isMuted)
         assertTrue(parse(dialog(), forever)!!.preview.isMuted)
     }

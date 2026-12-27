@@ -53,6 +53,8 @@ import pw.komet.app.data.chats.Poll
 import pw.komet.app.data.chats.PollAnswer
 import pw.komet.app.data.contacts.ContactEntry
 import pw.komet.app.frontend.chats.chat.attach.PollDraft
+import pw.komet.app.frontend.chats.info.ContactProfileInfo
+import pw.komet.app.frontend.chats.info.parseContactProfiles
 import pw.komet.app.data.media.PendingAttachment
 import pw.komet.app.data.animoji.Animoji
 import pw.komet.app.data.stickers.Sticker
@@ -106,9 +108,9 @@ class ChatController(
 
     /** The chat row owns the pin, so the bar follows it instead of the message list. */
     val pinned: StateFlow<PinnedMessage?> = account.chats.metaFlow(chatId)
-        .map { it?.pinned }
+        .map { it?.visiblePin }
         .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), meta?.pinned)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), meta?.visiblePin)
 
     var messages by mutableStateOf<List<ChatMessage>>(emptyList())
         private set
@@ -133,6 +135,13 @@ class ChatController(
     /** The country and joining month of a dialog's peer who is not in the address book. */
     var peerCard by mutableStateOf<PeerCard?>(null)
         private set
+    var stranger by mutableStateOf<ContactProfileInfo?>(null)
+        private set
+
+    fun dismissNonContactBar() {
+        stranger = null
+        account.scope.launch { account.chatActions.hideNonContactBar(chatId) }
+    }
 
     /** What is typed, plus where the cursor is: the format menu acts on the selection. */
     var composer by mutableStateOf(TextFieldValue())
@@ -233,8 +242,8 @@ class ChatController(
         viewModelScope.launch {
             Api.authorized.first { it }
             account.chats.resolveUnknownDialog(chatId)
-            val peer = account.chats.meta(chatId)?.takeIf { it.type == "DIALOG" }?.otherId
-                ?.takeIf { it > 0 && it != myId } ?: return@launch
+            val dialog = account.chats.meta(chatId)?.takeIf { it.type == "DIALOG" } ?: return@launch
+            val peer = (dialog.otherId ?: (chatId xor myId)).takeIf { it > 0 && it != myId } ?: return@launch
             fetchPresence(peer)
             loadPeerCard(peer)
         }
@@ -1189,7 +1198,7 @@ class ChatController(
 
     suspend fun togglePin(message: ChatMessage): PinResult {
         val id = message.id.toLongOrNull() ?: return PinResult.Failed
-        val unpinning = pinned.value?.id == id
+        val unpinning = meta?.pinned?.id == id
         val done = account.chats.setPinnedMessage(chatId, if (unpinning) null else id)
         return when {
             !done -> PinResult.Failed
@@ -1419,12 +1428,22 @@ class ChatController(
     }
 
     private suspend fun loadPeerCard(peer: Long) {
-        if (preview || peer in account.contacts.savedContactIds) return
+        if (preview || chatId == 0L || peer in account.contacts.savedContactIds) return
         try {
             if (account.contacts.knownBot(peer) == true) return
             val contact = account.contacts.profiles(listOf(peer)).firstOrNull { it.resolvedId == peer } ?: return
             if ("BOT" in contact.options || peer in account.contacts.savedContactIds) return
             peerCard = PeerCard.of(contact)
+            if (!account.chatActions.nonContactBarHidden(chatId)) {
+                stranger = parseContactProfiles(listOf(contact))[peer]?.takeUnless { it.bot || it.deleted }
+            }
+            viewModelScope.launch {
+                account.contacts.savedIds.first { peer in it }
+                stranger = null
+                peerCard = null
+            }
+            val count = account.chats.commonGroups(peer).groups.size
+            if (count > 0 && peer !in account.contacts.savedContactIds) peerCard = PeerCard.of(contact, count)
         } catch (failure: ApiException) {
             return
         }
@@ -1467,7 +1486,7 @@ class ChatController(
             val last = messageDao.latest(myId, chatId, 1).firstOrNull() ?: return@launch
             val messageId = last.id.toLongOrNull() ?: return@launch
             account.chats.markChatReadLocal(chatId, last.time)
-            runCatching { account.chats.sendReadMark(chatId, messageId, last.time) }
+            surviving("send read mark") { account.chats.sendReadMark(chatId, messageId, last.time) }
         }
     }
 

@@ -45,6 +45,7 @@ fun ArchiveScreen(onBack: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val activities = account.activity.activities.collectAsStateWithLifecycle()
     val selection = remember { ChatSelectionState() }
+    var previewing by remember { mutableStateOf<Long?>(null) }
     var hadChats by remember { mutableStateOf(false) }
     val archiveLocked by AppLock.archive.locked.collectAsStateWithLifecycle()
     val ownIndex = remember { (navigator?.depth ?: 1) - 1 }
@@ -59,6 +60,18 @@ fun ArchiveScreen(onBack: () -> Unit) {
     LaunchedEffect(state.archived.isEmpty(), state.loading) {
         if (state.archived.isNotEmpty()) hadChats = true
         if (hadChats && state.archived.isEmpty()) onBack()
+    }
+
+    fun openChat(chatId: Long) {
+        navigator?.push("Chat") { ChatScreen(chatId = chatId, onBack = { navigator.pop() }) }
+    }
+
+    previewing?.let { chatId ->
+        ChatPreviewCard(
+            chat = state.archived.firstOrNull { it.id == chatId },
+            onOpen = { openChat(chatId) },
+            onDismiss = { previewing = null },
+        )
     }
 
     Box(Modifier.fillMaxSize().background(cs.surface).statusBarsPadding()) {
@@ -78,11 +91,12 @@ fun ArchiveScreen(onBack: () -> Unit) {
                         encrypted = chat.id in state.encryptedChats,
                         selected = chat.id in selection,
                         onLongPress = { selection.toggle(chat.id) },
+                        onAvatarLongPress = if (selection.active) null else ({ previewing = chat.id }),
                     ) {
                         if (selection.active) {
                             selection.toggle(chat.id)
                         } else {
-                            navigator?.push("Chat") { ChatScreen(chatId = chat.id, onBack = { navigator.pop() }) }
+                            openChat(chat.id)
                         }
                     }
                 }

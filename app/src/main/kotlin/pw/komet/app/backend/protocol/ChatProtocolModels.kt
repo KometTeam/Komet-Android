@@ -42,6 +42,8 @@ data class ChatPayload(
     val options: Map<String, JsonElement> = emptyMap(),
     val lastMessage: ContentMessagePayload? = null,
     val pinnedMessage: ContentMessagePayload? = null,
+    val hidePinnedMessage: Boolean = false,
+    val markedAsUnread: Boolean = false,
     val lastEventTime: JsonElement? = null,
     /** When the chat began for this account; clearing the history moves it on (NOTIF_CHAT). */
     val created: JsonElement? = null,
@@ -85,11 +87,20 @@ data class ChatPayload(
     )
 
     fun withPinnedMessage(message: ContentMessagePayload?): ChatPayload =
-        copy(pinnedMessage = message)
+        copy(
+            pinnedMessage = message,
+            hidePinnedMessage = hidePinnedMessage && message != null && message.resolvedId == pinnedMessage?.resolvedId,
+        )
+
+    fun markedUnread(unread: Int?): ChatPayload = copy(
+        markedAsUnread = true,
+        newMessages = unread?.let { jsonNumber(it) } ?: newMessages,
+    )
 
     fun withReadMark(userId: Long, mark: Long, clearUnread: Boolean = false): ChatPayload = copy(
         participants = participants + (userId.toString() to jsonNumber(mark)),
         newMessages = if (clearUnread) jsonNumber(0) else newMessages,
+        markedAsUnread = !clearUnread && markedAsUnread,
     )
 
     companion object {

@@ -58,6 +58,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import kotlinx.coroutines.launch
 import pw.komet.app.R
+import pw.komet.app.data.chats.ChatPreview
 import pw.komet.app.frontend.chats.chat.ChatScreen
 import pw.komet.app.frontend.lock.fillScreen
 import pw.komet.app.frontend.widgets.Haptics
@@ -80,12 +81,17 @@ private const val MOTION_MILLIS = 200
  */
 @Composable
 fun ChatPreviewCard(
-    chatId: Long,
-    hasUnread: Boolean,
+    chat: ChatPreview?,
     onOpen: () -> Unit,
-    onMarkRead: suspend () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    if (chat == null) {
+        LaunchedEffect(Unit) { onDismiss() }
+        return
+    }
+    val actions = rememberChatListActions()
+    val targets = listOf(chat)
+    val readAction = ChatReadAction.forChats(targets)
     val scope = rememberCoroutineScope()
     val appear = remember { Animatable(0f) }
     var leaving by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -136,7 +142,7 @@ fun ChatPreviewCard(
                             .consumeWindowInsets(WindowInsets.systemBars.union(WindowInsets.ime)),
                     ) {
                         CompositionLocalProvider(LocalViewModelStoreOwner provides rememberScreenViewModelStoreOwner()) {
-                            ChatScreen(chatId = chatId, onBack = { close() }, preview = true)
+                            ChatScreen(chatId = chat.id, onBack = { close() }, preview = true)
                         }
                         Box(
                             Modifier
@@ -146,19 +152,19 @@ fun ChatPreviewCard(
                     }
                     Spacer(Modifier.height(12.dp))
                     Row(Modifier.width(width), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (hasUnread) {
+                        if (readAction != null) {
                             PreviewAction(
-                                icon = Symbols.done_all,
-                                label = stringResource(R.string.chat_preview_mark_read),
+                                icon = readAction.icon,
+                                label = stringResource(readAction.label),
                                 background = cs.surfaceContainerHigh,
                                 foreground = cs.onSurface,
                                 busy = marking,
                                 modifier = Modifier.weight(1f),
                             ) {
-                                if (marking) return@PreviewAction
+                                if (marking || leaving != null) return@PreviewAction
                                 marking = true
                                 scope.launch {
-                                    onMarkRead()
+                                    actions.mark(targets, readAction).join()
                                     Haptics.tap(view)
                                     close()
                                 }

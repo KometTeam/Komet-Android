@@ -41,6 +41,7 @@ class ContactRepository(
     private val presence = ConcurrentHashMap<Long, ContactPresence>()
 
     private val _savedContactIds = MutableStateFlow<Set<Long>>(emptySet())
+    val savedIds = _savedContactIds.asStateFlow()
     val savedContactIds: Set<Long> get() = _savedContactIds.value
 
     private val _fetched = MutableStateFlow(false)

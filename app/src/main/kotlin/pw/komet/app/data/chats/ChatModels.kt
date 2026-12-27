@@ -50,7 +50,15 @@ data class ChatPreview(
     val isSavedMessages: Boolean = false,
     val draft: String? = null,
     val ownStatus: OwnStatus? = null,
-)
+    val markedAsUnread: Boolean = false,
+    val dontDisturbUntil: Long = if (isMuted) -1L else 0L,
+) {
+    val hasUnread: Boolean get() = unreadCount > 0 || markedAsUnread
+}
+
+data class CommonGroup(val id: Long, val title: String?, val avatarUrl: String?, val members: Int)
+
+data class CommonGroupsPage(val groups: List<CommonGroup>, val nextMarker: String?)
 
 /** [chatIds] is null for the synthetic "all chats" folder. */
 data class ChatFolder(
@@ -78,7 +86,10 @@ data class ChatMeta(
     val canPin: Boolean = false,
     val lastMentionId: Long = 0L,
     val commentsEnabled: Boolean = false,
-)
+    val hidePinnedMessage: Boolean = false,
+) {
+    val visiblePin: PinnedMessage? get() = if (hidePinnedMessage) null else pinned
+}
 
 const val ALL_CHATS_FOLDER_ID = "all.chat.folder"
 

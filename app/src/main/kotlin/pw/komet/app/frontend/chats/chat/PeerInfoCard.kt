@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -40,13 +41,13 @@ import pw.komet.app.core.config.Countries
  * an incoming call only).
  */
 @Immutable
-data class PeerCard(val country: String?, val registeredAt: Long?) {
+data class PeerCard(val country: String?, val registeredAt: Long?, val commonGroups: Int = 0) {
     companion object {
-        fun of(contact: ContactPayload): PeerCard? {
+        fun of(contact: ContactPayload, commonGroups: Int = 0): PeerCard? {
             val country = contact.country?.trim()?.uppercase()?.takeIf { it.length == 2 && it.all(Char::isLetter) }
             val registered = contact.registrationTime.longValue()?.takeIf { it > 0 }?.let(::millis)
-            if (country == null && registered == null) return null
-            return PeerCard(country, registered)
+            if (country == null && registered == null && commonGroups == 0) return null
+            return PeerCard(country, registered, commonGroups)
         }
 
         /** A time in seconds is taken as such: no account was created before 1973. */
@@ -73,6 +74,11 @@ internal fun PeerInfoCard(name: String, card: PeerCard, modifier: Modifier = Mod
         card.registeredAt?.let { time ->
             val calendar = Calendar.getInstance().apply { timeInMillis = time }
             add(stringResource(R.string.contact_profile_info_registration) to "${months[calendar.get(Calendar.MONTH)]} ${calendar.get(Calendar.YEAR)}")
+        }
+        if (card.commonGroups > 0) {
+            add(stringResource(R.string.peer_common_groups) to pluralStringResource(
+                R.plurals.peer_common_group_count, card.commonGroups, card.commonGroups,
+            ))
         }
     }
     Box(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {

@@ -19,7 +19,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -58,6 +57,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.WeakHashMap
 import pw.komet.app.core.security.AppLock
@@ -206,6 +208,7 @@ private fun ActionMode(
     }
 
     val selected = chats.filter { it.id in selection }
+    val readAction = ChatReadAction.forChats(selected)
     val anyPinned = selected.any { it.isPinned }
     val anyMuted = selected.any { it.isMuted }
     val category = selected.map { account.deleteCategory(it.id) }.distinct().singleOrNull()
@@ -221,9 +224,13 @@ private fun ActionMode(
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ActionItem(Symbols.close, itemModifier.size(54.dp)) { selection.clear() }
-        Spacer(Modifier.width(14.dp))
+        ActionItem(Symbols.close, itemModifier) { selection.clear() }
         RollingCount(lastCount, Modifier.weight(1f))
+        if (readAction != null) {
+            ActionItem(readAction.icon, itemModifier, label = stringResource(readAction.label)) {
+                actions.mark(selected, readAction)
+            }
+        }
         if (!archiveMode) {
             ActionItem(if (anyPinned) Symbols.keep_off else Symbols.keep, itemModifier) {
                 actions.pin(selected, !anyPinned)
@@ -259,7 +266,7 @@ private fun ActionMode(
 }
 
 @Composable
-private fun ActionItem(icon: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun ActionItem(icon: Int, modifier: Modifier = Modifier, label: String? = null, onClick: () -> Unit) {
     Box(
         modifier = modifier
             .width(48.dp)
@@ -268,7 +275,11 @@ private fun ActionItem(icon: Int, modifier: Modifier = Modifier, onClick: () -> 
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        SymbolIcon(icon, color = MaterialTheme.colorScheme.onSurface)
+        SymbolIcon(
+            icon,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = if (label == null) Modifier else Modifier.clearAndSetSemantics { contentDescription = label },
+        )
     }
 }
 
