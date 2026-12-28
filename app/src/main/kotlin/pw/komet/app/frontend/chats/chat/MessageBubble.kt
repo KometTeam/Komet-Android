@@ -1000,9 +1000,13 @@ private fun MessageParagraph(
  * right-to-left paragraph at the end leaves it empty and the time goes below.
  */
 @Composable
-private fun InlineMeta(lastLine: LayoutRef<TextLayoutResult?>, content: @Composable () -> Unit) {
+private fun InlineMeta(
+    lastLine: LayoutRef<TextLayoutResult?>,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
     val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
-    Layout(content) { measurables, constraints ->
+    Layout(content, modifier) { measurables, constraints ->
         val loose = constraints.copy(minWidth = 0)
         val body = measurables[0].measure(loose)
         val meta = measurables[1].measure(loose)
@@ -1125,7 +1129,7 @@ private fun MediaContent(
             targets.paragraphs = remember(caption) { caption.map { TextRegion() } }
             Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                 val lastLine = remember(caption) { LayoutRef<TextLayoutResult?>(null) }
-                InlineMeta(lastLine) {
+                InlineMeta(lastLine, Modifier.fillMaxWidth()) {
                     MessageBody(caption, targets, textColor, italic = false, lastLine = lastLine)
                     TimeAndStatus(message, isMe, dimColor, otherReadTime)
                 }

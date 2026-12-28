@@ -340,7 +340,10 @@ fun AutoplaySurface(clip: AutoplayClip?, enabled: Boolean, modifier: Modifier = 
                 },
                 update = { view -> view.setTransform(coverTransform(view.width, view.height, video)) },
                 onRelease = handle::detach,
-                modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha },
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    this.alpha = alpha
+                    this.clip = true
+                },
             )
         }
     }
