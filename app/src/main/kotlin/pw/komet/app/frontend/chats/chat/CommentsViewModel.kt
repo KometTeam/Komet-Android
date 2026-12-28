@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -27,9 +28,12 @@ import pw.komet.app.core.coroutines.surviving
 import pw.komet.app.data.chats.ChatReactionSettings
 import pw.komet.app.data.chats.CommentRepository
 import pw.komet.app.data.chats.CommentThread
+import pw.komet.app.data.chats.CommentTransfer
 import pw.komet.app.data.chats.MessagePreview
 import pw.komet.app.data.media.CommentMedia
 import pw.komet.app.data.media.PickedMediaStore
+import pw.komet.app.data.media.UploadProgressStore
+import pw.komet.app.data.stickers.Sticker
 
 internal enum class CommentPage { Loading, More, Retry, End }
 
@@ -46,6 +50,9 @@ internal fun ChatMessage.canModerateAuthor(myId: Long) =
 internal class CommentTimeline(private val myId: Long, private val postId: Long) {
     private val rows = mutableMapOf<String, ChatMessage>()
     private val removed = mutableSetOf<String>()
+    private val answered = mutableMapOf<String, String>()
+
+    fun identityOf(message: ChatMessage) = answered[message.id] ?: message.id
 
     fun snapshot(): List<ChatMessage> =
         rows.values.sortedWith(compareBy<ChatMessage> { it.time }.thenBy { it.id })
@@ -58,6 +65,7 @@ internal class CommentTimeline(private val myId: Long, private val postId: Long)
 
     fun remove(id: String) {
         rows.remove(id)
+        answered.remove(id)
         if (id.toLongOrNull() != null) removed += id
     }
 
@@ -80,9 +88,10 @@ internal class CommentTimeline(private val myId: Long, private val postId: Long)
 
     fun merge(payload: ContentMessagePayload, sentCid: Long? = null, history: Map<String, ChatMessage>? = null): Boolean {
         val message = parseChatMessage(payload, commentPostId = postId) ?: return false
-        if (message.id.toLongOrNull() == null) return false
+        if ((message.id.toLongOrNull() ?: 0L) <= 0L) return false
         val cid = sentCid ?: payload.cid.longValue()?.takeIf { message.senderId == myId }
         val pending = cid?.let { rows.remove("temp_$it") }
+        if (pending != null && message.id !in removed) answered[message.id] = pending.id
         when {
             message.status == "REMOVED" -> remove(message.id)
             history != null && rows[message.id] != history[message.id] -> Unit
@@ -92,12 +101,21 @@ internal class CommentTimeline(private val myId: Long, private val postId: Long)
     }
 }
 
+private class CommentAttachmentSend(
+    val cid: Long,
+    val pending: ChatMessage,
+    val author: Boolean?,
+    val picks: List<CommentMedia>,
+    val stickerId: Long? = null,
+)
+
 internal class CommentsViewModel(
     private val thread: CommentThread,
     private val myId: Long,
     private val repository: CommentRepository,
     private val resolve: suspend (Set<Long>) -> Unit,
     private val worker: CoroutineDispatcher = Dispatchers.Default,
+    private val releasePicks: (List<CommentMedia>) -> Unit = PickedMediaStore::releaseCommentMedia,
 ) : ViewModel() {
     private val timeline = CommentTimeline(myId, thread.postId)
     private val events = Channel<CommentNotice>(Channel.BUFFERED)
@@ -115,9 +133,13 @@ internal class CommentsViewModel(
         private set
     var media by mutableStateOf<List<CommentMedia>?>(null)
         private set
-    var sentAttachmentId by mutableStateOf<String?>(null)
+    var pendingAttachmentId by mutableStateOf<String?>(null)
         private set
-    private var mediaCid: Long? = null
+    private val retries = mutableMapOf<String, CommentAttachmentSend>()
+    private val running = mutableMapOf<String, Pair<CommentTransfer, Job>>()
+    private val progress = UploadProgressStore()
+    val uploads = progress.slots
+    fun identityOf(message: ChatMessage) = timeline.identityOf(message)
     var saving by mutableStateOf(false)
         private set
     var asChannel by mutableStateOf<Boolean?>(null)
@@ -193,6 +215,9 @@ internal class CommentsViewModel(
     }
 
     private fun publish() {
+        retries.keys.filter { timeline.get(it) == null }.forEach { id ->
+            retries.remove(id)?.let { releasePicks(it.picks) }
+        }
         messages = timeline.snapshot()
         if (reply?.let { timeline.get(it.id) == null } == true) reply = null
         if (editing?.let { timeline.get(it.id) == null } == true) cancelContext()
@@ -245,62 +270,106 @@ internal class CommentsViewModel(
 
     private fun attach(picks: List<CommentMedia>): Boolean {
         if (saving || editing != null || reply != null || media != null || picks.size !in 1..CommentMedia.MAX_ITEMS) {
-            PickedMediaStore.releaseCommentMedia(picks.filterNot { it in media.orEmpty() })
+            releasePicks(picks.filterNot { it in media.orEmpty() })
             return false
         }
         media = picks
-        mediaCid = nextCid()
         return true
     }
 
-    fun sendSticker(stickerId: Long, ownsChannel: Boolean) {
-        if (stickerId <= 0L || saving || editing != null || reply != null || media != null) return
-        val cid = nextCid()
-        val author = asChannel?.takeIf { ownsChannel || !it }
-        sendAttachment { repository.sendSticker(thread, cid, stickerId, author) }
+    fun sendSticker(sticker: Sticker, ownsChannel: Boolean) {
+        if (sticker.id <= 0L || saving || editing != null || reply != null || media != null) return
+        enqueueAttachment(emptyList(), "", ownsChannel, sticker)
     }
 
-    private fun sendAttachment(send: suspend () -> ContentMessagePayload) {
-        saving = true
-        viewModelScope.launch {
+    private fun enqueueAttachment(picks: List<CommentMedia>, caption: String, ownsChannel: Boolean, sticker: Sticker? = null) {
+        val now = System.currentTimeMillis()
+        val cid = nextCid(now)
+        val author = asChannel?.takeIf { ownsChannel || !it }
+        val pending = pendingChatMessage(
+            cid, myId, caption, now,
+            attachments = if (sticker != null) listOf(pendingSticker(sticker)) else picks.map(::pendingPick),
+            asChannel = author ?: ownsChannel,
+            commentPostId = thread.postId,
+        )
+        pendingAttachmentId = pending.id
+        sendAttachment(CommentAttachmentSend(cid, pending, author, picks, sticker?.id))
+    }
+
+    private fun sendAttachment(send: CommentAttachmentSend) {
+        val pending = send.pending
+        val id = pending.id
+        val cid = send.cid
+        val transfer = CommentTransfer { progress.report(cid, it) }
+        if (send.picks.isNotEmpty()) progress.report(cid, List(send.picks.size) { 0f })
+        timeline.put(pending)
+        publish()
+        var keep = false
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            fun failed(notice: CommentNotice) {
+                if (timeline.get(id) == null) return
+                if (notice == CommentNotice.UnknownDelivery) {
+                    timeline.remove(id)
+                } else {
+                    keep = true
+                    retries[id] = send
+                    timeline.put(pending.copy(status = "error"))
+                }
+                events.trySend(notice)
+            }
             try {
-                val receipt = send()
-                if (!timeline.merge(receipt)) throw ApiException(ApiError.MalformedResponse, unknownDelivery = true)
-                publish()
-                sentAttachmentId = receipt.resolvedId
-                clearMedia()
+                val receipt = if (send.stickerId != null) {
+                    repository.sendSticker(thread, cid, send.stickerId, send.author)
+                } else {
+                    repository.sendMedia(thread, cid, send.picks, pending.text, send.author, transfer)
+                }
+                if (!timeline.merge(receipt, sentCid = cid)) failed(CommentNotice.UnknownDelivery)
             } catch (e: CancellationException) {
                 currentCoroutineContext().ensureActive()
-                events.send(CommentNotice.Failure(ApiError.NotConnected))
+                failed(CommentNotice.Failure(ApiError.NotConnected))
             } catch (e: ApiException) {
                 if (e.unknownDelivery || e.error == ApiError.MalformedResponse) {
-                    clearMedia()
-                    events.send(CommentNotice.UnknownDelivery)
+                    failed(CommentNotice.UnknownDelivery)
                 } else {
-                    events.send(CommentNotice.Failure(e.error))
+                    failed(CommentNotice.Failure(e.error))
                 }
             } catch (_: Exception) {
-                events.send(CommentNotice.Unreadable)
+                failed(CommentNotice.Unreadable)
             } finally {
-                saving = false
+                running.remove(id)
+                publish()
             }
         }
+        if (send.picks.isNotEmpty()) {
+            running[id] = transfer to job
+            job.invokeOnCompletion {
+                progress.clear(cid)
+                if (!keep) releasePicks(send.picks)
+            }
+        }
+        job.start()
     }
 
-    private fun clearMedia() {
-        if (media == null) return
-        releaseMedia()
-        composer = TextFieldValue()
+    fun cancelSend(id: String): Boolean {
+        if (timeline.get(id)?.sending != true) return false
+        val (transfer, job) = running[id] ?: return false
+        if (!transfer.cancel()) return false
+        running.remove(id)
+        timeline.remove(id)
+        job.cancel()
+        publish()
+        return true
     }
 
     private fun releaseMedia() {
-        media?.let(PickedMediaStore::releaseCommentMedia)
+        media?.let(releasePicks)
         media = null
-        mediaCid = null
     }
 
     override fun onCleared() {
         releaseMedia()
+        retries.values.forEach { releasePicks(it.picks) }
+        retries.clear()
     }
 
     fun submit(ownsChannel: Boolean = false) {
@@ -308,9 +377,9 @@ internal class CommentsViewModel(
         val text = composer.text.trim()
         val pick = media
         if (pick != null) {
-            val cid = requireNotNull(mediaCid)
-            val author = asChannel?.takeIf { ownsChannel || !it }
-            sendAttachment { repository.sendMedia(thread, cid, pick, text, author) }
+            media = null
+            composer = TextFieldValue()
+            enqueueAttachment(pick, text, ownsChannel)
             return
         }
         if (text.isEmpty()) return
@@ -356,7 +425,8 @@ internal class CommentsViewModel(
 
     fun retry(id: String) {
         val failed = timeline.get(id)?.takeIf { it.failed } ?: return
-        send(failed.copy(status = "sending"))
+        val attachment = retries.remove(id)
+        if (attachment != null) sendAttachment(attachment) else send(failed.copy(status = "sending"))
     }
 
     fun discard(id: String) {

@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.serialization.json.add
 import pw.komet.app.backend.protocol.ChatPayload
 import pw.komet.app.backend.protocol.ChatReactionsStatePayload
@@ -75,6 +76,12 @@ class ChatAdminRepository(
 
     /** Follows the stored chat, so every answer's `chat` reaches the screens at once. */
     fun rightsFlow(chatId: Long): Flow<ChatAdminRights?> = chats.payloadFlow(chatId).map(::rightsOf).distinctUntilChanged()
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    internal fun commentRightsFlow(chatId: Long): Flow<ChatAdminRights?> = rightsFlow(chatId).mapLatest { stored ->
+        if (stored != null && stored.ownerId > 0L) stored
+        else rightsOf(chats.activeChannel(chatId)) ?: stored
+    }
 
     private fun rightsOf(chat: ChatPayload?): ChatAdminRights? {
         chat ?: return null

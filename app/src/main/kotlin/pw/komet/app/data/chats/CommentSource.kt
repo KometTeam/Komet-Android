@@ -4,6 +4,7 @@ import android.content.Context
 import kolibri.sdk.CommentAuthor
 import kolibri.sdk.Ksdk
 import kolibri.sdk.ParseMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -19,12 +20,35 @@ import pw.komet.app.data.media.PickedMediaStore
 
 data class CommentThread(val chatId: Long, val postId: Long)
 
+class CommentTransfer(val onProgress: (List<Float>) -> Unit) {
+    private var stopped = false
+    private var stopper: (() -> Boolean)? = null
+
+    @Synchronized
+    fun <T> start(create: () -> T, cancel: (T) -> Boolean): T {
+        if (stopped) throw CancellationException()
+        check(stopper == null)
+        val operation = create()
+        stopper = { cancel(operation) }
+        return operation
+    }
+
+    @Synchronized
+    fun cancel(): Boolean {
+        if (stopped || stopper?.invoke() == false) return false
+        stopped = true
+        return true
+    }
+}
+
 interface CommentSource {
     suspend fun counts(chatId: Long, postIds: List<Long>): Map<Long, Int>
     suspend fun subscribe(thread: CommentThread, enabled: Boolean)
     suspend fun history(thread: CommentThread, from: Long, forward: Int): List<ContentMessagePayload>
     suspend fun send(thread: CommentThread, cid: Long, text: String, replyTo: Long?, asChannel: Boolean?): ContentMessagePayload
-    suspend fun sendMedia(thread: CommentThread, cid: Long, media: List<CommentMedia>, caption: String, asChannel: Boolean?): ContentMessagePayload
+    suspend fun sendMedia(
+        thread: CommentThread, cid: Long, media: List<CommentMedia>, caption: String, asChannel: Boolean?, transfer: CommentTransfer,
+    ): ContentMessagePayload
     suspend fun sendSticker(thread: CommentThread, cid: Long, stickerId: Long, asChannel: Boolean?): ContentMessagePayload
     suspend fun edit(thread: CommentThread, id: Long, text: String): ContentMessagePayload
     suspend fun delete(thread: CommentThread, id: Long): Boolean
@@ -78,9 +102,18 @@ class SdkComments(private val sdk: SdkCalls, private val context: Context) : Com
         media: List<CommentMedia>,
         caption: String,
         asChannel: Boolean?,
+        transfer: CommentTransfer,
     ) = PickedMediaStore.withCommentUpload(context, media) { paths ->
         val data = commentMediaData(paths, caption, asChannel)
-        val receipt = sdk.run { messagesCommentSendMedia(thread.chatId, thread.postId, cid, data) }
+        val receipt = sdk.run(
+            operation = {
+                transfer.start(
+                    create = { messagesCommentSendMedia(thread.chatId, thread.postId, cid, data) },
+                    cancel = { it.stopBeforeSend() },
+                )
+            },
+            watch = { reportSendProgress(it, paths.size, transfer.onProgress) },
+        )
         SdkWire.message(receipt.message)
     }
 

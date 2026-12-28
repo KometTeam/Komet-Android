@@ -2,13 +2,17 @@ package pw.komet.app.frontend.chats.chat
 
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -17,6 +21,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import pw.komet.app.backend.ApiError
@@ -28,66 +33,275 @@ import pw.komet.app.backend.protocol.ServerPush
 import pw.komet.app.data.chats.CommentRepository
 import pw.komet.app.data.chats.CommentSource
 import pw.komet.app.data.chats.CommentThread
+import pw.komet.app.data.chats.CommentTransfer
 import pw.komet.app.data.media.CommentMedia
+import pw.komet.app.data.stickers.Sticker
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CommentsViewModelTest {
     private val thread = CommentThread(-7L, 123L)
+    private val album = listOf(
+        CommentMedia("content://gallery/1", CommentMedia.Kind.Photo, "1.jpg"),
+        CommentMedia("file:///picks/2.mp4", CommentMedia.Kind.Video, "2.mp4"),
+    )
+    private val document = CommentMedia("content://documents/a", CommentMedia.Kind.File, "a.txt", size = 1234L)
+    private val sticker = Sticker(8L, "https://example.test/8", "https://example.test/8.json", null, 100, 100, emptyList())
 
-    @Test
-    fun mediaAndStickersRespectTheAuthorAndOnlyExplicitFailedMediaRetriesReuseTheId() = runTest {
+    private fun attachmentTest(
+        check: suspend TestScope.(CommentsViewModel, FakeComments, List<List<CommentMedia>>) -> Unit,
+    ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         val source = FakeComments()
-        val repository = CommentRepository(backgroundScope, source, MutableStateFlow(false), MutableSharedFlow())
-        val model = CommentsViewModel(thread, 1, repository, {}, dispatcher)
+        val repository = CommentRepository(backgroundScope, source, MutableStateFlow(false), source.pushes)
+        val released = mutableListOf<List<CommentMedia>>()
+        val model = CommentsViewModel(thread, 1, repository, {}, dispatcher) { released += it }
         try {
-            val pick = CommentMedia("content://gallery/1", CommentMedia.Kind.Photo, "1.jpg")
-            val album = listOf(pick, CommentMedia("content://gallery/2", CommentMedia.Kind.Video, "2.mp4"))
-            model.writeAs(false)
-            source.sendFailure = ApiException(ApiError.NotConnected)
-            model.sendGallery(album, " caption ", ownsChannel = true)
-            model.submit(true)
-            model.sendSticker(8L, true)
-            assertTrue(model.saving)
-            runCurrent()
-            assertEquals(album, model.media)
-            assertEquals(listOf(album), source.albums)
-            assertEquals(CommentNotice.Failure(ApiError.NotConnected), model.notices.first())
-            source.sendFailure = null
-            model.submit(true)
-            runCurrent()
-            assertEquals(2, source.uploads.size)
-            assertEquals(listOf(album, album), source.albums)
-            assertEquals(source.uploads.first(), source.uploads.last())
-            assertEquals(false, source.uploads.last().second)
-            assertEquals("caption", model.messages.single().text)
-            assertEquals("https://example.test/1.jpg", model.messages.single().media.single().url)
-            assertNull(model.media)
-            assertTrue(model.composer.text.isEmpty())
-            model.writeAs(true)
-            model.change(TextFieldValue("draft"))
-            model.sendSticker(8L, true)
-            model.sendSticker(8L, true)
-            runCurrent()
-            assertEquals(listOf(8L to true), source.stickers)
-            assertEquals("8", model.messages.last().sticker?.stickerId)
-            assertEquals("draft", model.composer.text)
-            model.attachDocument(CommentMedia("content://documents/a", CommentMedia.Kind.File, "a.txt"))
-            source.sendFailure = ApiException(ApiError.Timeout, unknownDelivery = true)
-            model.submit(true)
-            runCurrent()
-            assertEquals(CommentNotice.UnknownDelivery, model.notices.first())
-            model.submit(true)
-            runCurrent()
-            assertNull(model.media)
-            assertEquals(3, source.uploads.size)
-            assertEquals(true, source.uploads.last().second)
-            assertTrue(source.sends.isEmpty())
+            check(model, source, released)
         } finally {
             model.viewModelScope.cancel()
+            runCurrent()
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun theOwnersDefaultSignsPendingVideoAndTextAsTheChannelAndAnExplicitPersonalChoiceStaysPersonal() =
+        attachmentTest { model, _, _ ->
+            val video = listOf(album.last())
+            model.sendGallery(video, "clip", ownsChannel = true)
+            model.change(TextFieldValue("text"))
+            model.submit(ownsChannel = true)
+            model.writeAs(false)
+            model.sendGallery(video, "personal clip", ownsChannel = true)
+            model.change(TextFieldValue("personal text"))
+            model.submit(ownsChannel = true)
+            val items = buildItems(model.messages, 0, emptyList(), model::identityOf).filterIsInstance<MessageItem>()
+            assertEquals(4, items.size)
+            assertTrue(items.all { it.message.sending && it.message.senderId == 1L })
+            assertEquals(
+                mapOf("clip" to true, "text" to true, "personal clip" to false, "personal text" to false),
+                items.associate { it.message.text to it.message.asChannel },
+            )
+        }
+
+    @Test
+    fun localAlbumAppearsBeforeUploadAndTheReceiptKeepsItsKeyAndTheNextDraft() = attachmentTest { model, source, released ->
+        val answer = CompletableDeferred<Unit>()
+        source.upload = {
+            it.onProgress(listOf(0.35f, 0.35f))
+            answer.await()
+        }
+        model.writeAs(false)
+        model.sendGallery(album, " caption ", ownsChannel = true)
+        val pending = model.messages.single()
+        val cid = requireNotNull(pendingCid(pending))
+        assertTrue(pending.sending)
+        assertFalse(pending.asChannel)
+        assertEquals(1L, pending.senderId)
+        assertEquals("caption", pending.text)
+        assertEquals(listOf(MediaKind.PHOTO, MediaKind.VIDEO), pending.media.map { it.kind })
+        assertEquals(album.map { it.uri }, pending.media.map { it.url })
+        assertEquals(pending.id, model.pendingAttachmentId)
+        assertEquals(listOf(0f, 0f), model.uploads.value[cid])
+        assertFalse(model.saving)
+        assertNull(model.media)
+        assertTrue(model.composer.text.isEmpty())
+        assertTrue(source.uploads.isEmpty())
+        fun key() = buildItems(model.messages, 0, emptyList(), model::identityOf).filterIsInstance<MessageItem>().single().key
+        val key = key()
+        model.change(TextFieldValue("next"))
+        runCurrent()
+        assertEquals(listOf(0.35f, 0.35f), model.uploads.value[cid])
+        assertTrue(released.isEmpty())
+        answer.complete(Unit)
+        runCurrent()
+        assertEquals(cid to false, source.uploads.single())
+        assertEquals("52", model.messages.single().id)
+        assertEquals(key, key())
+        assertEquals("https://example.test/1.jpg", model.messages.single().media.single().url)
+        assertEquals("next", model.composer.text)
+        assertTrue(model.uploads.value.isEmpty())
+        assertEquals(listOf(album), released)
+    }
+
+    @Test
+    fun definiteFailureKeepsTheAlbumForOneManualRetryWithItsOriginalAuthorAndCid() = attachmentTest { model, source, released ->
+        model.writeAs(false)
+        source.sendFailure = ApiException(ApiError.NotConnected)
+        model.sendGallery(album, " caption ", ownsChannel = true)
+        runCurrent()
+        val failed = model.messages.single()
+        assertTrue(failed.failed)
+        assertEquals(album.map { it.uri }, failed.media.map { it.url })
+        assertTrue(model.uploads.value.isEmpty())
+        assertTrue(released.isEmpty())
+        assertEquals(CommentNotice.Failure(ApiError.NotConnected), model.notices.first())
+        model.writeAs(true)
+        source.sendFailure = null
+        model.retry(failed.id)
+        model.retry(failed.id)
+        assertTrue(model.messages.single().sending)
+        runCurrent()
+        assertEquals(listOf(album, album), source.albums)
+        assertEquals(source.uploads.first(), source.uploads.last())
+        assertEquals(false, source.uploads.last().second)
+        assertEquals("caption", model.messages.single().text)
+        assertEquals(failed.id, model.identityOf(model.messages.single()))
+        assertEquals(listOf(album), released)
+        assertTrue(source.sends.isEmpty())
+    }
+
+    @Test
+    fun unknownDeliveryDropsTheFileAndDoesNotOfferRetry() = attachmentTest { model, source, released ->
+        model.writeAs(true)
+        model.change(TextFieldValue("document"))
+        model.attachDocument(document)
+        source.sendFailure = ApiException(ApiError.Timeout, unknownDelivery = true)
+        model.submit(true)
+        val pending = model.messages.single()
+        assertTrue(pending.asChannel)
+        assertEquals("document", pending.text)
+        assertEquals("a.txt", pending.file?.name)
+        assertEquals(1234L, pending.file?.size)
+        assertNull(model.media)
+        assertTrue(model.composer.text.isEmpty())
+        runCurrent()
+        assertEquals(CommentNotice.UnknownDelivery, model.notices.first())
+        assertTrue(model.messages.isEmpty())
+        model.retry(pending.id)
+        model.submit(true)
+        runCurrent()
+        assertEquals(true, source.uploads.single().second)
+        assertEquals(listOf(listOf(document)), released)
+        assertTrue(model.uploads.value.isEmpty())
+        assertTrue(source.sends.isEmpty())
+    }
+
+    @Test
+    fun discardReleasesOnlyTheFailedSendNotTheNextPick() = attachmentTest { model, source, released ->
+        source.sendFailure = ApiException(ApiError.NotConnected)
+        model.sendGallery(album, "", false)
+        model.attachDocument(document)
+        runCurrent()
+        val failed = model.messages.single()
+        model.discard(failed.id)
+        model.discard(failed.id)
+        model.retry(failed.id)
+        runCurrent()
+        assertEquals(listOf(album), released)
+        assertEquals(listOf(document), model.media)
+        assertTrue(model.messages.isEmpty())
+        assertEquals(1, source.uploads.size)
+    }
+
+    @Test
+    fun stickerShowsAtOnceAndRetriesAsAStickerWithoutStealingTheDraft() = attachmentTest { model, source, _ ->
+        model.writeAs(true)
+        model.change(TextFieldValue("draft"))
+        source.sendFailure = ApiException(ApiError.NotConnected)
+        model.sendSticker(sticker, true)
+        val pending = model.messages.single()
+        assertTrue(pending.sending && pending.asChannel)
+        assertEquals(sticker.url, pending.sticker?.url)
+        assertEquals(sticker.lottieUrl, pending.sticker?.lottieUrl)
+        assertTrue(model.uploads.value.isEmpty())
+        runCurrent()
+        assertTrue(model.messages.single().failed)
+        source.sendFailure = null
+        model.retry(pending.id)
+        runCurrent()
+        assertEquals(listOf(8L to true, 8L to true), source.stickers)
+        assertEquals("8", model.messages.single().sticker?.stickerId)
+        assertEquals(pending.id, model.identityOf(model.messages.single()))
+        assertEquals("draft", model.composer.text)
+        assertTrue(source.sends.isEmpty())
+    }
+
+    @Test
+    fun cancellationBeforeStartNeverCreatesAnOperation() = attachmentTest { model, source, released ->
+        model.sendGallery(album, "", false)
+        val id = model.messages.single().id
+        assertTrue(model.cancelSend(id))
+        assertFalse(model.cancelSend(id))
+        runCurrent()
+        assertTrue(model.messages.isEmpty())
+        assertTrue(source.uploads.isEmpty())
+        assertTrue(model.uploads.value.isEmpty())
+        assertEquals(listOf(album), released)
+        val transfer = CommentTransfer {}
+        assertTrue(transfer.cancel())
+        assertThrows(CancellationException::class.java) {
+            transfer.start({ error("must not create") }, { true })
+        }
+    }
+
+    @Test
+    fun acceptedCancellationDropsOnlyItsOwnUploadAndWaitsForCleanup() = attachmentTest { model, source, released ->
+        var stopped = 0
+        var cleaned = false
+        source.upload = { transfer ->
+            transfer.start({ Unit }, { stopped++; true })
+            try {
+                awaitCancellation()
+            } finally {
+                cleaned = true
+            }
+        }
+        model.sendGallery(album, "", false)
+        val id = model.messages.single().id
+        model.attachDocument(document)
+        model.submit()
+        runCurrent()
+        assertEquals(2, model.uploads.value.size)
+        assertTrue(model.cancelSend(id))
+        assertFalse(model.cancelSend(id))
+        assertEquals("a.txt", model.messages.single().file?.name)
+        runCurrent()
+        assertTrue(cleaned)
+        assertEquals(1, stopped)
+        assertEquals(listOf(album), released)
+        assertEquals(setOf(pendingCid(model.messages.single())), model.uploads.value.keys)
+    }
+
+    @Test
+    fun refusedCancellationKeepsTheRowUntilTheServerAnswers() = attachmentTest { model, source, released ->
+        val answer = CompletableDeferred<Unit>()
+        source.upload = { transfer ->
+            transfer.start({ Unit }, { false })
+            answer.await()
+        }
+        model.sendGallery(album, "", false)
+        runCurrent()
+        val pending = model.messages.single()
+        assertFalse(model.cancelSend(pending.id))
+        assertEquals(pending, model.messages.single())
+        assertTrue(released.isEmpty())
+        answer.complete(Unit)
+        runCurrent()
+        assertEquals("52", model.messages.single().id)
+        assertEquals(listOf(album), released)
+    }
+
+    @Test
+    fun anEchoBeforeAFailedReceiptConfirmsTheRowWithoutRetryOrDuplicate() = attachmentTest { model, source, released ->
+        val answer = CompletableDeferred<Unit>()
+        source.upload = { answer.await() }
+        source.sendFailure = ApiException(ApiError.Timeout, unknownDelivery = true)
+        model.start()
+        model.sendGallery(album, "", false)
+        runCurrent()
+        val pending = model.messages.single()
+        val echo = row(52).copy(sender = JsonPrimitive(1), cid = JsonPrimitive(source.uploads.single().first))
+        source.pushes.emit(ServerPush.Comment(-7, 123, echo))
+        runCurrent()
+        assertEquals("52", model.messages.single().id)
+        assertEquals(pending.id, model.identityOf(model.messages.single()))
+        assertFalse(model.cancelSend(pending.id))
+        answer.complete(Unit)
+        runCurrent()
+        assertEquals("52", model.messages.single().id)
+        assertEquals(listOf(album), released)
     }
 
     @Test
@@ -239,6 +453,8 @@ class CommentsViewModelTest {
     }
 
     private inner class FakeComments : CommentSource {
+        val pushes = MutableSharedFlow<ServerPush>()
+        var upload: suspend (CommentTransfer) -> Unit = {}
         val pages = mutableListOf<Long>()
         val subscriptions = mutableListOf<Boolean>()
         val sends = mutableListOf<Pair<Long, Long?>>()
@@ -271,10 +487,12 @@ class CommentsViewModelTest {
 
         override suspend fun sendMedia(
             thread: CommentThread, cid: Long, media: List<CommentMedia>, caption: String, asChannel: Boolean?,
+            transfer: CommentTransfer,
         ): ContentMessagePayload {
             assertEquals(this@CommentsViewModelTest.thread, thread)
             uploads += cid to asChannel
             albums += media
+            upload(transfer)
             sendFailure?.let { throw it }
             return row(52).copy(
                 sender = JsonPrimitive(1), text = caption,
@@ -286,6 +504,7 @@ class CommentsViewModelTest {
             thread: CommentThread, cid: Long, stickerId: Long, asChannel: Boolean?,
         ): ContentMessagePayload {
             stickers += stickerId to asChannel
+            sendFailure?.let { throw it }
             return row(53).copy(
                 sender = JsonPrimitive(1), text = "",
                 attaches = listOf(ContentAttachmentPayload(type = "STICKER", stickerId = JsonPrimitive(stickerId), url = "https://example.test/8")),

@@ -49,8 +49,6 @@ import pw.komet.app.backend.session.AccountSession
 import pw.komet.app.core.database.MessageEntity
 import pw.komet.app.core.database.OutboxEntity
 import pw.komet.app.data.media.AttachmentBatches
-import pw.komet.app.data.chats.Poll
-import pw.komet.app.data.chats.PollAnswer
 import pw.komet.app.data.contacts.ContactEntry
 import pw.komet.app.frontend.chats.chat.attach.PollDraft
 import pw.komet.app.frontend.chats.info.ContactProfileInfo
@@ -404,89 +402,14 @@ class ChatController(
         }
     }
 
-    private fun pendingMessage(entry: OutboxEntity) = ChatMessage(
-        id = "$PENDING_PREFIX${entry.cid}",
+    private fun pendingMessage(entry: OutboxEntity) = pendingChatMessage(
+        cid = entry.cid,
         senderId = myId,
         text = entry.text,
         time = entry.createdAt,
-        status = if (entry.failed) "error" else "sending",
-        attachPreview = null,
-        control = null,
-        reply = null,
-        forwarded = null,
-        media = decodeAttachments(entry.attachments)
-            .filter { it.kind in PENDING_MEDIA_KINDS }
-            .map(::pendingMedia),
-        file = decodeAttachments(entry.attachments)
-            .firstOrNull { it.kind == PendingAttachmentKind.FILE }
-            ?.let { FileAttach(fileId = 0L, name = it.name, size = it.size) },
-        voice = decodeAttachments(entry.attachments)
-            .firstOrNull { it.kind == PendingAttachmentKind.VOICE }
-            ?.let { VoiceAttach(audioId = 0L, url = null, durationMs = it.durationMs, wave = it.wave) },
-        sticker = decodeAttachments(entry.attachments)
-            .firstOrNull { it.kind == PendingAttachmentKind.STICKER }
-            ?.let { StickerAttach(url = it.uri, lottieUrl = it.lottieUrl, stickerId = it.stickerId.toString()) },
-        poll = decodeAttachments(entry.attachments)
-            .firstOrNull { it.kind == PendingAttachmentKind.POLL }
-            ?.let(::pendingPoll),
-        contact = decodeAttachments(entry.attachments)
-            .firstOrNull { it.kind == PendingAttachmentKind.CONTACT }
-            ?.let {
-                ContactCardAttach(
-                    contactId = it.contactId,
-                    firstName = null,
-                    lastName = null,
-                    name = it.name,
-                    phone = null,
-                    photoUrl = it.uri.ifEmpty { null },
-                )
-            },
-        location = decodeAttachments(entry.attachments)
-            .firstOrNull { it.kind == PendingAttachmentKind.LOCATION }
-            ?.let { LocationAttach(it.latitude, it.longitude, it.zoom, title = null, address = null) },
+        failed = entry.failed,
+        attachments = decodeAttachments(entry.attachments),
     )
-
-    private fun pendingPoll(attachment: PendingAttachment) = PollAttach(
-        pollId = 0L,
-        title = attachment.name,
-        draft = Poll(
-            pollId = 0L,
-            title = attachment.name,
-            settings = attachment.pollSettings,
-            answers = attachment.pollAnswers.mapIndexed { index, text -> PollAnswer(index.toLong(), text) },
-        ),
-    )
-
-    /**
-     * The picker's own address is what the tile draws from, so the photo is on screen
-     * before a byte of it has been uploaded.
-     */
-    private fun pendingMedia(attachment: PendingAttachment) = when (attachment.kind) {
-        PendingAttachmentKind.VIDEO, PendingAttachmentKind.VIDEO_NOTE -> MediaAttach(
-            kind = MediaKind.VIDEO,
-            url = null,
-            previewBytes = null,
-            width = attachment.width,
-            height = attachment.height,
-            videoId = 0L,
-            videoToken = null,
-            thumbnailUrl = attachment.thumbnailUri,
-            durationMs = attachment.durationMs,
-            isNote = attachment.kind == PendingAttachmentKind.VIDEO_NOTE,
-        )
-        else -> MediaAttach(
-            kind = MediaKind.PHOTO,
-            url = attachment.uri,
-            previewBytes = null,
-            width = attachment.width,
-            height = attachment.height,
-            videoId = 0L,
-            videoToken = null,
-            thumbnailUrl = null,
-            durationMs = 0L,
-            isNote = false,
-        )
-    }
 
     /** How far a queued send has got, per attached file; empty once it is answered. */
     fun uploadProgress(message: ChatMessage): List<Float>? =
@@ -1054,21 +977,7 @@ class ChatController(
      * and no reply. The original has no sticker encryption either — it is the server's picture.
      */
     fun sendSticker(sticker: Sticker) {
-        outbox.enqueue(
-            chatId,
-            "",
-            attachments = listOf(
-                PendingAttachment(
-                    kind = PendingAttachmentKind.STICKER,
-                    uri = sticker.url,
-                    name = sticker.id.toString(),
-                    width = sticker.width ?: 0,
-                    height = sticker.height ?: 0,
-                    stickerId = sticker.id,
-                    lottieUrl = sticker.lottieUrl,
-                ),
-            ),
-        )
+        outbox.enqueue(chatId, "", attachments = listOf(pendingSticker(sticker)))
     }
 
     /**
@@ -1283,11 +1192,6 @@ class ChatController(
     /** Stops a send whose files are still going up; false once it is past that point. */
     fun cancelSend(message: ChatMessage): Boolean =
         pendingCid(message)?.let(outbox::cancel) ?: false
-
-    private fun pendingCid(message: ChatMessage): Long? = message.id
-        .takeIf { it.startsWith(PENDING_PREFIX) }
-        ?.removePrefix(PENDING_PREFIX)
-        ?.toLongOrNull()
 
     /** Room replaces on (accountId, id), so history, pushes and echoes cannot duplicate. */
     private suspend fun store(rows: List<ContentMessagePayload>) = withContext(Dispatchers.Default) {
@@ -1504,11 +1408,6 @@ class ChatController(
 
     companion object {
         const val PENDING_PREFIX = "temp_"
-        private val PENDING_MEDIA_KINDS = setOf(
-            PendingAttachmentKind.PHOTO,
-            PendingAttachmentKind.VIDEO,
-            PendingAttachmentKind.VIDEO_NOTE,
-        )
         private const val INITIAL_PAGE = 50
         private const val LOCATION_ZOOM = 15.0
         private const val PAGE = 30

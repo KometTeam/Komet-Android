@@ -67,6 +67,10 @@ class ChatRepository(
     /** CHAT_INFO for the chat's profile; throws on failure. */
     suspend fun chatInfo(chatId: Long) = source.info(chatId)
 
+    internal suspend fun activeChannel(chatId: Long): ChatPayload? =
+        surviving("channel ownership") { source.chat(chatId) }
+            ?.takeIf { it.resolvedId == chatId && it.type == "CHANNEL" && it.status == "ACTIVE" }
+
     suspend fun commonGroups(peerId: Long, marker: String? = null): CommonGroupsPage =
         source.commonGroups(peerId, marker)
 
@@ -473,7 +477,9 @@ class ChatRepository(
         accepted
     }
 
-    fun payloadFlow(chatId: Long): Flow<ChatPayload?> = snapshot.map { it[chatId] }.distinctUntilChanged()
+    fun payloadFlow(chatId: Long): Flow<ChatPayload?> = combine(snapshot, archivedPayloads) { listed, archived ->
+        listed[chatId] ?: archived[chatId]
+    }.distinctUntilChanged()
 
     /**
      * The chat's meta as it changes — and as its people become known: a dialog's title and picture

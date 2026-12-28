@@ -8,6 +8,7 @@ import kolibri.sdk.Operation
 import kolibri.sdk.SendCancel
 import kolibri.sdk.SendReceipt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import pw.komet.app.backend.ApiError
@@ -53,10 +54,10 @@ class SdkOutboxDelivery(
                 sdk.run(
                     operation = {
                         messagesSendDraft(Ksdk.SEND_TARGET_CHAT, message.chatId, abs(message.cid), draft(message, attachments, paths)).also { operation ->
-                            gate.stopWith { runCatching { operation.cancelSend() == SendCancel.BEFORE_SEND }.getOrDefault(false) }
+                            gate.stopWith { operation.stopBeforeSend() }
                         }
                     },
-                    watch = if (files.isEmpty()) null else { operation -> report(operation, files.size, onProgress) },
+                    watch = if (files.isEmpty()) null else { operation -> reportSendProgress(operation, files.size, onProgress) },
                 )
             }
             return SdkWire.decode(receipt.message.rawMsgpackHex, ContentMessagePayload.serializer())
@@ -91,18 +92,22 @@ class SdkOutboxDelivery(
         PendingAttachmentKind.STORY_REPLY -> throw ApiException(ApiError.Rejected("unsupported_attachment"))
     }
 
-    /** The SDK counts the whole message, so each file is shown at the message's share. */
-    private suspend fun kotlinx.coroutines.CoroutineScope.report(operation: Operation<SendReceipt>, count: Int, onProgress: (List<Float>) -> Unit) {
-        while (isActive && !operation.isDone()) {
-            val (sent, total) = runCatching { operation.progress() }.getOrNull() ?: return
-            if (total != null && total > 0) onProgress(List(count) { (sent.toFloat() / total).coerceIn(0f, 1f) })
-            delay(PROGRESS_MILLIS)
-        }
-    }
-
     private fun wave(bars: List<Int>): ByteArray = ByteArray(VoiceWave.BARS) { (bars.getOrNull(it) ?: 0).toByte() }
+}
 
-    private companion object {
-        const val PROGRESS_MILLIS = 100L
+internal fun Operation<SendReceipt>.stopBeforeSend(): Boolean =
+    runCatching { cancelSend() == SendCancel.BEFORE_SEND }.getOrDefault(false)
+
+internal suspend fun CoroutineScope.reportSendProgress(
+    operation: Operation<SendReceipt>,
+    count: Int,
+    onProgress: (List<Float>) -> Unit,
+) {
+    while (isActive && !operation.isDone()) {
+        val (sent, total) = runCatching { operation.progress() }.getOrNull() ?: return
+        if (total != null && total > 0) onProgress(List(count) { (sent.toFloat() / total).coerceIn(0f, 1f) })
+        delay(PROGRESS_MILLIS)
     }
 }
+
+private const val PROGRESS_MILLIS = 100L

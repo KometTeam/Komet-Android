@@ -53,6 +53,7 @@ import pw.komet.app.data.downloads.FileDownloads
 import kotlin.math.roundToInt
 import pw.komet.app.frontend.widgets.SymbolIcon
 import pw.komet.app.frontend.widgets.Symbols
+import pw.komet.app.frontend.widgets.UploadProgressOverlay
 import pw.komet.app.ui.format.formatBytes
 
 /**
@@ -81,6 +82,8 @@ internal fun FileContent(
     dimColor: Color,
     otherReadTime: Long,
     uploadProgress: Float?,
+    onCancelUpload: ((ChatMessage) -> Unit)?,
+    onFailedTap: (ChatMessage) -> Unit,
     onSenderTap: (Long) -> Unit,
     onDownload: (ChatMessage, FileAttach) -> Unit,
     onLongPress: (Offset) -> Unit,
@@ -126,6 +129,7 @@ internal fun FileContent(
             .width(IntrinsicSize.Max)
             .tapWithBounds(onLongPress) {
                 when {
+                    message.failed -> onFailedTap(message)
                     !sealedPhoto || photo == EncryptedPhotoView.Plain -> if (available && progress == null) onDownload(message, file)
                     photo is EncryptedPhotoView.Decrypted -> viewing = photo.bitmap
                     photo == EncryptedPhotoView.WrongKey -> showNotification(wrongKey)
@@ -145,17 +149,29 @@ internal fun FileContent(
             SealedPhotoPreview(photo, if (isMe) tint else cs.surfaceContainerHighest, dimColor)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (isMe) tint else cs.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (uploadProgress == null) {
-                    SymbolIcon(if (DownloadKind.of(file.name) == DownloadKind.AUDIO) Symbols.audio_file else Symbols.description, color = accent, size = 20.dp)
-                } else {
-                    FileUploadRing(uploadProgress, accent)
+            if (message.sending && onCancelUpload != null) {
+                val fraction = uploadProgress ?: 0f
+                UploadProgressOverlay(
+                    fraction,
+                    Modifier.size(48.dp).clip(CircleShape).clickable(
+                        enabled = fraction < 1f,
+                        onClickLabel = stringResource(R.string.chat_info_action_cancel),
+                    ) { onCancelUpload(message) },
+                    cancellable = true,
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isMe) tint else cs.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (uploadProgress == null) {
+                        SymbolIcon(if (DownloadKind.of(file.name) == DownloadKind.AUDIO) Symbols.audio_file else Symbols.description, color = accent, size = 20.dp)
+                    } else {
+                        FileUploadRing(uploadProgress, accent)
+                    }
                 }
             }
             Spacer(Modifier.width(10.dp))
@@ -193,6 +209,9 @@ internal fun FileContent(
                     }
                 }
             }
+        }
+        if (message.text.isNotEmpty() && file.commentPostId != null) {
+            Text(message.text, Modifier.padding(top = 6.dp), color = textColor, style = MaterialTheme.typography.bodyLarge)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TimeAndStatus(message, isMe, dimColor, otherReadTime)

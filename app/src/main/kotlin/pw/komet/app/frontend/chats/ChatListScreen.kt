@@ -151,7 +151,7 @@ import pw.komet.app.frontend.widgets.LocalScreenNavigator
 import pw.komet.app.frontend.widgets.LocalScreenHidden
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import pw.komet.app.frontend.widgets.StatusTicks
+import pw.komet.app.frontend.widgets.DeliveryStatusIcon
 import pw.komet.app.frontend.widgets.SymbolIcon
 import pw.komet.app.frontend.widgets.Symbols
 import pw.komet.app.frontend.widgets.LocalShowNotification
@@ -1185,9 +1185,9 @@ private fun PreviewLine(
 private fun OwnStatusIcon(status: OwnStatus) {
     val cs = MaterialTheme.colorScheme
     when (status) {
-        OwnStatus.SENDING -> SymbolIcon(Symbols.schedule, color = cs.outline, size = 16.dp, fill = true, modifier = Modifier.padding(start = 6.dp))
         OwnStatus.ERROR -> SymbolIcon(Symbols.error, color = Color(0xFFFF5252), size = 16.dp, fill = true, modifier = Modifier.padding(start = 6.dp))
-        OwnStatus.READ, OwnStatus.SENT -> StatusTicks(
+        OwnStatus.SENDING, OwnStatus.READ, OwnStatus.SENT -> DeliveryStatusIcon(
+            sending = status == OwnStatus.SENDING,
             double = status == OwnStatus.READ,
             color = if (status == OwnStatus.READ) cs.primary else cs.outline,
             size = 18.dp,

@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +79,7 @@ import pw.komet.app.R
 import pw.komet.app.backend.text
 import pw.komet.app.data.chats.CommentThread
 import pw.komet.app.data.media.CommentMedia
+import pw.komet.app.data.stickers.Sticker
 import pw.komet.app.frontend.LocalAccountSession
 import pw.komet.app.frontend.chats.chat.autoplay.LocalInlineAutoplay
 import pw.komet.app.frontend.chats.chat.autoplay.rememberInlineAutoplay
@@ -139,7 +141,7 @@ internal fun CommentsScreen(
             notify(text)
         }
     }
-    val rights by remember(account, chatId) { account.chatAdmin.rightsFlow(chatId) }
+    val rights by remember(account, chatId) { account.chatAdmin.commentRightsFlow(chatId) }
         .collectAsStateWithLifecycle(account.chatAdmin.rightsOf(chatId))
     val reactions by account.animoji.animojis.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -148,26 +150,26 @@ internal fun CommentsScreen(
     val cs = MaterialTheme.colorScheme
     val list = rememberLazyListState()
     val viewport = remember { LayoutRef(Rect.Zero) }
-    val items = remember(model.messages) { buildItems(model.messages, 0L, emptyList()) }
-    val sentId = model.sentAttachmentId
-    val lastShown = remember(model) { LayoutRef(sentId) }
-    LaunchedEffect(sentId) {
-        if (sentId == null || sentId == lastShown.value) return@LaunchedEffect
-        lastShown.value = sentId
-        val index = items.indexOfFirst { it is MessageItem && it.message.id == sentId }
-        if (index >= 0) list.requestScrollToItem(index + 1)
-    }
+    val items = remember(model, model.messages) { buildItems(model.messages, 0L, emptyList(), model::identityOf) }
+    val uploads by model.uploads.collectAsStateWithLifecycle()
+    val pendingId = model.pendingAttachmentId
+    val lastShown = remember(model) { LayoutRef(pendingId) }
     val last = remember { LayoutRef<String?>(null) }
     val latest = model.messages.lastOrNull()
+    val latestIdentity = latest?.let(model::identityOf)
     SideEffect {
-        if (latest != null && latest.id != last.value) {
+        if (pendingId != null && pendingId != lastShown.value) {
+            lastShown.value = pendingId
+            val index = items.indexOfFirst { it is MessageItem && it.identity == pendingId }
+            if (index >= 0) list.requestScrollToItem(index + 1)
+        } else if (latest != null && latestIdentity != last.value) {
             val end = list.layoutInfo.totalItemsCount - 1
             val atEnd = (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= end - 1
             if (last.value != null && (latest.sending || (atEnd && model.page == CommentPage.End))) {
                 list.requestScrollToItem(items.size + 1)
             }
-            last.value = latest.id
         }
+        last.value = latestIdentity
     }
     var menu by remember { mutableStateOf<MessageActionsRequest?>(null) }
     var deleting by remember { mutableStateOf<ChatMessage?>(null) }
@@ -180,11 +182,11 @@ internal fun CommentsScreen(
     val original = remember(post) { post.copy(keyboard = null) }
     val channelAuthor = remember(chatId, channelName, channelAvatar) { ChannelAuthor(chatId, channelName, channelAvatar) }
     val profile by account.profile.profile.collectAsStateWithLifecycle()
-    val ownsChannel = rights?.isOwner == true
+    val ownsChannel by rememberUpdatedState(rights?.isOwner == true)
     val isAdmin = rights?.isAdmin == true
-    fun sendSticker(id: Long) {
+    fun sendSticker(sticker: Sticker) {
         panel.hide()
-        model.sendSticker(id, ownsChannel)
+        model.sendSticker(sticker, ownsChannel)
     }
     val self = remember(myId, profile) { profile?.let { ChannelAuthor(myId, it.fullName, it.avatarUrl) } }
     val unavailable = stringResource(R.string.reaction_unavailable)
@@ -239,6 +241,9 @@ internal fun CommentsScreen(
                                 myId = myId,
                                 chatId = chatId,
                                 chatType = "CHAT",
+                                identity = item.identity,
+                                uploadProgress = if (item.message.sending) pendingCid(item.message)?.let { uploads[it] } else null,
+                                onCancelUpload = { model.cancelSend(it.id) },
                                 otherReadTime = 0L,
                                 maxBubbleWidth = width,
                                 hidden = menu?.item?.identity == item.identity,
@@ -317,7 +322,7 @@ internal fun CommentsScreen(
         )
         val sendLabel = stringResource(R.string.chat_send_confirm_action)
         StickerPeekOverlay(peek) { sticker ->
-            listOf(PeekAction(Symbols.send, sendLabel) { sendSticker(sticker.id) })
+            listOf(PeekAction(Symbols.send, sendLabel) { sendSticker(sticker) })
         }
         menu?.let { request ->
             val row = request.item

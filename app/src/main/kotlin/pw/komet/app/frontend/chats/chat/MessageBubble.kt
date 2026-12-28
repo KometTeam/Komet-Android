@@ -1,5 +1,12 @@
 package pw.komet.app.frontend.chats.chat
 
+import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import pw.komet.app.data.media.video.VideoProbe
+
 import pw.komet.app.ui.format.formatDurationMillis
 import pw.komet.app.data.contacts.ContactRef
 import pw.komet.app.frontend.widgets.LayoutRef
@@ -92,7 +99,7 @@ import pw.komet.app.frontend.chats.chat.note.VideoNoteContent
 import pw.komet.app.frontend.chats.chat.note.VideoNotePlayback
 import pw.komet.app.frontend.chats.chat.voice.VoiceContent
 import pw.komet.app.frontend.chats.chat.voice.VoicePlayback
-import pw.komet.app.frontend.widgets.StatusTicks
+import pw.komet.app.frontend.widgets.DeliveryStatusIcon
 import pw.komet.app.frontend.widgets.SymbolIcon
 import pw.komet.app.frontend.widgets.UploadProgressOverlay
 import pw.komet.app.frontend.widgets.slot
@@ -192,6 +199,7 @@ internal fun MessageBubble(
     commentCounts: CommentCounts? = null,
     onCommentsTap: (ChatMessage) -> Unit = {},
     channelAuthor: ChannelAuthor? = null,
+    onCancelUpload: ((ChatMessage) -> Unit)? = null,
 ) {
     val author = channelAuthor?.takeIf { message.asChannel }
     val senderTap: (Long) -> Unit = if (author != null) { _ -> } else onSenderTap
@@ -234,6 +242,7 @@ internal fun MessageBubble(
             commentCounts = commentCounts,
             onCommentsTap = onCommentsTap,
             channelAuthor = channelAuthor,
+            onCancelUpload = onCancelUpload,
         )
     }
 }
@@ -242,6 +251,7 @@ internal fun MessageBubble(
 @Composable
 private fun MessageBubbleBody(
     message: ChatMessage,
+    onCancelUpload: ((ChatMessage) -> Unit)?,
     prev: ChatMessage?,
     next: ChatMessage?,
     myId: Long,
@@ -542,7 +552,7 @@ private fun MessageBubbleBody(
                             message = message,
                             isMe = isMe,
                             otherReadTime = otherReadTime,
-                            onTap = { onStickerTap(sticker) },
+                            onTap = { if (message.failed) onFailedTap(message) else onStickerTap(sticker) },
                             onLongPress = { point -> onLongPress(message, coordinates.bounds(), point) },
                         )
                     }
@@ -612,6 +622,8 @@ private fun MessageBubbleBody(
                         dimColor = dimColor,
                         otherReadTime = otherReadTime,
                         uploadProgress = uploadProgress?.slot(0),
+                        onCancelUpload = onCancelUpload,
+                        onFailedTap = onFailedTap,
                         onSenderTap = onSenderTap,
                         onDownload = onFileDownload,
                         onLongPress = { point ->
@@ -629,10 +641,12 @@ private fun MessageBubbleBody(
                         otherReadTime = otherReadTime,
                         maxBubbleWidth = maxBubbleWidth,
                         targets = targets,
-                        onMediaTap = if (message.failed) {
-                            { failed, _, _ -> onFailedTap(failed) }
-                        } else {
-                            onMediaTap
+                        onMediaTap = when {
+                            message.failed -> { failed, _, _ -> onFailedTap(failed) }
+                            message.sending && onCancelUpload != null -> { row, index, _ ->
+                                if (uploadProgress?.slot(index) != 1f) onCancelUpload(row)
+                            }
+                            else -> onMediaTap
                         },
                         onMediaLongPress = { point ->
                             onLongPress(message, coordinates.bounds(), point)
@@ -1252,6 +1266,14 @@ private fun MediaTile(
                 },
                 onError = { if (!allowed) withheld = true },
             )
+        } else if (!autoplay && media.kind == MediaKind.VIDEO && media.url != null) {
+            val context = LocalContext.current
+            val frame by produceState<android.graphics.Bitmap?>(null, media.url) {
+                value = VideoProbe.frames(context, Uri.parse(media.url), listOf(0L), size = 512).firstOrNull()
+            }
+            frame?.let {
+                Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
         } else if (media.previewBytes == null) {
             SymbolIcon(
                 codepoint = if (media.kind == MediaKind.PHOTO) Symbols.image else Symbols.videocam,
@@ -1591,22 +1613,17 @@ private fun OutgoingStatusIcon(
     onMedia: Boolean = false,
 ) {
     val read = otherReadTime > 0 && otherReadTime >= message.time
-    val sawSending = remember { booleanArrayOf(false) }
-    when {
-        message.failed -> SymbolIcon(Symbols.error, color = ErrorRed, size = 14.dp, fill = true, modifier = Modifier.padding(bottom = 1.dp))
-        message.sending -> {
-            sawSending[0] = true
-            SymbolIcon(Symbols.schedule, color = dimColor, size = 14.dp, modifier = Modifier.padding(bottom = 1.dp))
-        }
-        else -> StatusTicks(
+    if (message.failed) {
+        SymbolIcon(Symbols.error, color = ErrorRed, size = 14.dp, fill = true, modifier = Modifier.padding(bottom = 1.dp))
+    } else {
+        DeliveryStatusIcon(
+            sending = message.sending,
             double = read || message.status == "delivered",
             color = when {
-                !read -> dimColor
                 onMedia -> Color.White
+                message.sending || !read -> dimColor
                 else -> MaterialTheme.colorScheme.primary
             },
-            size = 16.dp,
-            strokeIn = sawSending[0],
         )
     }
 }

@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -65,9 +66,9 @@ class ChatRepositoryTest {
         database.close()
     }
 
-    private fun repository(): ChatRepository {
+    private fun repository(source: ChatSource = unused()): ChatRepository {
         val contacts = ContactRepository(scope, ACCOUNT, database, source = unused())
-        return ChatRepository(scope, ACCOUNT, contacts, database, source = unused(), readMarks = unused())
+        return ChatRepository(scope, ACCOUNT, contacts, database, source = source, readMarks = unused())
     }
 
     private fun chat(id: Long, lastEventTime: Long, unread: Int = 0) = ChatPayload(
@@ -107,6 +108,42 @@ class ChatRepositoryTest {
         assertEquals(2, database.chats().count(ACCOUNT))
         assertEquals(listOf(8L, 7L), database.chats().chats(ACCOUNT).map { it.id })
         assertTrue(repository.loaded.value)
+    }
+
+    @Test
+    fun observingAnArchivedChannelDoesNotReplaceItsOwnersRightsWithNull() = runTest {
+        val repository = repository()
+        val channel = chat(-7, 100).copy(type = "CHANNEL", owner = JsonPrimitive(ACCOUNT))
+        val archived = requireNotNull(ChatEntityMapper.toEntity(channel, ACCOUNT, config = null, archived = true))
+        database.chats().upsertWithParticipants(ACCOUNT, listOf(archived), emptyList())
+        val admin = ChatAdminRepository(ACCOUNT, repository, unused())
+        await { admin.rightsOf(-7L) }
+        assertTrue(admin.rightsOf(-7L)?.isOwner == true)
+        assertEquals(admin.rightsOf(-7L), admin.rightsFlow(-7L).first())
+        assertEquals(admin.rightsOf(-7L), admin.commentRightsFlow(-7L).first())
+    }
+
+    @Test
+    fun commentAuthorChecksChannelOwnershipOnlyWhenTheStoredChannelDoesNotSay() = runTest {
+        val channel = chat(-7, 100).copy(type = "CHANNEL", status = "ACTIVE")
+        var lookups = 0
+        val repository = repository(object : ChatSource by unused() {
+            override suspend fun chat(id: Long): ChatPayload {
+                assertEquals(-7L, id)
+                lookups++
+                return channel.copy(owner = JsonPrimitive(ACCOUNT))
+            }
+        })
+        val admin = ChatAdminRepository(ACCOUNT, repository, unused())
+        assertTrue(admin.commentRightsFlow(-7L).first()?.isOwner == true)
+        assertEquals(0, database.chats().count(ACCOUNT))
+        repository.storeCreated(channel)
+        await { admin.rightsOf(-7L) }
+        assertTrue(admin.commentRightsFlow(-7L).first()?.isOwner == true)
+        repository.storeCreated(channel.copy(owner = JsonPrimitive(PEER)))
+        await { admin.rightsOf(-7L)?.takeIf { it.ownerId == PEER } }
+        assertTrue(admin.commentRightsFlow(-7L).first()?.isOwner == false)
+        assertEquals(2, lookups)
     }
 
     @Test

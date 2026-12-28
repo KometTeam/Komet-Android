@@ -20,6 +20,7 @@ data class CommentMedia(
     val kind: Kind,
     val name: String,
     internal val gallery: GalleryItem? = null,
+    val size: Long = 0L,
 ) {
     enum class Kind { Photo, Video, File }
 
@@ -44,7 +45,7 @@ object PickedMediaStore {
         withContext(Dispatchers.IO) {
             if (!LaunchRequests.isForeignContent(source)) throw MediaException.Unreadable
             val name = queryName(context, source)?.let(::commentFileName) ?: "file"
-            CommentMedia(source.toString(), CommentMedia.Kind.File, name)
+            CommentMedia(source.toString(), CommentMedia.Kind.File, name, size = sizeOf(context, source))
         }
 
     fun commentGallery(item: GalleryItem, asFile: Boolean): CommentMedia {

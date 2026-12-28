@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import pw.komet.app.R
 import pw.komet.app.data.media.CommentMedia
 import pw.komet.app.data.media.PickedMediaStore
+import pw.komet.app.data.stickers.Sticker
 import pw.komet.app.frontend.chats.chat.attach.AttachmentActions
 import pw.komet.app.frontend.chats.chat.attach.AttachmentSheet
 import pw.komet.app.frontend.chats.chat.stickers.StickerPanel
@@ -79,7 +80,7 @@ internal fun CommentAttachments(
 internal fun CommentStickerPanel(
     panel: StickerPanelState,
     peek: StickerPeekState,
-    onSticker: (Long) -> Unit,
+    onSticker: (Sticker) -> Unit,
     onEmoji: (String) -> Unit,
 ) {
     val navigator = LocalScreenNavigator.current
@@ -98,7 +99,7 @@ internal fun CommentStickerPanel(
         StickerPanel(
             state = panel,
             peek = peek,
-            onSend = { onSticker(it.id) },
+            onSend = onSticker,
             onEmoji = { onEmoji(it.emoji) },
             onOpenSettings = {
                 panel.hide()
