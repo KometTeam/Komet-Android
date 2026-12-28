@@ -8,7 +8,11 @@ internal data class ContactPhotoHistory(
     val items: List<ContactPhoto> = emptyList(),
     val nextOffset: Int? = 0,
     private val totalHint: Long = 0,
+    /** Addresses found to show the current avatar, when the server named no photo ids to tell. */
+    val copies: Set<String> = emptySet(),
 ) {
+    fun withCopy(url: String) = copy(copies = copies + url)
+
     fun append(page: ContactPhotoPage): ContactPhotoHistory {
         val offset = nextOffset ?: return this
         val urls = items.mapTo(mutableSetOf()) { it.url }
@@ -25,6 +29,7 @@ internal data class ContactPhotoHistory(
                 fresh.isNotEmpty() && it <= Int.MAX_VALUE && (merged.size > 1 || it < hint)
             }?.toInt(),
             totalHint = hint,
+            copies = copies,
         )
     }
 
@@ -37,7 +42,8 @@ internal data class ContactPhotoHistory(
     fun gallery(avatar: ContactPhoto, thumbnailUrl: String): List<ContactPhoto> {
         if (items.size <= 1) return emptyList()
         return listOf(avatar) + items.filterNot {
-            it.url == avatar.url || it.url == thumbnailUrl || (avatar.id != null && it.id == avatar.id)
+            it.url == avatar.url || it.url == thumbnailUrl || it.url in copies ||
+                (avatar.id != null && it.id == avatar.id)
         }
     }
 }

@@ -97,7 +97,6 @@ import pw.komet.app.data.complaints.ComplaintTarget
 import pw.komet.app.frontend.LocalAccountSession
 import pw.komet.app.frontend.chats.BotCommandRow
 import pw.komet.app.frontend.chats.rememberBotInfo
-import pw.komet.app.frontend.chats.chat.pushEncryptionScreen
 import pw.komet.app.frontend.chats.chat.ChatScreen
 import pw.komet.app.frontend.chats.chat.viewer.AccountMediaViewerSource
 import pw.komet.app.frontend.chats.chat.viewer.MediaViewerOverlay
@@ -146,7 +145,6 @@ fun ChatInfoScreen(
     val contactAdded = stringResource(R.string.nfc_contact_added)
     var details by remember(chatId) { mutableStateOf<ChatInfoDetails?>(null) }
     var addingContact by remember { mutableStateOf(false) }
-    val encryptedChats by account.crypto.encryptedChats.collectAsStateWithLifecycle()
     var mediaViewer by remember(chatId) { mutableStateOf<MediaViewerRequest?>(null) }
     val transition = LocalScreenTransitionProgress.current
 
@@ -492,10 +490,6 @@ fun ChatInfoScreen(
                 onSound = toggleMute,
                 onCall = { details?.peer?.id?.let { startCall?.invoke(it) } },
                 onLeave = { confirming = ChatInfoConfirm.Leave },
-                encrypted = chatId in encryptedChats,
-                onEncryption = {
-                    pushEncryptionScreen(navigator, chatId, type)
-                },
                 onAddContact = addContact@{
                     val profile = details?.peer ?: return@addContact
                     if (addingContact) return@addContact
@@ -1058,7 +1052,7 @@ private fun ProfileActions(
     canAddContact: Boolean,
     addingContact: Boolean,
     expandedStyle: Boolean = false,
-    /** The row of three over the photo and in the list; the wide ones (encryption, add contact) stay below it. */
+    /** The row of three over the photo and in the list; "Add contact" stays below it. */
     row: Boolean = true,
     wide: Boolean = true,
     muted: Boolean = false,
@@ -1066,8 +1060,6 @@ private fun ProfileActions(
     onSound: () -> Unit,
     onCall: () -> Unit,
     onLeave: () -> Unit,
-    encrypted: Boolean,
-    onEncryption: () -> Unit,
     onAddContact: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -1121,16 +1113,6 @@ private fun ProfileActions(
                     labelColor,
                 )
             }
-        }
-        if (wide && type != "CHANNEL") {
-            WideProfileAction(
-                icon = if (encrypted) Symbols.lock else Symbols.lock_open,
-                label = stringResource(R.string.chat_encryption_title),
-                onTap = onEncryption,
-                containerColor = containerColor,
-                contentColor = contentColor,
-                labelColor = labelColor,
-            )
         }
         if (wide && canAddContact) {
             WideProfileAction(

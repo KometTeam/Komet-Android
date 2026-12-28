@@ -41,7 +41,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.graphics.drawable.toBitmap
 import coil.compose.AsyncImage
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import pw.komet.app.data.contacts.PhotoPrint
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -117,6 +126,7 @@ internal fun rememberProfilePhotos(
 ): ProfilePhotos? {
     if (peerId == null || peerId <= 0 || thumbnail.isNullOrBlank() || pullState.maxExpansionPx <= 0f) return null
     val contacts = LocalAccountSession.current.contacts
+    val context = LocalContext.current
     return key(contacts, peerId, thumbnail, rawUrl, photoId) {
         var history by remember { mutableStateOf(ContactPhotoHistory()) }
         val items by remember {
@@ -140,10 +150,46 @@ internal fun rememberProfilePhotos(
                 } catch (_: Exception) {
                     return@collect
                 }
-                history = history.append(page)
+                val next = history.append(page)
+                history = if (next.copies.isNotEmpty() || next.items.size <= 1) {
+                    next
+                } else {
+                    avatarCopy(context, thumbnail, next.items.drop(history.items.size), photoId)
+                        ?.let(next::withCopy) ?: next
+                }
             }
         }
         remember(items, pager) { if (items.size > 1) ProfilePhotos(items, pager) else null }
+    }
+}
+
+private const val PrintPixels = 48
+private const val MaxPrintChecks = 12
+
+/**
+ * The page's photo that is the current avatar, told by its picture: the server names no photo
+ * ids here and signs every copy under another address, so the avatar came twice in the gallery.
+ */
+private suspend fun avatarCopy(context: Context, avatarUrl: String, fresh: List<ContactPhoto>, avatarId: Long?): String? {
+    val candidates = fresh.filter { it.id == null || avatarId == null }
+    if (candidates.isEmpty()) return null
+    val order = (listOf(candidates.first(), candidates.last()) + candidates).distinct().take(MaxPrintChecks)
+    val avatar = printOf(context, avatarUrl) ?: return null
+    return order.firstOrNull { photo -> printOf(context, photo.url)?.sameAs(avatar) == true }?.url
+}
+
+private suspend fun printOf(context: Context, url: String): PhotoPrint? {
+    val request = ImageRequest.Builder(context)
+        .data(url)
+        .size(PrintPixels)
+        .allowHardware(false)
+        .build()
+    val drawable = (context.imageLoader.execute(request) as? SuccessResult)?.drawable ?: return null
+    return withContext(Dispatchers.Default) {
+        val bitmap = runCatching { drawable.toBitmap() }.getOrNull() ?: return@withContext null
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        PhotoPrint.of(pixels, bitmap.width, bitmap.height)
     }
 }
 
