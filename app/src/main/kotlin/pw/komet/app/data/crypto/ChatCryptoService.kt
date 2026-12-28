@@ -68,7 +68,7 @@ sealed interface ImageDecryption {
  * encrypted chats would ask the allocator for 64 MB per chat at once.
  */
 class ChatCryptoService(
-    accountId: Long,
+    private val accountId: Long,
     database: KometDatabase,
     private val cipher: MessageCipher = NativeMessageCipher,
     secrets: SecretStorage = KeystoreSecretStorage,
@@ -154,6 +154,11 @@ class ChatCryptoService(
         if (!isEnabled(chatId)) return text
         val sealed = encrypt(chatId, text) as? Encryption.Text ?: return null
         return sealed.value.takeIf { it.length <= MAX_ENCRYPTED_MESSAGE_LENGTH }
+    }
+
+    internal suspend fun outgoingPreview(chatId: Long, text: String, peerId: Long?): Decryption {
+        val result = decrypt(chatId, text, accountId, peerId)
+        return if (result == Decryption.Plain) whenEncrypted(text) else result
     }
 
     /**

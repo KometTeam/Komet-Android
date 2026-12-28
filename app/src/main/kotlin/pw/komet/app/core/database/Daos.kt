@@ -197,6 +197,13 @@ interface OutboxDao {
     suspend fun pending(accountId: Long): List<OutboxEntity>
 
     @Query(
+        "SELECT * FROM outbox AS queued WHERE accountId = :accountId AND cid = " +
+            "(SELECT cid FROM outbox WHERE accountId = :accountId AND chatId = queued.chatId " +
+            "ORDER BY createdAt DESC, cid ASC LIMIT 1)",
+    )
+    fun observeLatestByChat(accountId: Long): Flow<List<OutboxEntity>>
+
+    @Query(
         "SELECT * FROM outbox WHERE accountId = :accountId AND chatId = :chatId " +
             "ORDER BY createdAt ASC, cid DESC",
     )

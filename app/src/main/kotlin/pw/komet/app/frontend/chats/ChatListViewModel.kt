@@ -7,14 +7,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.stateIn
 import pw.komet.app.backend.session.AccountSession
 import pw.komet.app.data.chats.ChatFolder
 import pw.komet.app.data.chats.ChatPreview
-import pw.komet.app.data.chats.MessagePreview
-import pw.komet.app.data.chats.AttachmentPreview
-import pw.komet.app.data.crypto.Decryption
+import pw.komet.app.data.chats.OwnStatus
 import pw.komet.app.data.crypto.E2eePhase
 
 data class ChatListUiState(
@@ -31,27 +31,42 @@ class ChatListViewModel(account: AccountSession) : ViewModel() {
     private val myId = account.accountId
     private val contacts = account.contacts
 
-    private val rows: Flow<ChatListUiState> = combine(
+    private val dialogs = combine(
         chats.chats,
+        chats.archivedChats,
+        account.outbox.observeLatestByChat(),
+    ) { main, archived, pending ->
+        ChatListRows(main, archived, pending.associateBy { it.chatId })
+    }.runningFold(ChatListRows()) { previous, current ->
+        current.handoff(previous, account.outbox::answeredAt)
+    }.drop(1)
+
+    private val rows: Flow<ChatListUiState> = combine(
+        dialogs,
         chats.folders,
         chats.loaded,
         account.drafts.drafts,
-    ) { _, folders, loaded, drafts ->
+        crypto.revision,
+    ) { dialogs, folders, loaded, drafts, _ ->
+        val encrypted = crypto.encryptedChats.value
+        suspend fun visible(rows: List<ChatPreview>) =
+            foldChatList(rows, dialogs.pending, drafts, encrypted).map { chat ->
+                val queued = chat.ownStatus == OwnStatus.SENDING || chat.ownStatus == OwnStatus.ERROR
+                if (queued || chat.id in encrypted || (chat.peerId != null && !chat.isSavedMessages)) {
+                    decrypted(chat, queued)
+                } else chat
+            }
+        val main = visible(dialogs.main)
         ChatListUiState(
             loading = !loaded,
             folders = folders,
-            chatsByFolder = folders.associate { folder ->
-                folder.id to chats.chatsIn(folder).map { chat ->
-                    val draft = drafts[chat.id]
-                    if (chat.draft == draft) chat else chat.copy(draft = draft)
-                }
-            },
+            chatsByFolder = folders.associate { folder -> folder.id to chats.chatsIn(folder, main) },
+            archived = visible(dialogs.archive),
+            encryptedChats = encrypted,
         )
     }
 
     val state: StateFlow<ChatListUiState> = rows
-        .combine(chats.archivedChats) { list, archived -> list.copy(archived = archived) }
-        .combine(crypto.revision) { list, _ -> readable(list) }
         .combine(contacts.presenceRevision) { list, _ -> withPresence(list) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChatListUiState())
@@ -73,31 +88,15 @@ class ChatListViewModel(account: AccountSession) : ViewModel() {
     }
 
     /** A row shows what the chat shows: the plaintext, or that the key does not fit. */
-    private suspend fun readable(list: ChatListUiState): ChatListUiState {
-        val encrypted = crypto.encryptedChats.value
-        fun ChatPreview.wantsReading() = id in encrypted || (peerId != null && !isSavedMessages)
-        return list.copy(
-            chatsByFolder = list.chatsByFolder.mapValues { (_, chats) ->
-                chats.map { if (it.wantsReading()) decrypted(it) else it }
-            },
-            archived = list.archived.map { if (it.wantsReading()) decrypted(it) else it },
-            encryptedChats = encrypted,
-        )
-    }
-
-    private suspend fun decrypted(chat: ChatPreview): ChatPreview {
+    private suspend fun decrypted(chat: ChatPreview, queued: Boolean): ChatPreview {
         val session = crypto.e2ee.info(chat.id)
-        if (session?.phase == E2eePhase.Established && session.verified && !chat.isVerified) {
-            return decrypted(chat.copy(isVerified = true))
-        }
-        if (chat.draft != null) return chat
-        val text = (chat.preview as? MessagePreview.Text)?.text ?: return chat
+        val verified = chat.isVerified || (session?.phase == E2eePhase.Established && session.verified)
         val sender = if (chat.ownStatus != null) myId else chat.peerId
-        return when (val result = crypto.decrypt(chat.id, text, sender, chat.peerId)) {
-            is Decryption.Text -> chat.copy(preview = MessagePreview.Text(result.value))
-            Decryption.WrongKey -> chat.copy(preview = MessagePreview.Unreadable)
-            is Decryption.Ticket -> chat.copy(preview = MessagePreview.Attachment(AttachmentPreview.Photo))
-            Decryption.Plain -> chat
+        val preview = chat.preview.readable { text ->
+            if (queued) crypto.outgoingPreview(chat.id, text, chat.peerId)
+            else crypto.decrypt(chat.id, text, sender, chat.peerId)
         }
+        return if (preview === chat.preview && verified == chat.isVerified) chat
+        else chat.copy(preview = preview, isVerified = verified)
     }
 }

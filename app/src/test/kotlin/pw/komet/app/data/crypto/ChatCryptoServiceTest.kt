@@ -148,6 +148,16 @@ class ChatCryptoServiceTest {
     }
 
     @Test
+    fun anOutboxPreviewNeverShowsTheSealedTextEvenIfThePasswordWasDisabledAfterEnqueue() = runTest {
+        enable(CHAT, "mine")
+        val wire = requireNotNull(crypto.outgoing(CHAT, "mine to read"))
+        assertEquals(Decryption.Text("mine to read"), crypto.outgoingPreview(CHAT, wire, null))
+        crypto.save(CHAT, "", enabled = false)
+        assertEquals(Decryption.WrongKey, crypto.outgoingPreview(CHAT, wire, null))
+        assertEquals(Decryption.Plain, crypto.outgoingPreview(CHAT, "ordinary text", null))
+    }
+
+    @Test
     fun turningEncryptionOffStopsDecrypting() = runTest {
         enable(CHAT, "mine")
         val sealed = (crypto.encrypt(CHAT, "secret") as Encryption.Text).value

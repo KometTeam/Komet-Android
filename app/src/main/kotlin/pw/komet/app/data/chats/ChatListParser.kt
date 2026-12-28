@@ -50,6 +50,7 @@ object ChatListParser {
             preview = lastMessage?.let(::previewOf) ?: MessagePreview.Empty,
             senderName = if (!isDialog && lastSender != 0L) contact(lastSender)?.name else null,
             lastMessageTime = lastMessageTime,
+            lastEventTime = chat.resolvedLastEventTime,
             avatarUrl = if (isDialog) peer?.avatarUrl else chat.baseIconUrl?.ifEmpty { null },
             unreadCount = chat.resolvedUnreadCount,
             markedAsUnread = chat.markedAsUnread,

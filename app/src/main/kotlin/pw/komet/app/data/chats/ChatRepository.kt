@@ -318,9 +318,9 @@ class ChatRepository(
         return hasChats
     }
 
-    fun chatsIn(folder: ChatFolder): List<ChatPreview> {
-        val ids = membership[folder.id] ?: return chats.value
-        return chats.value.filter { it.id in ids }
+    fun chatsIn(folder: ChatFolder, rows: List<ChatPreview> = chats.value): List<ChatPreview> {
+        val ids = membership[folder.id] ?: return rows
+        return rows.filter { it.id in ids }
     }
 
     fun searchLocal(query: String): List<ChatPreview> {

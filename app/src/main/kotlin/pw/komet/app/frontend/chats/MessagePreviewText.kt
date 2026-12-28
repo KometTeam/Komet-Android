@@ -17,7 +17,10 @@ fun MessagePreview.label(resources: Resources): String = when (this) {
     MessagePreview.Empty -> ""
     is MessagePreview.Text -> text
     MessagePreview.Unreadable -> resources.getString(R.string.chat_encryption_wrong_key)
-    is MessagePreview.Attachment -> resources.attachmentLabel(kind, detail)
+    is MessagePreview.Attachment -> {
+        val label = resources.attachmentLabel(kind, detail)
+        if (caption.isNullOrEmpty()) label else "$label: $caption"
+    }
     is MessagePreview.Control -> when {
         event == ControlEvent.TitleChanged && text != null -> resources.getString(R.string.preview_control_title_changed_to, text)
         event == ControlEvent.IconChanged -> resources.getString(controlResource(event))

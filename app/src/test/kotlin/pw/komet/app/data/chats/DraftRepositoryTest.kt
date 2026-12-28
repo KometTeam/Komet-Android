@@ -124,7 +124,8 @@ class DraftRepositoryTest {
         drafts.save(2L, "two")
 
         val map = await { drafts.drafts.value.takeIf { it.size == 2 } }
-        assertEquals(mapOf(1L to "one", 2L to "two"), map)
+        assertEquals(mapOf(1L to "one", 2L to "two"), map.mapValues { it.value.text })
+        assertEquals(database.drafts().draft(ACCOUNT, 1L), map[1L])
     }
 
     @Test

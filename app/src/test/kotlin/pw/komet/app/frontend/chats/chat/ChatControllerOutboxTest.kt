@@ -1,5 +1,15 @@
 package pw.komet.app.frontend.chats.chat
 
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import pw.komet.app.data.chats.ALL_CHATS_FOLDER_ID
+import pw.komet.app.data.chats.AttachmentPreview
+import pw.komet.app.data.chats.MessagePreview
+import pw.komet.app.data.chats.OwnStatus
+import pw.komet.app.data.media.PendingAttachment
+import pw.komet.app.data.media.PendingAttachmentKind
+import pw.komet.app.frontend.chats.ChatListViewModel
 import androidx.work.testing.WorkManagerTestInitHelper
 import pw.komet.app.core.database.DraftEntity
 import pw.komet.app.ui.format.TextFormat
@@ -86,6 +96,7 @@ class ChatControllerOutboxTest {
                         id = JsonPrimitive(CHAT),
                         type = "DIALOG",
                         title = "Peer",
+                        lastEventTime = JsonPrimitive(2L),
                         participants = mapOf(
                             ACCOUNT.toString() to JsonPrimitive(0L),
                             PEER.toString() to JsonPrimitive(0L),
@@ -101,6 +112,37 @@ class ChatControllerOutboxTest {
     private fun ChatController.type(text: String) {
         onComposerChanged(TextFieldValue(text))
         send()
+    }
+
+    @Test
+    fun anOfflineVideoUpdatesTheExistingSavedMessagesRowAndCancellingRestoresIt() = runTest {
+        seedChat()
+        session.chats.storeCreated(
+            ChatPayload(
+                id = JsonPrimitive(0L), type = "DIALOG", lastEventTime = JsonPrimitive(1L),
+                lastMessage = ContentMessagePayload(id = JsonPrimitive(12L), time = JsonPrimitive(1L), text = "old"),
+            ),
+        )
+        val model = ChatListViewModel(session)
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.collect {} }
+        fun rows() = model.state.value.chatsByFolder[ALL_CHATS_FOLDER_ID].orEmpty()
+        try {
+            val saved = await { rows().takeIf { list -> list.map { it.id } == listOf(CHAT, 0L) }?.last() }
+            assertEquals(MessagePreview.Text("old"), saved.preview)
+            val video = PendingAttachment(PendingAttachmentKind.VIDEO, "file:///test.mp4", "test.mp4")
+            val cid = requireNotNull(session.outbox.enqueue(0L, "caption", attachments = listOf(video)))
+            val pending = await { rows().firstOrNull()?.takeIf { it.ownStatus == OwnStatus.SENDING } }
+            assertEquals(0L, pending.id)
+            assertEquals(MessagePreview.Attachment(AttachmentPreview.Video, caption = "caption"), pending.preview)
+            assertEquals(listOf(0L, CHAT), rows().map { it.id })
+            database.outbox().recordAttempt(ACCOUNT, cid, failed = true)
+            await { rows().firstOrNull()?.takeIf { it.ownStatus == OwnStatus.ERROR } }
+            session.outbox.discard(cid)
+            await { rows().lastOrNull()?.takeIf { it == saved } }
+        } finally {
+            collector.cancel()
+            model.viewModelScope.cancel()
+        }
     }
 
     @Test

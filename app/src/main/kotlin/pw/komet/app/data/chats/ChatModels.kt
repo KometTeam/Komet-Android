@@ -23,7 +23,7 @@ sealed interface MessagePreview {
     /** Encrypted with a key this device does not have. */
     data object Unreadable : MessagePreview
 
-    data class Attachment(val kind: AttachmentPreview, val detail: String? = null) : MessagePreview
+    data class Attachment(val kind: AttachmentPreview, val detail: String? = null, val caption: String? = null) : MessagePreview
 
     data class Control(val text: String?, val event: ControlEvent) : MessagePreview
 
@@ -52,6 +52,7 @@ data class ChatPreview(
     val ownStatus: OwnStatus? = null,
     val markedAsUnread: Boolean = false,
     val dontDisturbUntil: Long = if (isMuted) -1L else 0L,
+    val lastEventTime: Long = lastMessageTime,
 ) {
     val hasUnread: Boolean get() = unreadCount > 0 || markedAsUnread
 }

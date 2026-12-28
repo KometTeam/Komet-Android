@@ -11,6 +11,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -33,6 +34,7 @@ import pw.komet.app.backend.protocol.ContentMessagePayload
 import pw.komet.app.backend.protocol.MessageElementPayload
 import pw.komet.app.backend.protocol.OutgoingAttachment
 import pw.komet.app.core.database.KometDatabase
+import pw.komet.app.core.database.OutboxEntity
 import pw.komet.app.data.contacts.ContactRepository
 import pw.komet.app.data.media.PendingAttachment
 import pw.komet.app.data.media.PendingAttachmentKind
@@ -129,6 +131,23 @@ class OutboxRepositoryTest {
     private suspend fun awaitSentAndCleared() = await {
         val sent = synchronized(attempted) { attempted.isNotEmpty() }
         if (sent && database.outbox().pending(ACCOUNT).isEmpty()) Unit else null
+    }
+
+    @Test
+    fun theListObservesOnlyEachChatsNewestSendIncludingFailuresAndBreaksTiesByNegativeCid() = runTest {
+        val outbox = repository()
+        val first = OutboxEntity(ACCOUNT, -1L, CHAT, "first", 10L, 0, false, null, null, null)
+        val newest = first.copy(cid = -2L, text = "last", failed = true)
+        val saved = first.copy(chatId = 0L, cid = -3L, createdAt = 20L)
+        val dao = database.outbox()
+        dao.upsert(newest)
+        dao.upsert(first)
+        dao.upsert(saved)
+        dao.upsert(first.copy(cid = -4L, createdAt = 5L))
+        dao.upsert(first.copy(accountId = ACCOUNT + 1, createdAt = 100L))
+        assertEquals(setOf(newest, saved), outbox.observeLatestByChat().first().toSet())
+        dao.delete(ACCOUNT, newest.cid)
+        assertEquals(setOf(first, saved), outbox.observeLatestByChat().first().toSet())
     }
 
     @Test

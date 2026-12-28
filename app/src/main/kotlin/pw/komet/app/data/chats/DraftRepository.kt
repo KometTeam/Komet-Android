@@ -18,8 +18,8 @@ class DraftRepository(
 ) {
     private val dao = database.drafts()
 
-    val drafts: StateFlow<Map<Long, String>> = dao.observeAll(accountId)
-        .map { rows -> rows.associate { it.chatId to it.text } }
+    val drafts: StateFlow<Map<Long, DraftEntity>> = dao.observeAll(accountId)
+        .map { rows -> rows.associateBy { it.chatId } }
         .stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
     private val pendingWrites = HashMap<Long, Job>()
@@ -31,11 +31,12 @@ class DraftRepository(
      * scope, so it still lands after the chat screen is gone.
      */
     fun save(chatId: Long, text: String) {
+        val updatedAt = System.currentTimeMillis()
         synchronized(pendingWrites) {
             pendingWrites.remove(chatId)?.cancel()
             pendingWrites[chatId] = scope.launch {
                 delay(WRITE_DELAY_MILLIS)
-                write(chatId, text)
+                write(chatId, text, updatedAt)
             }
         }
     }
@@ -45,12 +46,12 @@ class DraftRepository(
         scope.launch { dao.delete(accountId, chatId) }
     }
 
-    private suspend fun write(chatId: Long, text: String) {
+    private suspend fun write(chatId: Long, text: String, updatedAt: Long) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) {
             dao.delete(accountId, chatId)
         } else {
-            dao.upsert(DraftEntity(accountId, chatId, trimmed, System.currentTimeMillis()))
+            dao.upsert(DraftEntity(accountId, chatId, trimmed, updatedAt))
         }
     }
 

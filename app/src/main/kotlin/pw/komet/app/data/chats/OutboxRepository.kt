@@ -133,8 +133,10 @@ class OutboxRepository(
 
     val progress = UploadProgressStore()
 
-    private val answered = object : LinkedHashMap<String, Long>() {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>): Boolean = size > ANSWERED_KEPT
+    private data class Answer(val cid: Long, val time: Long)
+
+    private val answered = object : LinkedHashMap<String, Answer>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Answer>): Boolean = size > ANSWERED_KEPT
     }
 
     /**
@@ -142,9 +144,13 @@ class OutboxRepository(
      * Written BEFORE the answer is stored, so the moment the stored row shows up the list
      * already knows it is the same message as the pending one.
      */
-    fun pendingCidOf(messageId: String): Long? = synchronized(answered) { answered[messageId] }
+    fun pendingCidOf(messageId: String): Long? = synchronized(answered) { answered[messageId]?.cid }
 
-    fun wasAnswered(cid: Long): Boolean = synchronized(answered) { cid in answered.values }
+    internal fun answeredAt(cid: Long): Long? = synchronized(answered) { answered.values.firstOrNull { it.cid == cid }?.time }
+
+    fun wasAnswered(cid: Long): Boolean = answeredAt(cid) != null
+
+    fun observeLatestByChat(): Flow<List<OutboxEntity>> = dao.observeLatestByChat(accountId)
 
     fun observeChat(chatId: Long): Flow<List<OutboxEntity>> = dao.observeChat(accountId, chatId)
 
@@ -285,7 +291,7 @@ class OutboxRepository(
 
     /** False when the connection went away, so the rest of the queue waits for it too. */
     private suspend fun stored(entry: OutboxEntity, sent: ContentMessagePayload, attachments: List<PendingAttachment>) {
-        sent.resolvedId?.let { id -> synchronized(answered) { answered[id] = entry.cid } }
+        sent.resolvedId?.let { id -> synchronized(answered) { answered[id] = Answer(entry.cid, sent.resolvedTime) } }
         surviving("sent message store") {
             ChatEntityMapper.toMessageEntity(sent, accountId, entry.chatId)
                 ?.let { messages.upsert(listOf(it)) }
