@@ -29,8 +29,8 @@ class ChatCreationRepository(
         } catch (_: Exception) {
             return null
         }
-        val id = chat.resolvedIdOrNull ?: return null
-        chats.storeCreated(chat)
+        val id = chat.resolvedIdOrNull?.takeIf { it != 0L } ?: return null
+        chats.storeNewChat(chat, kind)
         return id
     }
 

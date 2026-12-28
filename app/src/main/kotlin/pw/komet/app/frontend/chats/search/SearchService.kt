@@ -1,14 +1,16 @@
 package pw.komet.app.frontend.chats.search
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import pw.komet.app.backend.Api
+import kotlinx.coroutines.withContext
 import pw.komet.app.backend.protocol.ContactPayload
 import pw.komet.app.backend.protocol.SearchResultPayload
-import pw.komet.app.data.chats.ChatPreview
 import pw.komet.app.backend.session.AccountSession
+import pw.komet.app.data.chats.ChatMeta
+import pw.komet.app.data.chats.ChatPreview
+import pw.komet.app.data.chats.MessagePreview
 import pw.komet.app.data.contacts.ContactEntry
 
 data class PhoneSearchHit(
@@ -26,27 +28,17 @@ data class PublicChatSearchHit(
     val subtitle: String?,
 )
 
-data class MessageSearchHit(
-    val chatId: Long,
-    val messageId: String?,
-    val text: String?,
-    val time: Long,
-    val senderId: Long,
-)
-
 data class SearchResults(
     val phone: PhoneSearchHit?,
     val contacts: List<ContactEntry>,
     val chats: List<ChatPreview>,
-    val messages: List<MessageSearchHit>,
     val publicChats: List<PublicChatSearchHit>,
 ) {
     val isEmpty: Boolean
-        get() = phone == null && contacts.isEmpty() && chats.isEmpty() &&
-            messages.isEmpty() && publicChats.isEmpty()
+        get() = phone == null && contacts.isEmpty() && chats.isEmpty() && publicChats.isEmpty()
 
     companion object {
-        val Empty = SearchResults(null, emptyList(), emptyList(), emptyList(), emptyList())
+        val Empty = SearchResults(null, emptyList(), emptyList(), emptyList())
     }
 }
 
@@ -54,7 +46,7 @@ class SearchService(
     private val account: AccountSession,
     private val source: SearchSource = account.searchSource,
 ) {
-    suspend fun search(query: String): SearchResults {
+    suspend fun search(query: String, online: Boolean, savedMessagesTitle: String): SearchResults {
         val term = query.trim()
         if (term.isEmpty()) return SearchResults.Empty
 
@@ -62,14 +54,17 @@ class SearchService(
             val contacts = account.contacts.addressBook.value.filter {
                 it.name.contains(term, ignoreCase = true) || it.phone.contains(term)
             }
-            contacts to account.chats.searchLocal(term)
+            contacts to account.chats.searchLocal(term, savedMessagesTitle).map { chat ->
+                if (account.crypto.isEnabled(chat.id) || account.crypto.e2ee.isEncryptedText(account.chats.lastMessageOf(chat.id)?.text)) {
+                    chat.copy(preview = MessagePreview.Empty)
+                } else chat
+            }
         }
-        if (!Api.authorized.value) {
-            return SearchResults(null, localContacts, localChats, emptyList(), emptyList())
+        if (!online) {
+            return SearchResults(null, localContacts, localChats, emptyList())
         }
 
         return coroutineScope {
-            val messages = async { searchMessages(term) }
             val public = async { searchPublic(term) }
             val phone = phoneCandidate(term)?.let { normalized ->
                 async { searchPhone(normalized) }
@@ -83,24 +78,52 @@ class SearchService(
                 phone = phone?.await(),
                 contacts = localContacts,
                 chats = localChats,
-                messages = messages.await(),
                 publicChats = publicResults,
             )
         }
     }
 
-    private suspend fun searchMessages(query: String): List<MessageSearchHit> = runCatching {
-        parseMessageSearch(source.messages(query).result)
-    }.getOrDefault(emptyList())
+    suspend fun messages(query: String, cursor: String?): GlobalMessagePage = withContext(Dispatchers.Default) {
+        source.messages(query, cursor).visible(account.crypto.encryptedChats.value, account.crypto.e2ee::isEncryptedText)
+    }
 
-    private suspend fun searchPublic(query: String): List<PublicChatSearchHit> = runCatching {
-        parsePublicSearch(source.public(query).result)
-    }.getOrDefault(emptyList())
+    private suspend fun searchPublic(query: String): List<PublicChatSearchHit> = try {
+        withContext(Dispatchers.Default) {
+            parsePublicSearch(source.public(query).result).map { hit ->
+                if (account.crypto.isEnabled(hit.id) || account.crypto.e2ee.isEncryptedText(hit.subtitle)) hit.copy(subtitle = null) else hit
+            }
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        emptyList()
+    }
 
-    private suspend fun searchPhone(phone: String): PhoneSearchHit? = runCatching {
+    private suspend fun searchPhone(phone: String): PhoneSearchHit? = try {
         parsePhoneSearch(source.phone(phone), phone)
-    }.getOrNull()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
 
+}
+
+internal fun searchChatPreview(
+    chatId: Long,
+    local: ChatPreview?,
+    public: PublicChatSearchHit? = null,
+    meta: () -> ChatMeta?,
+): ChatPreview {
+    if (chatId == 0L) return ChatPreview(id = chatId, title = null, isSavedMessages = true)
+    if (local != null) return local
+    val fallback = meta()
+    return ChatPreview(
+        id = chatId,
+        title = fallback?.title ?: public?.title?.ifEmpty { null },
+        avatarUrl = fallback?.avatarUrl ?: public?.avatarUrl,
+        isVerified = fallback?.verified == true,
+    )
 }
 
 internal fun phoneCandidate(query: String): String? {
@@ -125,25 +148,6 @@ internal fun parsePublicSearch(result: List<SearchResultPayload>): List<PublicCh
                     title = chat.title.orEmpty(),
                     avatarUrl = chat.baseIconUrl?.ifEmpty { null },
                     subtitle = if (link.isNotEmpty()) "@$link" else lastText?.ifEmpty { null },
-                ),
-            )
-        }
-    }
-}
-
-internal fun parseMessageSearch(result: List<SearchResultPayload>): List<MessageSearchHit> {
-    return buildList {
-        for (item in result) {
-            val message = item.message ?: continue
-            val chatId = item.resolvedChatId
-            if (chatId == 0L) continue
-            add(
-                MessageSearchHit(
-                    chatId = chatId,
-                    messageId = message.resolvedId,
-                    text = message.text?.ifEmpty { null },
-                    time = message.resolvedTime,
-                    senderId = message.resolvedSender,
                 ),
             )
         }

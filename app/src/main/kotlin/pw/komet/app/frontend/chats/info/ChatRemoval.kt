@@ -5,8 +5,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import pw.komet.app.R
+import pw.komet.app.backend.session.AccountSession
+import pw.komet.app.core.coroutines.surviving
 import pw.komet.app.frontend.LocalAccountSession
 import pw.komet.app.frontend.widgets.ConfirmCard
 import pw.komet.app.frontend.widgets.LocalScreenNavigator
@@ -16,30 +20,37 @@ import pw.komet.app.frontend.widgets.LocalShowUndo
 /** The two things done to a whole chat that ask first; both the chat and its profile offer them. */
 enum class ChatDanger { Delete, Clear }
 
+internal fun AccountSession.commitChatRemoval(
+    ids: List<Long>,
+    onFailure: (Int) -> Unit,
+    remove: suspend (Long) -> Boolean,
+): Job = scope.launch {
+    val failed = try {
+        ids.count { id -> surviving("remove chat") { remove(id) } != true }
+    } finally {
+        chats.release(ids)
+    }
+    if (failed > 0) withContext(Dispatchers.Main) { onFailure(failed) }
+}
+
 /**
  * Removing a chat as the list does it: gone at once, every screen above the list closed, and the
  * request sent only once the undo window runs out.
  */
 @Composable
-fun rememberChatRemoval(chatId: Long): (message: String, remove: suspend () -> Boolean) -> Unit {
+fun rememberChatRemoval(chatId: Long, failure: String): (message: String, remove: suspend () -> Boolean) -> Unit {
     val account = LocalAccountSession.current
     val navigator = LocalScreenNavigator.current
     val showUndo = LocalShowUndo.current
     val showNotification = LocalShowNotification.current
-    val resources = LocalContext.current.resources
     return { message, remove ->
-        account.chats.hold(listOf(chatId))
+        val ids = listOf(chatId)
+        account.chats.hold(ids)
         navigator?.popToRoot()
         showUndo(
             message,
-            {
-                account.scope.launch {
-                    val ok = remove()
-                    account.chats.release(listOf(chatId))
-                    if (!ok) showNotification(resources.getString(R.string.error_generic))
-                }
-            },
-            { account.chats.release(listOf(chatId)) },
+            { account.commitChatRemoval(ids, onFailure = { showNotification(failure) }) { remove() } },
+            { account.chats.release(ids) },
         )
     }
 }
@@ -62,7 +73,7 @@ fun ChatDangerConfirm(danger: ChatDanger?, chatId: Long, type: String?, onDismis
     val account = LocalAccountSession.current
     val showNotification = LocalShowNotification.current
     val resources = LocalContext.current.resources
-    val remove = rememberChatRemoval(chatId)
+    val remove = rememberChatRemoval(chatId, stringResource(R.string.chat_delete_failed))
     val canActForAll = (type == "DIALOG" && chatId != 0L) || (type != "DIALOG" && account.chats.isAdmin(chatId))
     when (danger) {
         ChatDanger.Delete -> {

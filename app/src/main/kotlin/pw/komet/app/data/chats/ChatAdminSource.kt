@@ -17,7 +17,10 @@ import pw.komet.app.backend.protocol.longValue
 import pw.komet.app.backend.protocol.textValue
 import pw.komet.app.backend.sdk.SdkCalls
 import pw.komet.app.backend.sdk.SdkLogin
+import pw.komet.app.data.links.MaxLink
 import kolibri.sdk.ChatReactionSettings as SdkReactionSettings
+
+data class GroupInviteLink(val id: Long, val link: String, val title: String?, val joinCount: Long?)
 
 /**
  * Managing a group or channel on the server. [channel] tells the two apart where the server's
@@ -47,6 +50,12 @@ interface ChatAdminSource {
     suspend fun setReactions(chatId: Long, active: Boolean, count: Int, forbidden: List<String>): ChatReactionSettings?
 
     suspend fun revokeInviteLink(chatId: Long): ChatPayload?
+
+    suspend fun groupInvites(chatId: Long): List<GroupInviteLink>
+
+    suspend fun createGroupInvite(chatId: Long, title: String?): GroupInviteLink
+
+    suspend fun revokeGroupInvite(chatId: Long, inviteId: Long)
 }
 
 /**
@@ -131,7 +140,34 @@ class SdkChatAdmin(private val sdk: SdkCalls) : ChatAdminSource {
 
     override suspend fun revokeInviteLink(chatId: Long): ChatPayload? = SdkLogin.chatPayload(sdk.run { chatsRevokePrivateLink(chatId) })
 
+    override suspend fun groupInvites(chatId: Long): List<GroupInviteLink> =
+        sdk.run { chatsGroupInvites(chatId) }.items.map { invite(it) }.distinctBy { it.id }
+
+    override suspend fun createGroupInvite(chatId: Long, title: String?): GroupInviteLink {
+        val input = inviteInput(chatId, title)
+        return invite(sdk.run { chatsCreateGroupInvite(input) }, created = true)
+    }
+
+    override suspend fun revokeGroupInvite(chatId: Long, inviteId: Long) {
+        val revoked = sdk.run { chatsRevokeGroupInvite(chatId, inviteId) }
+        if (revoked.id.toLongOrNull() != inviteId) throw ApiException(ApiError.MalformedResponse, unknownDelivery = true)
+    }
+
     companion object {
+        internal fun inviteInput(chatId: Long, title: String?) = buildJsonObject {
+            put("chat_id", chatId.toString())
+            title?.trim()?.takeIf { it.isNotEmpty() }?.let { put("title", it) }
+        }.toString()
+
+        internal fun invite(item: kolibri.sdk.GroupInvite, created: Boolean = false): GroupInviteLink {
+            val id = item.id.toLongOrNull()
+            val link = MaxLink.parse(item.link) as? MaxLink.Content
+            if (id == null || id == 0L || link?.kind != MaxLink.Kind.Invite || link.url != item.link) {
+                throw ApiException(ApiError.MalformedResponse, unknownDelivery = created)
+            }
+            return GroupInviteLink(id, item.link, item.title?.trim()?.ifEmpty { null }, item.joinCount?.takeIf { it >= 0 })
+        }
+
         /** The group's member permissions: the server's key, the SDK's number, and whether the key says the opposite. */
         private val MEMBER_PERMISSIONS = mapOf(
             "ONLY_OWNER_CAN_CHANGE_ICON_TITLE" to (1 to true),

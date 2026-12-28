@@ -158,7 +158,7 @@ class ChatActionsRepository(
     /** Saved messages are never deleted: the server keeps them, and no screen offers it. */
     suspend fun delete(chatId: Long, forAll: Boolean): Boolean {
         if (chatId == 0L) return false
-        val ok = attempt("delete $chatId") { source.delete(target(chatId), forAll) }
+        val ok = attempt("delete $chatId") { source.delete(target(chatId, deleting = true), forAll) }
         if (ok) forget(chatId)
         return ok
     }
@@ -169,9 +169,20 @@ class ChatActionsRepository(
         return ok
     }
 
-    private fun target(chatId: Long): ChatTarget {
-        val chat = chats.payloadOf(chatId)
-        return ChatTarget(chatId, chat?.type, chat != null && chat.resolvedOwner == accountId, chats.lastEventTimeOf(chatId))
+    private suspend fun target(chatId: Long, deleting: Boolean = false): ChatTarget {
+        val chat = dao.chat(accountId, chatId)?.let(ChatEntityMapper::toPayload)
+        val incomplete = chat?.type.isNullOrBlank() || (chat.type != "DIALOG" && chat.resolvedOwner <= 0L)
+        val info = if (deleting && incomplete) chats.chatInfo(chatId) else null
+        val type = when (val kind = info?.type?.takeIf { it.isNotBlank() } ?: chat?.type) {
+            "GROUP_CHAT" -> "CHAT"
+            else -> kind
+        }
+        val owner = info?.resolvedOwner?.takeIf { it > 0L } ?: chat?.resolvedOwner
+        val owned = accountId > 0L && owner == accountId
+        if (deleting && type != "DIALOG" && (!owned || (type != "CHAT" && type != "CHANNEL"))) {
+            throw ApiException(ApiError.Rejected("unsupported_capability"))
+        }
+        return ChatTarget(chatId, type, owned, chat?.resolvedLastEventTime ?: 0L)
     }
 
     private suspend fun attempt(what: String, action: suspend () -> Unit): Boolean = try {

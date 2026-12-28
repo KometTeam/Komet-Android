@@ -15,6 +15,8 @@ import pw.komet.app.R
 import pw.komet.app.frontend.webapp.WebAppEntryPoint
 import pw.komet.app.frontend.webapp.openMiniApp
 import pw.komet.app.backend.text
+import pw.komet.app.data.links.LinkInvitation
+import pw.komet.app.data.links.LinkJoin
 import pw.komet.app.data.links.MaxLink
 import pw.komet.app.data.links.ResolvedLink
 import pw.komet.app.frontend.LocalAccountSession
@@ -33,8 +35,6 @@ import pw.komet.app.frontend.widgets.ScreenNavigator
 class MaxLinkOpener internal constructor(private val handler: (String) -> Boolean) {
     fun open(url: String): Boolean = handler(url)
 }
-
-private data class JoinPrompt(val url: String, val chatId: Long, val title: String?)
 
 private data class StartPrompt(val dialogId: Long, val name: String?, val payload: String)
 
@@ -55,7 +55,7 @@ fun rememberMaxLinkOpener(navigator: ScreenNavigator? = LocalScreenNavigator.cur
     val account = LocalAccountSession.current
     val showNotification = LocalShowNotification.current
     val scope = rememberCoroutineScope()
-    var prompt by remember { mutableStateOf<JoinPrompt?>(null) }
+    var prompt by remember { mutableStateOf<LinkInvitation?>(null) }
     var start by remember { mutableStateOf<StartPrompt?>(null) }
     val openFailed = stringResource(R.string.max_link_open_chat_failed)
     val chatNotFound = stringResource(R.string.max_link_nav_chat_not_found)
@@ -119,7 +119,7 @@ fun rememberMaxLinkOpener(navigator: ScreenNavigator? = LocalScreenNavigator.cur
     }
 
     suspend fun openContent(link: MaxLink.Content) {
-        when (val resolved = account.links.resolve(link.lookup, link.baseUrl)) {
+        when (val resolved = account.links.resolve(link)) {
             null -> showNotification(openFailed)
             is ResolvedLink.Failed -> showNotification(if (resolved.accessDenied) openFailed else resolved.error.text(context))
             is ResolvedLink.User -> {
@@ -147,30 +147,33 @@ fun rememberMaxLinkOpener(navigator: ScreenNavigator? = LocalScreenNavigator.cur
                     openChat(chatId, joinLink = null, openAt = openAt)
                     return
                 }
-                account.chats.rememberLinkedChat(chat)
-                when {
-                    chat.type == "DIALOG" -> openChat(chatId, joinLink = null)
-                    link.kind == MaxLink.Kind.Invite && chat.access == "PRIVATE" ->
-                        prompt = JoinPrompt(link.url, chatId, chat.title?.trim()?.ifEmpty { null })
-                    else -> openChat(chatId, joinLink = link.url, openAt = openAt)
+                resolved.invitation(link)?.let {
+                    prompt = it
+                    return
                 }
+                account.chats.rememberLinkedChat(chat)
+                if (chat.type == "DIALOG") openChat(chatId, joinLink = null)
+                else openChat(chatId, joinLink = link.url, openAt = openAt)
             }
         }
     }
 
     prompt?.let { asked ->
-        ConfirmCard(
-            title = stringResource(R.string.chat_info_action_join),
-            message = asked.title?.let { stringResource(R.string.max_link_join_chat_confirm, it) }
-                ?: stringResource(R.string.max_link_join_this_chat_confirm),
-            confirmLabel = stringResource(R.string.chat_info_action_join),
-            cancelLabel = stringResource(R.string.chat_info_action_cancel),
-            destructive = false,
-            onConfirm = {
+        LinkInvitationDialog(
+            invitation = asked,
+            onJoin = {
+                if (prompt !== asked) return@LinkInvitationDialog
                 prompt = null
+                if (isMember(asked.chatId)) return@LinkInvitationDialog openChat(asked.chatId, joinLink = null)
                 scope.launch {
-                    val error = account.links.join(asked.url)
-                    if (error != null) showNotification(error.text(context)) else openChat(asked.chatId, joinLink = null)
+                    when (val result = account.links.join(asked.url, asked.chatId, groupInvite = asked.group)) {
+                        is LinkJoin.Joined -> {
+                            account.chats.rememberLinkedChat(result.chat)
+                            openChat(asked.chatId, joinLink = null)
+                        }
+                        LinkJoin.RequestSubmitted -> showNotification(context.getString(R.string.max_link_join_request_submitted))
+                        is LinkJoin.Failed -> showNotification(result.error.text(context))
+                    }
                 }
             },
             onDismiss = { prompt = null },

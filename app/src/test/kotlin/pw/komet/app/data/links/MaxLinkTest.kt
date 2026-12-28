@@ -14,6 +14,15 @@ class MaxLinkTest {
     }
 
     @Test
+    fun invitesUseOnlyTheSdkTokenAndRejectExtraPathSegments() {
+        val url = "https://max.ru/join/aB-c_123"
+        assertEquals(Content(Kind.Invite, url, url), MaxLink.parse("https://www.max.ru/join/aB-c_123/?ref=test#here"))
+        assertNull(MaxLink.parse("$url/extra"))
+        assertNull(MaxLink.parse("max.ru/join/a%2Fb"))
+        assertNull(MaxLink.parse("max.ru/join/" + "a".repeat(2049)))
+    }
+
+    @Test
     fun schemelessAndWww() {
         val expected = Content(Kind.Public, "https://max.ru/durov", "https://max.ru/durov", baseUrl = "https://max.ru/durov")
         assertEquals(expected, MaxLink.parse("max.ru/durov"))

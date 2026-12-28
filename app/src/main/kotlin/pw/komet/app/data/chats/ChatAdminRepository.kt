@@ -44,6 +44,8 @@ data class ChatAdminRights(
     val canManageChat: Boolean get() = can(AdminRight.EditInfo)
     val canManageAdmins: Boolean get() = can(AdminRight.ManageAdmins)
     val canManageFollowers: Boolean get() = can(AdminRight.ManageFollowers)
+    val canManageGroupInvites: Boolean
+        get() = !isChannel && (can(AdminRight.ManageMembers) || can(AdminRight.EditLink))
 
     val canEditInfo: Boolean
         get() = canManageChat || (!isChannel && MemberPermission.EditInfo.allowedIn(options))
@@ -183,6 +185,21 @@ class ChatAdminRepository(
     /** A new invite, the old one dead (CHAT_UPDATE 55 `{revokePrivateLink: true}`). */
     suspend fun revokeInviteLink(chatId: Long): Boolean =
         apply("revokeInviteLink") { source.revokeInviteLink(chatId) }
+
+    suspend fun groupInvites(chatId: Long): List<GroupInviteLink> {
+        check(rightsOf(chatId)?.canManageGroupInvites == true)
+        return source.groupInvites(chatId)
+    }
+
+    suspend fun createGroupInvite(chatId: Long, title: String?): GroupInviteLink {
+        check(rightsOf(chatId)?.canManageGroupInvites == true)
+        return source.createGroupInvite(chatId, title)
+    }
+
+    suspend fun revokeGroupInvite(chatId: Long, inviteId: Long) {
+        check(rightsOf(chatId)?.canManageGroupInvites == true)
+        source.revokeGroupInvite(chatId, inviteId)
+    }
 
     private suspend fun apply(what: String, request: suspend () -> ChatPayload?): Boolean = try {
         request()?.let { chats.storeCreated(it) }

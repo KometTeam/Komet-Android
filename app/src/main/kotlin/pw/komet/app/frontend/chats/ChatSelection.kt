@@ -53,6 +53,7 @@ import pw.komet.app.backend.text
 import pw.komet.app.backend.session.AccountSession
 import pw.komet.app.data.chats.ChatPreview
 import pw.komet.app.frontend.LocalAccountSession
+import pw.komet.app.frontend.chats.info.commitChatRemoval
 import pw.komet.app.frontend.widgets.LocalShowNotification
 import pw.komet.app.frontend.widgets.LocalShowUndo
 import pw.komet.app.frontend.widgets.Symbols
@@ -172,11 +173,10 @@ fun rememberChatListActions(selection: ChatSelectionState? = null): ChatListActi
                 showUndo(
                     resources.getQuantityString(R.plurals.undo_chats_deleted, ids.size, ids.size),
                     onCommit = {
-                        account.scope.launch {
-                            val failed = ids.filterNot { account.chatActions.delete(it, forAll) }
-                            account.chats.release(ids)
-                            if (failed.isNotEmpty()) showNotification(resources.getString(R.string.error_generic))
-                        }
+                        account.commitChatRemoval(ids, onFailure = { failed ->
+                            val text = if (failed == 1) R.string.chat_delete_failed else R.string.chats_delete_failed
+                            showNotification(resources.getString(text))
+                        }) { account.chatActions.delete(it, forAll) }
                     },
                     onUndo = { account.chats.release(ids) },
                 )

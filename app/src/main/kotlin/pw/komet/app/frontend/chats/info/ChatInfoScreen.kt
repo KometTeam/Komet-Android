@@ -260,7 +260,7 @@ fun ChatInfoScreen(
 
     val toggleMute = rememberToggleMute(chatId, muted)
 
-    val removeWithUndo = rememberChatRemoval(chatId)
+    val removeWithUndo = rememberChatRemoval(chatId, stringResource(R.string.chat_info_leave_failed))
     val avatarUrl = details?.avatarUrl ?: fallback?.avatarUrl
     val verified = details?.verified ?: fallback?.verified ?: false
 

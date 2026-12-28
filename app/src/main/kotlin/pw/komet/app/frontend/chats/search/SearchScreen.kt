@@ -11,11 +11,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,29 +21,34 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -53,15 +56,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.launch
 import pw.komet.app.R
+import pw.komet.app.backend.Api
 import pw.komet.app.data.chats.ChatPreview
+import pw.komet.app.data.chats.MessageSearchParser
 import pw.komet.app.data.contacts.ContactEntry
 import pw.komet.app.frontend.LocalAccountSession
 import pw.komet.app.frontend.chats.chat.ChatScreen
+import pw.komet.app.frontend.chats.chat.MessageTarget
+import pw.komet.app.frontend.chats.chat.highlightedText
 import pw.komet.app.frontend.chats.displayName
 import pw.komet.app.frontend.chats.label
 import pw.komet.app.frontend.contacts.ContactAvatar
@@ -88,8 +96,9 @@ fun SearchScreen(fieldAtBottom: Boolean = false, onBack: () -> Unit) {
     val service = remember(account) { SearchService(account) }
     val focusRequester = remember { FocusRequester() }
     var query by rememberSaveable { mutableStateOf("") }
-    var loading by remember { mutableStateOf(false) }
-    var results by remember { mutableStateOf(SearchResults.Empty) }
+    val online by Api.authorized.collectAsStateWithLifecycle()
+    val encryptedChats by account.crypto.encryptedChats.collectAsStateWithLifecycle()
+    val savedMessagesTitle = stringResource(R.string.chat_title_saved_messages)
 
     val entrance = LocalScreenTransitionProgress.current
     LaunchedEffect(fieldAtBottom) {
@@ -97,31 +106,12 @@ fun SearchScreen(fieldAtBottom: Boolean = false, onBack: () -> Unit) {
         focusRequester.requestFocus()
     }
 
-    LaunchedEffect(query) {
-        loading = false
-        if (query.isBlank()) {
-            results = SearchResults.Empty
-            return@LaunchedEffect
-        }
-        delay(300)
-        loading = true
-        try {
-            results = service.search(query)
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            results = SearchResults.Empty
-        } finally {
-            loading = false
-        }
-    }
-
     val keyboard = LocalSoftwareKeyboardController.current
 
-    fun openChat(chatId: Long) {
+    fun openChat(chatId: Long, openAt: MessageTarget? = null) {
         val target = navigator ?: return
         keyboard?.hide()
-        target.push("Chat") { ChatScreen(chatId = chatId, onBack = { target.pop() }) }
+        target.push("Chat") { ChatScreen(chatId = chatId, onBack = { target.pop() }, openAt = openAt) }
     }
 
     fun openContact(id: Long, name: String, avatarUrl: String?) {
@@ -130,21 +120,42 @@ fun SearchScreen(fieldAtBottom: Boolean = false, onBack: () -> Unit) {
     }
 
     SearchLayout(fieldAtBottom, input = { SearchInput(query, { query = it }, focusRequester, onBack) }) {
-        SearchBody(
-            query = query.trim(),
-            loading = loading,
-            results = results,
-            onChat = ::openChat,
-            onContact = ::openContact,
-        )
+        val text = query
+        if (text.isBlank()) {
+            SearchHint(Symbols.search, stringResource(R.string.search_start_typing))
+        } else key(service, text, online, encryptedChats, savedMessagesTitle) {
+            val scope = rememberCoroutineScope()
+            val messages = remember { if (online) GlobalMessageSearch(text, service::messages) else null }
+            var results by remember { mutableStateOf<SearchResults?>(null) }
+            LaunchedEffect(Unit) {
+                delay(300)
+                if (messages != null) launch { messages.load() }
+                results = try {
+                    service.search(text, online, savedMessagesTitle)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    SearchResults.Empty
+                }
+            }
+            SearchBody(
+                query = text.trim(),
+                loading = results == null,
+                results = results ?: SearchResults.Empty,
+                messages = messages?.results ?: MessageResults(),
+                onMore = { scope.launch { messages?.load() } },
+                onChat = { openChat(it) },
+                onMessage = { openChat(it.chatId, it.target) },
+                onContact = ::openContact,
+            )
+        }
     }
 }
 
 @Composable
 private fun SearchLayout(fieldAtBottom: Boolean, input: @Composable () -> Unit, results: @Composable () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val insets = if (fieldAtBottom) Modifier.safeDrawingPadding() else Modifier.statusBarsPadding().navigationBarsPadding()
-    Column(Modifier.fillMaxSize().background(cs.surface).then(insets)) {
+    Column(Modifier.fillMaxSize().background(cs.surface).safeDrawingPadding()) {
         if (!fieldAtBottom) input()
         Box(Modifier.fillMaxWidth().weight(1f)) { results() }
         if (fieldAtBottom) {
@@ -210,30 +221,38 @@ private fun SearchBody(
     query: String,
     loading: Boolean,
     results: SearchResults,
+    messages: MessageResults,
+    onMore: () -> Unit,
     onChat: (Long) -> Unit,
+    onMessage: (MessageSearchHit) -> Unit,
     onContact: (Long, String, String?) -> Unit,
 ) {
-    if (query.isEmpty()) {
-        SearchHint(Symbols.search, stringResource(R.string.search_start_typing))
-        return
-    }
-    if (results.isEmpty && loading) {
+    val empty = results.isEmpty && messages.hits.isEmpty()
+    if (loading || (empty && messages.loading)) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(Modifier.size(36.dp), strokeWidth = 3.dp)
         }
         return
     }
-    if (results.isEmpty) {
+    if (empty && !messages.hasMore) {
         SearchHint(Symbols.search_off, stringResource(R.string.search_nothing_found))
         return
     }
 
-    LazyColumn(Modifier.fillMaxSize()) {
-        if (loading) {
-            item(key = "loading") {
-                LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
-            }
+    val chats = LocalAccountSession.current.chats
+    val main by chats.chats.collectAsStateWithLifecycle()
+    val archived by chats.archivedChats.collectAsStateWithLifecycle()
+    val byId = remember(main, archived) {
+        buildMap<Long, ChatPreview> {
+            archived.associateByTo(this) { it.id }
+            main.associateByTo(this) { it.id }
         }
+    }
+
+    fun preview(id: Long, local: ChatPreview? = null, public: PublicChatSearchHit? = null) =
+        searchChatPreview(id, byId[id] ?: local, public) { chats.meta(id) }
+
+    LazyColumn(Modifier.fillMaxSize()) {
         results.phone?.let { hit ->
             item(key = "phone_header") { SearchSection(stringResource(R.string.search_section_by_phone)) }
             item(key = "phone_${hit.id}") {
@@ -254,34 +273,47 @@ private fun SearchBody(
         if (results.chats.isNotEmpty()) {
             item(key = "chats_header") { SearchSection(stringResource(R.string.chats_title)) }
             items(results.chats.distinctBy { it.id }, key = { "chat_${it.id}" }) { chat ->
-                ChatResult(chat, onChat)
-            }
-        }
-        if (results.messages.isNotEmpty()) {
-            item(key = "messages_header") { SearchSection(stringResource(R.string.search_section_messages)) }
-            items(
-                results.messages.distinctBy { "${it.chatId}_${it.messageId ?: it.time}" },
-                key = { "message_${it.chatId}_${it.messageId ?: it.time}" },
-            ) { message ->
-                val meta = LocalAccountSession.current.chats.meta(message.chatId)
-                SearchResultTile(
-                    name = meta?.title ?: stringResource(R.string.chat_title_unknown),
-                    avatarUrl = meta?.avatarUrl,
-                    subtitle = message.text,
-                    verified = meta?.verified == true,
-                    onTap = { onChat(message.chatId) },
+                ChatResult(
+                    chat = preview(chat.id, local = chat),
+                    subtitle = chat.preview.label(),
+                    onTap = { onChat(chat.id) },
                 )
             }
         }
         if (results.publicChats.isNotEmpty()) {
             item(key = "public_header") { SearchSection(stringResource(R.string.chats_global_search)) }
             items(results.publicChats.distinctBy { it.id }, key = { "public_${it.id}" }) { hit ->
-                SearchResultTile(
-                    name = hit.title,
-                    avatarUrl = hit.avatarUrl,
+                ChatResult(
+                    chat = preview(hit.id, public = hit),
                     subtitle = hit.subtitle,
                     onTap = { onChat(hit.id) },
                 )
+            }
+        }
+        if (messages.hits.isNotEmpty() || messages.hasMore) {
+            item(key = "messages_header") { SearchSection(stringResource(R.string.search_section_messages)) }
+            items(messages.hits, key = { "message_${it.chatId}_${it.messageId}" }) { message ->
+                ChatResult(
+                    chat = preview(message.chatId),
+                    subtitle = message.text,
+                    highlights = message.highlights,
+                    query = query,
+                    onTap = { onMessage(message) },
+                )
+            }
+            if (messages.hasMore) {
+                item(key = "messages_more") {
+                    if (messages.autoLoad) LaunchedEffect(messages.pages) { onMore() }
+                    if (messages.loading || messages.autoLoad) {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        }
+                    } else {
+                        TextButton(onClick = onMore, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(if (messages.failed) R.string.search_messages_retry else R.string.shared_load_more))
+                        }
+                    }
+                }
             }
         }
         item(key = "bottom_space") { Spacer(Modifier.height(16.dp)) }
@@ -300,13 +332,22 @@ private fun ContactResult(contact: ContactEntry, onContact: (Long, String, Strin
 }
 
 @Composable
-private fun ChatResult(chat: ChatPreview, onChat: (Long) -> Unit) {
+private fun ChatResult(
+    chat: ChatPreview,
+    subtitle: String?,
+    highlights: List<String> = emptyList(),
+    query: String? = null,
+    onTap: () -> Unit,
+) {
     SearchResultTile(
         name = chat.displayName(),
         avatarUrl = chat.avatarUrl,
-        subtitle = chat.preview.label(),
+        savedMessages = chat.isSavedMessages,
+        subtitle = subtitle,
         verified = chat.isVerified,
-        onTap = { onChat(chat.id) },
+        highlights = highlights,
+        query = query,
+        onTap = onTap,
     )
 }
 
@@ -328,6 +369,9 @@ private fun SearchResultTile(
     avatarUrl: String?,
     subtitle: String?,
     verified: Boolean = false,
+    savedMessages: Boolean = false,
+    highlights: List<String> = emptyList(),
+    query: String? = null,
     onTap: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -338,7 +382,7 @@ private fun SearchResultTile(
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ContactAvatar(name = name, size = 48.dp, avatarUrl = avatarUrl)
+        ContactAvatar(name = name, size = 48.dp, avatarUrl = avatarUrl, savedMessages = savedMessages)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -366,15 +410,30 @@ private fun SearchResultTile(
             if (!trimmedSubtitle.isNullOrEmpty()) {
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = trimmedSubtitle,
+                    text = remember(trimmedSubtitle, highlights, query, cs.primary) {
+                        if (query == null) AnnotatedString(trimmedSubtitle)
+                        else highlightedSnippet(trimmedSubtitle, highlights, query, cs.primary)
+                    },
                     color = cs.onSurfaceVariant,
                     fontSize = 14.sp,
-                    maxLines = 1,
+                    maxLines = if (query == null) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
     }
+}
+
+internal fun highlightedSnippet(text: String, highlights: List<String>, query: String, accent: Color): AnnotatedString {
+    val ranges = MessageSearchParser.highlightRanges(text, highlights).ifEmpty {
+        MessageSearchParser.highlightRanges(text, query.split(Regex("\\s+")))
+    }
+    val first = ranges.firstOrNull()?.first ?: return AnnotatedString(text)
+    val styled = highlightedText(text.replace('\n', ' ').replace('\r', ' '), ranges, accent)
+    if (first <= 16) return styled
+    val start = first - 12
+    val from = if (text[start].isLowSurrogate()) start - 1 else start
+    return AnnotatedString("…") + styled.subSequence(from, styled.length)
 }
 
 @Composable

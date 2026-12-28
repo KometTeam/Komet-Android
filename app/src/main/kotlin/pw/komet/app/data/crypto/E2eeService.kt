@@ -135,6 +135,9 @@ class E2eeService(
 
     fun info(chatId: Long): E2eeSessionInfo? = sessions.value[chatId]
 
+    internal fun isEncryptedText(text: String?): Boolean =
+        !text.isNullOrEmpty() && runCatching { core.classify(text) != TextClass.None }.getOrDefault(true)
+
     fun phase(chatId: Long): E2eePhase = info(chatId)?.phase ?: E2eePhase.None
 
     fun isActive(chatId: Long): Boolean = info(chatId)?.hasSession == true

@@ -11,11 +11,8 @@ data class SearchResponse(
 @Serializable
 data class SearchResultPayload(
     val chat: SearchChatPayload? = null,
-    val chatId: JsonElement? = null,
     val message: SearchMessagePayload? = null,
-) {
-    val resolvedChatId: Long get() = chatId.longValue() ?: 0L
-}
+)
 
 @Serializable
 data class SearchChatPayload(
@@ -31,12 +28,5 @@ data class SearchChatPayload(
 
 @Serializable
 data class SearchMessagePayload(
-    val id: JsonElement? = null,
     val text: String? = null,
-    val time: JsonElement? = null,
-    val sender: JsonElement? = null,
-) {
-    val resolvedId: String? get() = id.textValue()
-    val resolvedTime: Long get() = time.longValue() ?: 0L
-    val resolvedSender: Long get() = sender.longValue() ?: 0L
-}
+)

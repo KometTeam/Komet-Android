@@ -180,6 +180,7 @@ import pw.komet.app.frontend.chats.BotGreetingCard
 import pw.komet.app.frontend.chats.rememberBotInfo
 import pw.komet.app.frontend.chats.rememberToggleMute
 import kotlinx.coroutines.Dispatchers
+import pw.komet.app.data.links.LinkJoin
 import pw.komet.app.data.links.MaxLink
 import pw.komet.app.frontend.links.rememberMaxLinkOpener
 import pw.komet.app.backend.text
@@ -1345,11 +1346,12 @@ fun ChatScreen(
                 if (joining || joinLink == null) return@PillBar
                 joining = true
                 scope.launch {
-                    val error = account.links.join(joinLink)
+                    val result = account.links.join(joinLink, chatId)
                     joining = false
-                    when {
-                        error != null -> showNotification(error.text(context))
-                        channel -> showNotification(subscribed)
+                    when (result) {
+                        is LinkJoin.Failed -> showNotification(result.error.text(context))
+                        LinkJoin.RequestSubmitted -> showNotification(context.getString(R.string.max_link_join_request_submitted))
+                        is LinkJoin.Joined -> if (channel) showNotification(subscribed)
                     }
                 }
             }

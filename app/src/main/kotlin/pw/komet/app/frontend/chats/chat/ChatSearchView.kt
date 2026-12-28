@@ -192,7 +192,7 @@ private fun SearchResultTile(
                 )
             }
             Text(
-                text = highlightedText(hit, cs.primary),
+                    text = highlightedText(hit.text, MessageSearchParser.highlightRanges(hit.text, hit.highlights), cs.primary),
                 color = cs.onSurface,
                 fontSize = 15.sp,
                 lineHeight = 19.sp,
@@ -226,15 +226,14 @@ private fun searchSender(senderId: Long, myId: Long, meta: ChatMeta?): Pair<Stri
     return name to avatar
 }
 
-private fun highlightedText(hit: MessageSearchHit, accent: Color): AnnotatedString {
-    val ranges = MessageSearchParser.highlightRanges(hit.text, hit.highlights)
-    if (ranges.isEmpty()) return AnnotatedString(hit.text)
+internal fun highlightedText(text: String, ranges: List<IntRange>, accent: Color): AnnotatedString {
+    if (ranges.isEmpty()) return AnnotatedString(text)
     val style = SpanStyle(
         color = accent,
         fontWeight = FontWeight.W600,
         background = accent.copy(alpha = 0.18f),
     )
-    return AnnotatedString.Builder(hit.text).apply {
+    return AnnotatedString.Builder(text).apply {
         ranges.forEach { addStyle(style, it.first, it.last + 1) }
     }.toAnnotatedString()
 }

@@ -28,6 +28,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import pw.komet.app.backend.protocol.ChatConfigPayload
+import pw.komet.app.backend.protocol.ChatInfoPayload
 import pw.komet.app.backend.protocol.ChatPayload
 import pw.komet.app.backend.protocol.ContentAttachmentPayload
 import pw.komet.app.backend.protocol.ContentMessagePayload
@@ -108,6 +109,123 @@ class ChatRepositoryTest {
         assertEquals(2, database.chats().count(ACCOUNT))
         assertEquals(listOf(8L, 7L), database.chats().chats(ACCOUNT).map { it.id })
         assertTrue(repository.loaded.value)
+    }
+
+    @Test
+    fun localSearchMatchesSavedMessagesByTheDisplayedName() = runTest {
+        val chats = repository()
+        val saved = chat(0L, 100L).copy(participants = mapOf(ACCOUNT.toString() to JsonPrimitive(0L)))
+        val group = chat(-7L, 200L).copy(type = "CHAT", title = "Team")
+        chats.applyLoginSnapshot(login(listOf(saved, group)))
+        await { chats.chats.value.takeIf { it.size == 2 } }
+
+        assertEquals(0L, chats.searchLocal("избр", "Избранное").single().id)
+        assertEquals(0L, chats.searchLocal(" SAVED ", "Saved messages").single().id)
+        assertEquals(-7L, chats.searchLocal("team", "Saved messages").single().id)
+        assertTrue(chats.searchLocal("Chat 0", "Saved messages").isEmpty())
+    }
+
+    @Test
+    fun undoHidesOnlyThePreviewAndKeepsTheDeleteTargetInBothLists() = runTest {
+        val chats = repository()
+        val group = chat(-7, 100).copy(type = "CHAT", owner = JsonPrimitive(ACCOUNT))
+        val channel = chat(-8, 200).copy(type = "CHANNEL", owner = JsonPrimitive(ACCOUNT))
+        chats.storeCreated(group)
+        chats.storeCreated(channel)
+        database.chats().setArchived(ACCOUNT, listOf(-8L), true)
+        await { chats.chats.value.singleOrNull()?.takeIf { it.id == -7L } }
+        await { chats.archivedChats.value.singleOrNull()?.takeIf { it.id == -8L } }
+        val ids = listOf(-7L, -8L)
+        chats.hold(ids)
+        await { true.takeIf { chats.chats.value.isEmpty() && chats.archivedChats.value.isEmpty() } }
+        assertEquals(group, chats.payloadOf(-7L))
+        assertEquals(channel, chats.payloadOf(-8L))
+        val sent = mutableListOf<ChatTarget>()
+        val actions = ChatActionsRepository(ACCOUNT, database, chats, object : ChatActionsSource by unused() {
+            override suspend fun delete(chat: ChatTarget, forAll: Boolean) {
+                sent += chat
+            }
+        })
+        for (id in ids) assertTrue(actions.delete(id, forAll = true))
+        chats.release(ids)
+        assertEquals(listOf(ChatTarget(-7, "CHAT", true, 100), ChatTarget(-8, "CHANNEL", true, 200)), sent)
+        assertEquals(0, database.chats().count(ACCOUNT))
+    }
+
+    @Test
+    fun sparseCreationAndPhotoReceiptsKeepTheKindAndCreatorWithoutClaimingJoinedChats() = runTest {
+        val chats = repository()
+        val creation = ChatCreationRepository(chats, object : ChatCreationSource by unused() {
+            override suspend fun create(
+                kind: ChatCreationRepository.Kind,
+                title: String,
+                memberIds: List<Long>,
+                clientId: Long,
+            ) = ChatPayload(id = JsonPrimitive(-10L - kind.ordinal), title = title)
+        })
+        for (kind in ChatCreationRepository.Kind.entries) {
+            val id = requireNotNull(creation.create(kind, "Team", emptyList()))
+            fun verify(payload: ChatPayload) {
+                assertEquals(kind.wire, payload.type)
+                assertEquals(ACCOUNT, payload.resolvedOwner)
+            }
+            verify(ChatEntityMapper.toPayload(requireNotNull(database.chats().chat(ACCOUNT, id))))
+            chats.storeCreated(ChatPayload(id = JsonPrimitive(id), baseIconUrl = "photo"))
+            verify(ChatEntityMapper.toPayload(requireNotNull(database.chats().chat(ACCOUNT, id))))
+        }
+        chats.storeCreated(ChatPayload(id = JsonPrimitive(-99), type = "CHAT"))
+        assertEquals(0L, ChatEntityMapper.toPayload(requireNotNull(database.chats().chat(ACCOUNT, -99))).resolvedOwner)
+    }
+
+    @Test
+    fun aProfileRepairsMissingGroupIdentityAndDeletionResolvesAnOwnerlessChannel() = runTest {
+        val lookups = mutableListOf<Long>()
+        val chats = repository(object : ChatSource by unused() {
+            override suspend fun info(id: Long): ChatInfoPayload {
+                lookups += id
+                val type = if (id == -7L) "CHAT" else "CHANNEL"
+                return ChatInfoPayload(id = JsonPrimitive(id), type = type, owner = JsonPrimitive(ACCOUNT))
+            }
+        })
+        chats.storeCreated(chat(-7, 100).copy(type = null))
+        chats.storeCreated(chat(-8, 200).copy(type = "CHANNEL"))
+        chats.chatInfo(-7)
+        val repaired = ChatEntityMapper.toPayload(requireNotNull(database.chats().chat(ACCOUNT, -7)))
+        assertEquals("CHAT", repaired.type)
+        assertEquals(ACCOUNT, repaired.resolvedOwner)
+        val sent = mutableListOf<ChatTarget>()
+        val actions = ChatActionsRepository(ACCOUNT, database, chats, object : ChatActionsSource by unused() {
+            override suspend fun delete(chat: ChatTarget, forAll: Boolean) {
+                sent += chat
+            }
+        })
+        assertTrue(actions.delete(-7, forAll = true))
+        assertTrue(actions.delete(-8, forAll = true))
+        assertEquals(listOf(-7L, -8L), lookups)
+        assertEquals(listOf(ChatTarget(-7, "CHAT", true, 100), ChatTarget(-8, "CHANNEL", true, 200)), sent)
+    }
+
+    @Test
+    fun refusedDeletesKeepTheChatWhenOwnershipIsUnknownTransferredOrForAnotherChat() = runTest {
+        val chats = repository(object : ChatSource by unused() {
+            override suspend fun info(id: Long) = when (id) {
+                -7L -> ChatInfoPayload(id = JsonPrimitive(id), type = "CHAT")
+                -8L -> ChatInfoPayload(id = JsonPrimitive(-88), type = "CHANNEL", owner = JsonPrimitive(ACCOUNT))
+                else -> error("Known ownership must not be queried again")
+            }
+        })
+        chats.storeCreated(chat(-7, 100).copy(type = "CHAT"))
+        chats.storeCreated(chat(-8, 200).copy(type = "CHANNEL"))
+        chats.storeCreated(chat(-9, 300).copy(type = "CHAT", owner = JsonPrimitive(ACCOUNT)))
+        chats.hold(listOf(-7L, -8L, -9L))
+        chats.applyChatPush(ProtocolJson.parseToJsonElement(
+            """{"chat":{"id":-9,"owner":$PEER}}""",
+        ) as kotlinx.serialization.json.JsonObject)
+        val actions = ChatActionsRepository(ACCOUNT, database, chats, unused())
+        for (id in listOf(-7L, -8L, -9L)) assertFalse(actions.delete(id, forAll = true))
+        chats.release(listOf(-7L, -8L, -9L))
+        await { chats.chats.value.takeIf { it.size == 3 } }
+        assertEquals(3, database.chats().count(ACCOUNT))
     }
 
     @Test

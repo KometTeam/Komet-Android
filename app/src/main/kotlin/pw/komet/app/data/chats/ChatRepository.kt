@@ -34,6 +34,7 @@ import pw.komet.app.backend.Api
 import pw.komet.app.backend.Opcode
 import pw.komet.app.backend.protocol.ChatConfigPayload
 import pw.komet.app.backend.protocol.ChatFolderPayload
+import pw.komet.app.backend.protocol.ChatInfoPayload
 import pw.komet.app.backend.protocol.ChatPayload
 import pw.komet.app.backend.protocol.ChatsListResponse
 import pw.komet.app.backend.protocol.ContactPresencePayload
@@ -65,7 +66,18 @@ class ChatRepository(
 ) {
     /** Sends the read mark only; the stored row is marked by [markChatReadLocal]. Throws on failure. */
     /** CHAT_INFO for the chat's profile; throws on failure. */
-    suspend fun chatInfo(chatId: Long) = source.info(chatId)
+    suspend fun chatInfo(chatId: Long): ChatInfoPayload? {
+        val info = source.info(chatId)?.takeIf { it.resolvedId == chatId } ?: return null
+        val stored = payloadOf(chatId)
+        if (info.type != "DIALOG" && info.resolvedOwner > 0L &&
+            (stored?.type.isNullOrBlank() || stored.resolvedOwner <= 0L)
+        ) {
+            writeMutex.withLock {
+                applyToChat(chatId) { it.withMissingIdentity(info.type, info.resolvedOwner) }
+            }
+        }
+        return info
+    }
 
     internal suspend fun activeChannel(chatId: Long): ChatPayload? =
         surviving("channel ownership") { source.chat(chatId) }
@@ -106,8 +118,8 @@ class ChatRepository(
     private val parsed: StateFlow<List<ParsedChat>> = combine(
         dao.observeChats(accountId),
         contacts.revision,
-        held,
-    ) { rows, _, hidden -> parseRows(if (hidden.isEmpty()) rows else rows.filter { it.id !in hidden }) }
+    ) { rows, _ -> parseRows(rows) }
+        .combine(held) { rows, hidden -> if (hidden.isEmpty()) rows else rows.filterNot { it.id in hidden } }
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
@@ -121,12 +133,11 @@ class ChatRepository(
     val archivedChats: StateFlow<List<ChatPreview>> = combine(
         dao.observeArchived(accountId),
         contacts.revision,
-        held,
-    ) { rows, _, hidden ->
+    ) { rows, _ ->
         val payloads = LinkedHashMap<Long, ChatPayload>()
         val config = HashMap<String, ChatConfigPayload>()
         val out = ArrayList<ParsedChat>()
-        rows.filter { it.id !in hidden }.forEach { row ->
+        rows.forEach { row ->
             val payload = ChatEntityMapper.toPayload(row)
             payloads[row.id] = payload
             config[row.id.toString()] = row.config()
@@ -135,12 +146,24 @@ class ChatRepository(
         archivedPayloads.value = payloads
         ChatListParser.order(out).map { it.preview }
     }
+        .combine(held) { rows, hidden -> if (hidden.isEmpty()) rows else rows.filterNot { it.id in hidden } }
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /** A chat this account has just created: in the list at once, before any push names it. */
     suspend fun storeCreated(chat: ChatPayload) {
         writeMutex.withLock { store(listOf(chat), config = null) }
+    }
+
+    internal suspend fun storeNewChat(chat: ChatPayload, kind: ChatCreationRepository.Kind) {
+        val owner = if (chat.resolvedOwner > 0L) chat.owner else JsonPrimitive(accountId)
+        storeCreated(chat.copy(type = kind.wire, owner = owner))
+    }
+
+    private fun ChatPayload.withMissingIdentity(knownType: String?, knownOwner: Long): ChatPayload {
+        val kind = type?.takeIf { it.isNotBlank() } ?: knownType
+        val fillOwner = resolvedOwner <= 0L && knownOwner > 0L && kind != "DIALOG" && (knownType == null || kind == knownType)
+        return copy(type = kind, owner = if (fillOwner) JsonPrimitive(knownOwner) else owner)
     }
 
     @Volatile
@@ -323,10 +346,13 @@ class ChatRepository(
         return rows.filter { it.id in ids }
     }
 
-    fun searchLocal(query: String): List<ChatPreview> {
+    fun searchLocal(query: String, savedMessagesTitle: String): List<ChatPreview> {
         val term = query.trim()
         if (term.isEmpty() || !_loaded.value) return emptyList()
-        return chats.value.filter { it.title?.contains(term, ignoreCase = true) == true }
+        return chats.value.filter { chat ->
+            val title = if (chat.isSavedMessages) savedMessagesTitle else chat.title
+            title?.contains(term, ignoreCase = true) == true
+        }
     }
 
     fun meta(chatId: Long): ChatMeta? {
@@ -786,15 +812,16 @@ class ChatRepository(
     private suspend fun store(chats: List<ChatPayload>, config: Map<String, ChatConfigPayload>?) {
         val archived = serverArchive() ?: dao.archivedIds(accountId).toSet()
         val entities = chats.mapNotNull { chat ->
-            val chatConfig = if (config != null) {
-                config[chat.resolvedId.toString()]
-            } else {
-                dao.chat(accountId, chat.resolvedId)?.config()
-            }
+            val stored = if (config == null) dao.chat(accountId, chat.resolvedId) else null
+            val missingIdentity = chat.type.isNullOrBlank() || (chat.type != "DIALOG" && chat.owner == null)
+            val complete = if (stored != null && missingIdentity) {
+                val previous = ChatEntityMapper.toPayload(stored)
+                chat.withMissingIdentity(previous.type, previous.resolvedOwner)
+            } else chat
             ChatEntityMapper.toEntity(
-                chat = chat,
+                chat = complete,
                 accountId = accountId,
-                config = chatConfig,
+                config = config?.get(chat.resolvedId.toString()) ?: stored?.config(),
                 archived = chat.resolvedId in archived,
             )
         }

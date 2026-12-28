@@ -49,6 +49,7 @@ sealed interface MaxLink {
 
     companion object {
         private val segment = Regex("^[A-Za-z0-9_]+$")
+        private val inviteToken = Regex("[A-Za-z0-9_-]{1,2048}")
         private val reserved = setOf("login", "ps", "tos", "privacy", "about", "help")
 
         fun parse(input: String): MaxLink? {
@@ -84,7 +85,11 @@ sealed interface MaxLink {
                         Content(Kind.Public, url, url, baseUrl = "https://max.ru/$name", startPayload = startPayload(params))
                     }
                 }
-                lower == "join" -> Content(Kind.Invite, url, url)
+                lower == "join" -> {
+                    if (segments.size != 2 || !inviteToken.matches(segments[1])) return null
+                    val invite = "https://max.ru/join/${segments[1]}"
+                    Content(Kind.Invite, invite, invite)
+                }
                 segments.size == 2 && lower == "u" -> Content(Kind.User, url, url)
                 segments.size == 2 && (lower == "stickerset" || lower == "joincall") -> null
                 segments.size == 2 -> {

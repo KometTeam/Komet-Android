@@ -269,6 +269,21 @@ fun ChatSettingsScreen(
                     modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 16.dp),
                 )
             }
+            if (!channel && rights?.canManageGroupInvites == true) {
+                SettingsCard {
+                    SettingsNavTile(
+                        icon = Symbols.link,
+                        label = stringResource(R.string.group_invite_links),
+                        isLast = true,
+                        onTap = {
+                            navigator?.push("GroupInviteLinks") {
+                                GroupInviteLinksScreen(chatId, savedTitle, avatarUrl, onBack = { navigator.popWhenReady("GroupInviteLinks") })
+                            }
+                        },
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+            }
             if (channel && rights != null && (rights.link != null || rights.canManageFollowers)) {
                 SettingsCard {
                     SettingsNavTile(
