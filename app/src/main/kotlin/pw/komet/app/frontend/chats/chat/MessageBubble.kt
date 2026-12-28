@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -434,6 +435,14 @@ private fun MessageBubbleBody(
             }
             Spacer(Modifier.width(8.dp))
         }
+        if (isMe && message.sending && channelAuthor != null && onCancelUpload != null &&
+            message.file == null && message.media.isEmpty()
+        ) {
+            val cancel = stringResource(R.string.chat_info_action_cancel)
+            IconButton(onClick = { onCancelUpload(message) }, modifier = Modifier.align(Alignment.CenterVertically)) {
+                SymbolIcon(Symbols.close, cs.onSurfaceVariant, Modifier.clearAndSetSemantics { contentDescription = cancel })
+            }
+        }
         Column(
             modifier = Modifier
                 .onGloballyPositioned {
@@ -643,9 +652,7 @@ private fun MessageBubbleBody(
                         targets = targets,
                         onMediaTap = when {
                             message.failed -> { failed, _, _ -> onFailedTap(failed) }
-                            message.sending && onCancelUpload != null -> { row, index, _ ->
-                                if (uploadProgress?.slot(index) != 1f) onCancelUpload(row)
-                            }
+                            message.sending && onCancelUpload != null -> { row, _, _ -> onCancelUpload(row) }
                             else -> onMediaTap
                         },
                         onMediaLongPress = { point ->
@@ -1123,7 +1130,8 @@ private fun MediaContent(
             }
         }
         Box {
-            MediaGrid(message, maxBubbleWidth, hasCaption, uploadProgress, onMediaTap, onMediaLongPress)
+            val progress = if (message.sending) uploadProgress.orEmpty() else null
+            MediaGrid(message, maxBubbleWidth, hasCaption, progress, onMediaTap, onMediaLongPress)
             if (!hasCaption) {
                 MediaMetaChip(
                     message = message,

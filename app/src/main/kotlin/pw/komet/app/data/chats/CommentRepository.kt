@@ -51,15 +51,17 @@ class CommentRepository(
 
     suspend fun history(thread: CommentThread, from: Long) = source.history(thread, from, PAGE_SIZE)
 
-    suspend fun send(thread: CommentThread, cid: Long, text: String, replyTo: Long?, asChannel: Boolean?) =
-        source.send(thread, cid, text, replyTo, asChannel)
+    suspend fun send(
+        thread: CommentThread, cid: Long, text: String, replyTo: Long?, asChannel: Boolean?, transfer: CommentTransfer,
+    ) = source.send(thread, cid, text, replyTo, asChannel, transfer)
 
     suspend fun sendMedia(
         thread: CommentThread, cid: Long, media: List<CommentMedia>, caption: String, asChannel: Boolean?, transfer: CommentTransfer,
     ) = source.sendMedia(thread, cid, media, caption, asChannel, transfer)
 
-    suspend fun sendSticker(thread: CommentThread, cid: Long, stickerId: Long, asChannel: Boolean?) =
-        source.sendSticker(thread, cid, stickerId, asChannel)
+    suspend fun sendSticker(
+        thread: CommentThread, cid: Long, stickerId: Long, asChannel: Boolean?, transfer: CommentTransfer,
+    ) = source.sendSticker(thread, cid, stickerId, asChannel, transfer)
 
     suspend fun edit(thread: CommentThread, id: Long, text: String) = source.edit(thread, id, text)
 

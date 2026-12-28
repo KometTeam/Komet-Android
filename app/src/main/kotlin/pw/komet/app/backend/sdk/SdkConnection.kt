@@ -39,6 +39,7 @@ object SdkConnection {
             caCertificates = if (endpoint.trustMincifryCa) bundledRoots(app) else null,
             sessionStore = store,
         ).also {
+            it.queueSendsWhileOffline(enabled = true)
             it.configureKeepalive(enabled = true, intervalMs = ServerConfig.pingIntervalSeconds * 1_000, interactive = true)
         }
     }

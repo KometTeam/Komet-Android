@@ -99,7 +99,7 @@ fun UploadProgressOverlay(
             enter = fadeIn(tween(SWAP_MILLIS)) + scaleIn(tween(SWAP_MILLIS), initialScale = 0f),
             exit = fadeOut(tween(SWAP_MILLIS)) + scaleOut(tween(SWAP_MILLIS), targetScale = 0f),
         ) {
-            UploadProgressRing(last, cancellable = cancellable && last < 1f)
+            UploadProgressRing(last, cancellable = cancellable && fraction != null)
         }
     }
 }

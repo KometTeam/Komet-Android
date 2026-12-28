@@ -498,7 +498,7 @@ fun ChatScreen(
     val clipboard = LocalClipboardManager.current
     val copied = stringResource(R.string.message_copied)
     fun onMediaTap(message: ChatMessage, index: Int, origin: Rect?) {
-        if (message.sending && controller.uploadProgress(message)?.any { it < 1f } == true) {
+        if (message.sending) {
             controller.cancelSend(message)
             return
         }
@@ -1173,6 +1173,7 @@ fun ChatScreen(
                                 commentCounts = commentCounts,
                                 onCommentsTap = ::openComments,
                                 onMediaTap = ::onMediaTap,
+                                onCancelUpload = { controller.cancelSend(it) },
                                 uploadProgress = controller.uploadProgress(item.message),
                                 onSenderTap = ::onSenderTap,
                                 onFailedTap = { failedMessage = it },

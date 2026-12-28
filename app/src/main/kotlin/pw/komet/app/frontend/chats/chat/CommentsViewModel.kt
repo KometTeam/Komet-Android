@@ -101,11 +101,11 @@ internal class CommentTimeline(private val myId: Long, private val postId: Long)
     }
 }
 
-private class CommentAttachmentSend(
+private class CommentSend(
     val cid: Long,
     val pending: ChatMessage,
     val author: Boolean?,
-    val picks: List<CommentMedia>,
+    val picks: List<CommentMedia> = emptyList(),
     val stickerId: Long? = null,
 )
 
@@ -135,7 +135,7 @@ internal class CommentsViewModel(
         private set
     var pendingAttachmentId by mutableStateOf<String?>(null)
         private set
-    private val retries = mutableMapOf<String, CommentAttachmentSend>()
+    private val retries = mutableMapOf<String, CommentSend>()
     private val running = mutableMapOf<String, Pair<CommentTransfer, Job>>()
     private val progress = UploadProgressStore()
     val uploads = progress.slots
@@ -216,7 +216,7 @@ internal class CommentsViewModel(
 
     private fun publish() {
         retries.keys.filter { timeline.get(it) == null }.forEach { id ->
-            retries.remove(id)?.let { releasePicks(it.picks) }
+            retries.remove(id)?.picks?.takeIf { it.isNotEmpty() }?.let(releasePicks)
         }
         messages = timeline.snapshot()
         if (reply?.let { timeline.get(it.id) == null } == true) reply = null
@@ -293,10 +293,10 @@ internal class CommentsViewModel(
             commentPostId = thread.postId,
         )
         pendingAttachmentId = pending.id
-        sendAttachment(CommentAttachmentSend(cid, pending, author, picks, sticker?.id))
+        deliver(CommentSend(cid, pending, author, picks, sticker?.id))
     }
 
-    private fun sendAttachment(send: CommentAttachmentSend) {
+    private fun deliver(send: CommentSend) {
         val pending = send.pending
         val id = pending.id
         val cid = send.cid
@@ -318,10 +318,10 @@ internal class CommentsViewModel(
                 events.trySend(notice)
             }
             try {
-                val receipt = if (send.stickerId != null) {
-                    repository.sendSticker(thread, cid, send.stickerId, send.author)
-                } else {
-                    repository.sendMedia(thread, cid, send.picks, pending.text, send.author, transfer)
+                val receipt = when {
+                    send.stickerId != null -> repository.sendSticker(thread, cid, send.stickerId, send.author, transfer)
+                    send.picks.isNotEmpty() -> repository.sendMedia(thread, cid, send.picks, pending.text, send.author, transfer)
+                    else -> repository.send(thread, cid, pending.text, pending.reply?.messageId?.toLong(), send.author, transfer)
                 }
                 if (!timeline.merge(receipt, sentCid = cid)) failed(CommentNotice.UnknownDelivery)
             } catch (e: CancellationException) {
@@ -340,8 +340,8 @@ internal class CommentsViewModel(
                 publish()
             }
         }
+        running[id] = transfer to job
         if (send.picks.isNotEmpty()) {
-            running[id] = transfer to job
             job.invokeOnCompletion {
                 progress.clear(cid)
                 if (!keep) releasePicks(send.picks)
@@ -368,7 +368,7 @@ internal class CommentsViewModel(
 
     override fun onCleared() {
         releaseMedia()
-        retries.values.forEach { releasePicks(it.picks) }
+        retries.values.forEach { if (it.picks.isNotEmpty()) releasePicks(it.picks) }
         retries.clear()
     }
 
@@ -406,27 +406,13 @@ internal class CommentsViewModel(
         composer = TextFieldValue()
         reply = null
         val author = asChannel?.takeIf { ownsChannel || !it }
-        send(ChatMessage("temp_$cid", myId, text, now, "sending", null, null, quote, null, asChannel = author ?: ownsChannel), author)
-    }
-
-    private fun send(pending: ChatMessage, author: Boolean? = pending.asChannel) {
-        val cid = pending.id.removePrefix("temp_").toLong()
-        timeline.put(pending)
-        publish()
-        viewModelScope.launch {
-            val sent = request {
-                val result = repository.send(thread, cid, pending.text, pending.reply?.messageId?.toLong(), author)
-                if (!timeline.merge(result, sentCid = cid)) throw ApiException(ApiError.MalformedResponse)
-            }
-            if (sent == null && timeline.get(pending.id) != null) timeline.put(pending.copy(status = "error"))
-            publish()
-        }
+        val pending = ChatMessage("temp_$cid", myId, text, now, "sending", null, null, quote, null, asChannel = author ?: ownsChannel)
+        deliver(CommentSend(cid, pending, author))
     }
 
     fun retry(id: String) {
-        val failed = timeline.get(id)?.takeIf { it.failed } ?: return
-        val attachment = retries.remove(id)
-        if (attachment != null) sendAttachment(attachment) else send(failed.copy(status = "sending"))
+        if (timeline.get(id)?.failed != true) return
+        retries.remove(id)?.let(::deliver)
     }
 
     fun discard(id: String) {

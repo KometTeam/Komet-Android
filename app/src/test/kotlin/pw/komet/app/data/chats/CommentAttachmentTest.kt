@@ -1,14 +1,31 @@
 package pw.komet.app.data.chats
 
+import kolibri.sdk.Ksdk
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import pw.komet.app.data.media.CommentMedia
 import pw.komet.app.data.media.PickedMediaStore
 
 class CommentAttachmentTest {
+    @Test
+    fun anOfflineColdStartWaitsForRestoreButReconnectGoesStraightToTheSdk() = runTest {
+        val state = MutableStateFlow(Ksdk.STATE_IDLE)
+        val send = launch(start = CoroutineStart.UNDISPATCHED) { awaitCommentSession(state) }
+        assertTrue(send.isActive)
+        state.value = Ksdk.STATE_CONNECTING
+        send.join()
+        state.value = Ksdk.STATE_RECONNECTING
+        awaitCommentSession(state)
+    }
+
     @Test
     fun mediaUsesTheThreadShapeAndOmitsAnEmptyCaptionAndAutomaticAuthor() {
         for (kind in CommentMedia.Kind.entries) {

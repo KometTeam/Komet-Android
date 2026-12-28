@@ -66,6 +66,99 @@ class CommentsViewModelTest {
     }
 
     @Test
+    fun offlineTextStickerAndMediaWaitInTheirOriginalOperationsUntilReady() = attachmentTest { model, source, released ->
+        val ready = CompletableDeferred<Unit>()
+        source.upload = { ready.await() }
+        model.change(TextFieldValue("offline"))
+        model.submit(ownsChannel = true)
+        model.sendSticker(sticker, ownsChannel = true)
+        model.sendGallery(album, "caption", ownsChannel = true)
+        runCurrent()
+        val pending = model.messages
+        assertEquals(3, pending.size)
+        assertTrue(pending.all { it.sending && it.asChannel })
+        assertTrue(released.isEmpty())
+        assertEquals(listOf(0f, 0f), model.uploads.value.values.single())
+        val text = pending.single { it.text == "offline" }
+        val media = pending.single { it.text == "caption" }
+        val stickerRow = pending.single { it.sticker != null }
+        assertEquals(pendingCid(text), source.sends.single().first)
+        assertEquals(pendingCid(media), source.uploads.single().first)
+        assertEquals(pendingCid(stickerRow), source.stickerCids.single())
+        ready.complete(Unit)
+        runCurrent()
+        assertEquals(3, model.messages.size)
+        assertTrue(model.messages.none { it.sending || it.failed })
+        assertEquals(pending.map { it.id }.toSet(), model.messages.map { model.identityOf(it) }.toSet())
+        assertEquals(listOf(album), released)
+        assertEquals(1, source.sends.size)
+        assertEquals(1, source.uploads.size)
+        assertEquals(1, source.stickers.size)
+    }
+
+    @Test
+    fun waitingTextAndStickerAskTheOperationToCancelAndKeepARefusedSend() = attachmentTest { model, source, _ ->
+        val ready = CompletableDeferred<Unit>()
+        var canStop = false
+        var stops = 0
+        source.upload = { transfer ->
+            transfer.start({ Unit }, { stops++; canStop })
+            ready.await()
+        }
+        model.change(TextFieldValue("waiting"))
+        model.submit()
+        model.sendSticker(sticker, false)
+        runCurrent()
+        val text = model.messages.single { it.sticker == null }
+        val stickerRow = model.messages.single { it.sticker != null }
+        assertFalse(model.cancelSend(text.id))
+        assertEquals(2, model.messages.size)
+        canStop = true
+        assertTrue(model.cancelSend(text.id))
+        assertTrue(model.cancelSend(stickerRow.id))
+        assertEquals(3, stops)
+        ready.complete(Unit)
+        runCurrent()
+        assertTrue(model.messages.isEmpty())
+    }
+
+    @Test
+    fun unknownTextDeliveryDropsTheRowAndIsNotRetried() = attachmentTest { model, source, _ ->
+        source.sendFailure = ApiException(ApiError.NotConnected, unknownDelivery = true)
+        model.change(TextFieldValue("uncertain"))
+        model.submit()
+        val id = model.messages.single().id
+        runCurrent()
+        assertEquals(CommentNotice.UnknownDelivery, model.notices.first())
+        assertTrue(model.messages.isEmpty())
+        model.retry(id)
+        runCurrent()
+        assertEquals(1, source.sends.size)
+    }
+
+    @Test
+    fun leavingAThreadCancelsWaitingOperationsAndReleasesPicks() = attachmentTest { model, source, released ->
+        var stopped = 0
+        source.upload = {
+            try {
+                awaitCancellation()
+            } finally {
+                stopped++
+            }
+        }
+        model.change(TextFieldValue("offline"))
+        model.submit()
+        model.sendSticker(sticker, false)
+        model.sendGallery(album, "", false)
+        runCurrent()
+        model.viewModelScope.cancel()
+        runCurrent()
+        assertEquals(3, stopped)
+        assertEquals(listOf(album), released)
+        assertTrue(model.uploads.value.isEmpty())
+    }
+
+    @Test
     fun theOwnersDefaultSignsPendingVideoAndTextAsTheChannelAndAnExplicitPersonalChoiceStaysPersonal() =
         attachmentTest { model, _, _ ->
             val video = listOf(album.last())
@@ -417,6 +510,7 @@ class CommentsViewModelTest {
             model.more()
             runCurrent()
             model.replyTo(model.messages.last())
+            source.sendFailure = ApiException(ApiError.Rejected("declined"))
             model.change(TextFieldValue(" reply "))
             model.submit()
             assertTrue(model.messages.last().sending)
@@ -425,6 +519,7 @@ class CommentsViewModelTest {
             runCurrent()
             val failed = model.messages.last()
             assertTrue(failed.failed)
+            source.sendFailure = null
             model.retry(failed.id)
             model.retry(failed.id)
             runCurrent()
@@ -433,7 +528,7 @@ class CommentsViewModelTest {
             assertEquals(51L, source.sends.last().second)
             val sent = model.messages.last()
             assertEquals("reply", sent.text)
-            assertEquals("52", sent.id)
+            assertEquals("54", sent.id)
             assertFalse(sent.sending)
             model.change(TextFieldValue("draft"))
             model.edit(sent)
@@ -461,6 +556,7 @@ class CommentsViewModelTest {
         val uploads = mutableListOf<Pair<Long, Boolean?>>()
         val albums = mutableListOf<List<CommentMedia>>()
         val stickers = mutableListOf<Pair<Long, Boolean?>>()
+        val stickerCids = mutableListOf<Long>()
         val moderations = mutableListOf<Pair<Long, Long>>()
         var moderationFailed = false
         var sendFailure: ApiException? = null
@@ -476,10 +572,13 @@ class CommentsViewModelTest {
             return (1..51).map(::row).filter { it.resolvedTime >= from }.take(forward)
         }
 
-        override suspend fun send(thread: CommentThread, cid: Long, text: String, replyTo: Long?, asChannel: Boolean?): ContentMessagePayload {
+        override suspend fun send(
+            thread: CommentThread, cid: Long, text: String, replyTo: Long?, asChannel: Boolean?, transfer: CommentTransfer,
+        ): ContentMessagePayload {
             sends += cid to replyTo
-            if (sends.size == 1) throw ApiException(ApiError.NotConnected)
-            return row(52).copy(sender = JsonPrimitive(1), text = text)
+            upload(transfer)
+            sendFailure?.let { throw it }
+            return row(54).copy(sender = JsonPrimitive(1), text = text)
         }
 
         override suspend fun edit(thread: CommentThread, id: Long, text: String) =
@@ -501,9 +600,11 @@ class CommentsViewModelTest {
         }
 
         override suspend fun sendSticker(
-            thread: CommentThread, cid: Long, stickerId: Long, asChannel: Boolean?,
+            thread: CommentThread, cid: Long, stickerId: Long, asChannel: Boolean?, transfer: CommentTransfer,
         ): ContentMessagePayload {
             stickers += stickerId to asChannel
+            stickerCids += cid
+            upload(transfer)
             sendFailure?.let { throw it }
             return row(53).copy(
                 sender = JsonPrimitive(1), text = "",
@@ -517,7 +618,7 @@ class CommentsViewModelTest {
             if (moderationFailed) throw ApiException(ApiError.Timeout, unknownDelivery = true)
         }
 
-        override suspend fun delete(thread: CommentThread, id: Long) = id == 52L
+        override suspend fun delete(thread: CommentThread, id: Long) = id == 54L
         override suspend fun react(thread: CommentThread, id: Long, emoji: String?) = ReactionInfoPayload(yourReaction = emoji)
         override suspend fun counts(chatId: Long, postIds: List<Long>) = emptyMap<Long, Int>()
     }

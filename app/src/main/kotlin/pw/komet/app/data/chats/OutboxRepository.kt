@@ -6,9 +6,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,7 +20,6 @@ import pw.komet.app.backend.Api
 import pw.komet.app.backend.ApiError
 import pw.komet.app.backend.ApiException
 import pw.komet.app.backend.asApiError
-import pw.komet.app.backend.isNotReady
 import pw.komet.app.backend.protocol.ContentMessagePayload
 import pw.komet.app.backend.protocol.MessageElementPayload
 import pw.komet.app.backend.protocol.ProtocolJson
@@ -33,7 +30,6 @@ import pw.komet.app.data.media.PickedMediaStore
 import pw.komet.app.data.media.UploadProgressStore
 import pw.komet.app.data.media.decodeAttachments
 import pw.komet.app.data.media.encodeAttachments
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
@@ -52,10 +48,33 @@ data class OutboxMessage(
  * asks it alone. One that cannot calls [proceed] once nothing but the send is left: false means
  * the message was cancelled.
  */
-interface SendGate {
-    fun stopWith(stop: () -> Boolean)
+class SendGate {
+    private var stopped = false
+    private var stopper: (() -> Boolean)? = null
 
-    fun proceed(): Boolean
+    @Synchronized
+    fun <T> stopWith(create: () -> T, stop: (T) -> Boolean): T {
+        if (stopped) throw CancellationException()
+        check(stopper == null)
+        val operation = create()
+        stopper = { stop(operation) }
+        return operation
+    }
+
+    @Synchronized
+    fun proceed(): Boolean {
+        if (stopped || stopper != null) return false
+        stopper = { false }
+        return true
+    }
+
+    @Synchronized
+    internal fun cancel(): Boolean {
+        if (stopped) return true
+        if (stopper?.invoke() == false) return false
+        stopped = true
+        return true
+    }
 }
 
 /**
@@ -110,17 +129,7 @@ class OutboxRepository(
 
     private fun isCancelled(cid: Long) = synchronized(cancelled) { cid in cancelled }
 
-    /**
-     * A send is either stopped or let through to MSG_SEND, decided by one compare-and-set: a flag
-     * read by the cancel and written by the send let both win, the row dropped as cancelled and
-     * the message sent all the same.
-     */
-    private class Running(val cid: Long, val job: Job) {
-        val stage = AtomicInteger(STAGE_UPLOADING)
-
-        /** The delivery's exact stop, guarded by this object together with the stop of a cancel. */
-        var stopper: (() -> Boolean)? = null
-    }
+    private class Running(val cid: Long, val job: Job, val gate: SendGate)
 
     val progress = UploadProgressStore()
 
@@ -205,12 +214,14 @@ class OutboxRepository(
     }
 
     fun discard(cid: Long) {
-        scope.launch {
-            val entry = dao.entry(accountId, cid)
-            dao.delete(accountId, cid)
-            progress.clear(cid)
-            entry?.let { PickedMediaStore.release(decodeAttachments(it.attachments)) }
-        }
+        cancel(cid)
+    }
+
+    private suspend fun dropCancelled(cid: Long) {
+        val entry = dao.entry(accountId, cid)
+        dao.delete(accountId, cid)
+        progress.clear(cid)
+        entry?.let { PickedMediaStore.release(decodeAttachments(it.attachments)) }
     }
 
     /**
@@ -222,24 +233,17 @@ class OutboxRepository(
         markCancelled(cid)
         val current = running.get()
         if (current == null || current.cid != cid) {
-            discard(cid)
+            scope.launch { dropCancelled(cid) }
             return true
         }
-        val stopped = synchronized(current) {
-            val stop = current.stopper
-            when {
-                stop == null -> current.stage.compareAndSet(STAGE_UPLOADING, STAGE_STOPPED)
-                stop() -> true.also { current.stage.set(STAGE_STOPPED) }
-                else -> false.also { current.stage.compareAndSet(STAGE_UPLOADING, STAGE_SENDING) }
-            }
-        }
-        if (!stopped) {
+        if (!current.gate.cancel()) {
             unmarkCancelled(cid)
-            return current.stage.get() == STAGE_STOPPED
+            return false
         }
+        current.job.cancel()
         scope.launch {
-            current.job.cancelAndJoin()
-            discard(cid)
+            current.job.join()
+            dropCancelled(cid)
         }
         return true
     }
@@ -252,12 +256,14 @@ class OutboxRepository(
      * go out, holding the queue meanwhile.
      */
     private suspend fun drain() = drainLock.withLock {
-        if (!authorized.value) return
+        if (!authorized.value || !network.value) return
         for (entry in dao.pending(accountId)) {
+            if (!authorized.value || !network.value) break
             if (entry.failed) continue
             val proceed = coroutineScope {
-                val job = async(start = CoroutineStart.LAZY) { send(entry) }
-                val current = Running(entry.cid, job)
+                val gate = SendGate()
+                val job = async(start = CoroutineStart.LAZY) { send(entry, gate) }
+                val current = Running(entry.cid, job, gate)
                 running.set(current)
                 if (isCancelled(entry.cid)) {
                     running.compareAndSet(current, null)
@@ -298,26 +304,15 @@ class OutboxRepository(
      * when the delivery hands over its stop; a failure that may have reached the server parks the row
      * as failed even without a connection, since repeating it could double the message.
      */
-    private suspend fun send(entry: OutboxEntity): Boolean {
+    private suspend fun send(entry: OutboxEntity, gate: SendGate): Boolean {
         val attachments = decodeAttachments(entry.attachments)
-        val current = running.get()?.takeIf { it.cid == entry.cid }
         val message = OutboxMessage(entry.chatId, entry.cid, entry.text, entry.replyToId, decodeElements(entry.elements))
         val result = runCatching {
             delivery.deliver(
                 message,
                 attachments,
                 onProgress = { progress.report(entry.cid, it) },
-                gate = object : SendGate {
-                    override fun stopWith(stop: () -> Boolean) {
-                        current ?: return
-                        synchronized(current) {
-                            current.stopper = stop
-                            if (current.stage.get() == STAGE_STOPPED) stop()
-                        }
-                    }
-
-                    override fun proceed(): Boolean = current == null || current.stage.compareAndSet(STAGE_UPLOADING, STAGE_SENDING)
-                },
+                gate = gate,
             )
         }
         result.getOrNull()?.let { sent ->
@@ -366,6 +361,3 @@ internal fun decodeElements(stored: String?): List<MessageElementPayload> {
 
 private const val LOG_TAG = "Outbox"
 private const val ANSWERED_KEPT = 256
-private const val STAGE_UPLOADING = 0
-private const val STAGE_SENDING = 1
-private const val STAGE_STOPPED = 2

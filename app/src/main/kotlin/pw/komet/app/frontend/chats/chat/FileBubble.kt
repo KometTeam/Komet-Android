@@ -154,7 +154,6 @@ internal fun FileContent(
                 UploadProgressOverlay(
                     fraction,
                     Modifier.size(48.dp).clip(CircleShape).clickable(
-                        enabled = fraction < 1f,
                         onClickLabel = stringResource(R.string.chat_info_action_cancel),
                     ) { onCancelUpload(message) },
                     cancellable = true,

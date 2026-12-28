@@ -44,6 +44,7 @@ class OutboxDeliveryTest {
     private lateinit var database: KometDatabase
     private lateinit var scope: CoroutineScope
     private val authorized = MutableStateFlow(true)
+    private val network = MutableStateFlow(true)
     private val delivered = mutableListOf<OutboxMessage>()
     private val letThrough = mutableListOf<Boolean>()
     private var uploadGate: CompletableDeferred<Unit>? = null
@@ -84,6 +85,7 @@ class OutboxDeliveryTest {
                 outcome(message)
             },
             authorized = authorized,
+            network = network,
         ).also { it.start() }
     }
 
@@ -108,6 +110,65 @@ class OutboxDeliveryTest {
     private suspend fun awaitEmpty() = await { if (database.outbox().pending(ACCOUNT).isEmpty()) Unit else null }
 
     private fun photo() = PendingAttachment(kind = PendingAttachmentKind.PHOTO, uri = "file:///a.jpg", name = "a.jpg")
+
+    @Test
+    fun aReconnectDoesNotStartAnotherDeliveryWhileTheSdkIsWaiting() = runTest {
+        network.value = false
+        sendGate = CompletableDeferred()
+        val outbox = repository(exact(stops = true))
+        val first = requireNotNull(outbox.enqueue(CHAT, "first"))
+        await { database.outbox().entry(ACCOUNT, first) }
+        assertTrue(synchronized(delivered) { delivered.isEmpty() })
+        network.value = true
+        await { synchronized(delivered) { delivered.singleOrNull() } }
+        authorized.value = false
+        network.value = false
+        val second = requireNotNull(outbox.enqueue(CHAT, "second"))
+        await { database.outbox().entry(ACCOUNT, second) }
+        assertFalse(requireNotNull(database.outbox().entry(ACCOUNT, first)).failed)
+        network.value = true
+        authorized.value = true
+        sendGate?.complete(Unit)
+        awaitEmpty()
+        assertEquals(listOf(first, second), synchronized(delivered) { delivered.map { it.cid } })
+    }
+
+    @Test
+    fun cancellationStillWorksAfterTheSdkReturnsFromSendingToWaiting() = runTest {
+        val waiting = CompletableDeferred<Unit>()
+        val outbox = repository(OutboxDelivery { message, _, report, gate ->
+            report(listOf(1f))
+            gate.stopWith({ Unit }) { waiting.isCompleted }
+            synchronized(delivered) { delivered.add(message) }
+            kotlinx.coroutines.awaitCancellation()
+        })
+        val cid = requireNotNull(outbox.enqueue(CHAT, "", attachments = listOf(photo())))
+        await { synchronized(delivered) { delivered.singleOrNull() } }
+        assertFalse(outbox.cancel(cid))
+        network.value = false
+        authorized.value = false
+        waiting.complete(Unit)
+        assertTrue(outbox.cancel(cid))
+        awaitEmpty()
+        assertTrue(database.messages().latest(ACCOUNT, CHAT, 10).isEmpty())
+        assertTrue(outbox.progress.slots.value.isEmpty())
+    }
+
+    @Test
+    fun discardingAPendingRowMustStopItsOperationBeforeDroppingIt() = runTest {
+        val stopped = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        val outbox = repository(OutboxDelivery { _, _, _, gate ->
+            gate.stopWith({ stopped }) { signal -> signal.complete(Unit) }
+            started.complete(Unit)
+            kotlinx.coroutines.awaitCancellation()
+        })
+        val cid = requireNotNull(outbox.enqueue(CHAT, "waiting"))
+        await { Unit.takeIf { started.isCompleted } }
+        outbox.discard(cid)
+        awaitEmpty()
+        assertTrue(stopped.isCompleted)
+    }
 
     @Test
     fun aDeliveredMessageIsStoredAndLeavesTheQueue() = runTest {
@@ -166,7 +227,7 @@ class OutboxDeliveryTest {
     /** As the SDK's `cancelSend`: the stop answers whether the message will surely not go out. */
     private fun exact(stops: Boolean) = OutboxDelivery { message, _, _, gate ->
         val stopped = CompletableDeferred<Unit>()
-        gate.stopWith { stops.also { if (it) stopped.complete(Unit) } }
+        gate.stopWith({ stopped }) { signal -> stops.also { if (it) signal.complete(Unit) } }
         synchronized(delivered) { delivered.add(message) }
         while (!stopped.isCompleted && sendGate?.isCompleted == false) delay(10)
         if (stopped.isCompleted) throw CancellationException("stopped before MSG_SEND")

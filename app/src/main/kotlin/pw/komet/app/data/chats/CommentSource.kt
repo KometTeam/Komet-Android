@@ -2,9 +2,13 @@ package pw.komet.app.data.chats
 
 import android.content.Context
 import kolibri.sdk.CommentAuthor
+import kolibri.sdk.KolibriClient
 import kolibri.sdk.Ksdk
+import kolibri.sdk.Operation
 import kolibri.sdk.ParseMode
-import kotlinx.coroutines.CancellationException
+import kolibri.sdk.SendReceipt
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -14,6 +18,7 @@ import pw.komet.app.backend.ApiException
 import pw.komet.app.backend.protocol.ContentMessagePayload
 import pw.komet.app.backend.protocol.ReactionInfoPayload
 import pw.komet.app.backend.sdk.SdkCalls
+import pw.komet.app.backend.sdk.SdkRuntime
 import pw.komet.app.backend.sdk.SdkWire
 import pw.komet.app.data.media.CommentMedia
 import pw.komet.app.data.media.PickedMediaStore
@@ -21,35 +26,24 @@ import pw.komet.app.data.media.PickedMediaStore
 data class CommentThread(val chatId: Long, val postId: Long)
 
 class CommentTransfer(val onProgress: (List<Float>) -> Unit) {
-    private var stopped = false
-    private var stopper: (() -> Boolean)? = null
-
-    @Synchronized
-    fun <T> start(create: () -> T, cancel: (T) -> Boolean): T {
-        if (stopped) throw CancellationException()
-        check(stopper == null)
-        val operation = create()
-        stopper = { cancel(operation) }
-        return operation
-    }
-
-    @Synchronized
-    fun cancel(): Boolean {
-        if (stopped || stopper?.invoke() == false) return false
-        stopped = true
-        return true
-    }
+    private val gate = SendGate()
+    fun <T> start(create: () -> T, cancel: (T) -> Boolean): T = gate.stopWith(create, cancel)
+    fun cancel(): Boolean = gate.cancel()
 }
 
 interface CommentSource {
     suspend fun counts(chatId: Long, postIds: List<Long>): Map<Long, Int>
     suspend fun subscribe(thread: CommentThread, enabled: Boolean)
     suspend fun history(thread: CommentThread, from: Long, forward: Int): List<ContentMessagePayload>
-    suspend fun send(thread: CommentThread, cid: Long, text: String, replyTo: Long?, asChannel: Boolean?): ContentMessagePayload
+    suspend fun send(
+        thread: CommentThread, cid: Long, text: String, replyTo: Long?, asChannel: Boolean?, transfer: CommentTransfer,
+    ): ContentMessagePayload
     suspend fun sendMedia(
         thread: CommentThread, cid: Long, media: List<CommentMedia>, caption: String, asChannel: Boolean?, transfer: CommentTransfer,
     ): ContentMessagePayload
-    suspend fun sendSticker(thread: CommentThread, cid: Long, stickerId: Long, asChannel: Boolean?): ContentMessagePayload
+    suspend fun sendSticker(
+        thread: CommentThread, cid: Long, stickerId: Long, asChannel: Boolean?, transfer: CommentTransfer,
+    ): ContentMessagePayload
     suspend fun edit(thread: CommentThread, id: Long, text: String): ContentMessagePayload
     suspend fun delete(thread: CommentThread, id: Long): Boolean
     suspend fun deleteByUser(thread: CommentThread, userId: Long, messageId: Long)
@@ -71,6 +65,10 @@ internal fun commentStickerData(stickerId: Long, asChannel: Boolean) = buildJson
     put("author", if (asChannel) "channel" else "user")
 }.toString()
 
+internal suspend fun awaitCommentSession(state: StateFlow<Int>) {
+    state.first { it != Ksdk.STATE_IDLE && it != Ksdk.STATE_FAILED && it != Ksdk.STATE_DISCONNECTED }
+}
+
 class SdkComments(private val sdk: SdkCalls, private val context: Context) : CommentSource {
     override suspend fun counts(chatId: Long, postIds: List<Long>): Map<Long, Int> =
         sdk.run { messagesCommentCounts(chatId, postIds.toLongArray()) }.items.mapNotNull { item ->
@@ -86,14 +84,30 @@ class SdkComments(private val sdk: SdkCalls, private val context: Context) : Com
     override suspend fun history(thread: CommentThread, from: Long, forward: Int): List<ContentMessagePayload> =
         SdkWire.history(sdk.run { messagesCommentHistoryForward(thread.chatId, thread.postId, from, forward) }.items)
 
-    override suspend fun send(thread: CommentThread, cid: Long, text: String, replyTo: Long?, asChannel: Boolean?): ContentMessagePayload {
+    private suspend fun sendCommentOperation(
+        transfer: CommentTransfer,
+        files: Int = 0,
+        create: KolibriClient.() -> Operation<SendReceipt>,
+    ): ContentMessagePayload {
+        awaitCommentSession(SdkRuntime.state)
+        val receipt = sdk.run(
+            operation = { transfer.start({ create() }, { it.stopBeforeSend() }) },
+            watch = if (files == 0) null else { operation -> reportSendProgress(operation, files, transfer.onProgress) },
+        )
+        return SdkWire.message(receipt.message)
+    }
+
+    override suspend fun send(
+        thread: CommentThread, cid: Long, text: String, replyTo: Long?, asChannel: Boolean?, transfer: CommentTransfer,
+    ): ContentMessagePayload {
         val author = when (asChannel) {
             null -> CommentAuthor.Auto
             true -> CommentAuthor.Channel
             false -> CommentAuthor.User
         }
-        val receipt = sdk.run { sendComment(thread.chatId, thread.postId, text, author, ParseMode.PLAIN, replyTo, cid) }
-        return SdkWire.message(receipt.message)
+        return sendCommentOperation(transfer) {
+            sendComment(thread.chatId, thread.postId, text, author, ParseMode.PLAIN, replyTo, cid)
+        }
     }
 
     override suspend fun sendMedia(
@@ -105,25 +119,18 @@ class SdkComments(private val sdk: SdkCalls, private val context: Context) : Com
         transfer: CommentTransfer,
     ) = PickedMediaStore.withCommentUpload(context, media) { paths ->
         val data = commentMediaData(paths, caption, asChannel)
-        val receipt = sdk.run(
-            operation = {
-                transfer.start(
-                    create = { messagesCommentSendMedia(thread.chatId, thread.postId, cid, data) },
-                    cancel = { it.stopBeforeSend() },
-                )
-            },
-            watch = { reportSendProgress(it, paths.size, transfer.onProgress) },
-        )
-        SdkWire.message(receipt.message)
+        sendCommentOperation(transfer, paths.size) {
+            messagesCommentSendMedia(thread.chatId, thread.postId, cid, data)
+        }
     }
 
-    override suspend fun sendSticker(thread: CommentThread, cid: Long, stickerId: Long, asChannel: Boolean?): ContentMessagePayload {
-        val receipt = sdk.run {
+    override suspend fun sendSticker(
+        thread: CommentThread, cid: Long, stickerId: Long, asChannel: Boolean?, transfer: CommentTransfer,
+    ): ContentMessagePayload =
+        sendCommentOperation(transfer) {
             if (asChannel == null) messagesCommentSendSticker(thread.chatId, thread.postId, cid, stickerId)
             else messagesCommentSend(thread.chatId, thread.postId, cid, commentStickerData(stickerId, asChannel))
         }
-        return SdkWire.message(receipt.message)
-    }
 
     override suspend fun edit(thread: CommentThread, id: Long, text: String): ContentMessagePayload =
         SdkWire.message(sdk.run { messagesCommentEditText(thread.chatId, thread.postId, id, text) }.message)

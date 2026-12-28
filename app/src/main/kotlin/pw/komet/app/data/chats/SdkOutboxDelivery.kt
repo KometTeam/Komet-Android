@@ -7,7 +7,6 @@ import kolibri.sdk.MessageDraft
 import kolibri.sdk.Operation
 import kolibri.sdk.SendCancel
 import kolibri.sdk.SendReceipt
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -46,21 +45,25 @@ class SdkOutboxDelivery(
         try {
             val paths = files.zip(prepared).associate { (attachment, upload) -> attachment to upload.file.absolutePath }
             val storyReply = attachments.singleOrNull()?.takeIf { it.kind == PendingAttachmentKind.STORY_REPLY }
-            val receipt = if (storyReply != null) {
-                if (message.replyToId != null) throw ApiException(ApiError.Rejected("reply_unsupported"))
-                if (!gate.proceed()) throw CancellationException("send ${message.cid} was cancelled")
-                sdk.run { messagesSendStoryReply(storyReply.contactId, storyReply.storyId, abs(message.cid), message.text) }
-            } else {
-                sdk.run(
-                    operation = {
-                        messagesSendDraft(Ksdk.SEND_TARGET_CHAT, message.chatId, abs(message.cid), draft(message, attachments, paths)).also { operation ->
-                            gate.stopWith { operation.stopBeforeSend() }
+            if (storyReply != null && message.replyToId != null) throw ApiException(ApiError.Rejected("reply_unsupported"))
+            val draft = if (storyReply == null) draft(message, attachments, paths) else null
+            val receipt = sdk.run(
+                operation = {
+                    gate.stopWith(create = {
+                        if (storyReply != null) {
+                            messagesSendStoryReply(storyReply.contactId, storyReply.storyId, abs(message.cid), message.text)
+                        } else {
+                            messagesSendDraft(Ksdk.SEND_TARGET_CHAT, message.chatId, abs(message.cid), requireNotNull(draft))
                         }
-                    },
-                    watch = if (files.isEmpty()) null else { operation -> reportSendProgress(operation, files.size, onProgress) },
-                )
+                    }, stop = { it.stopBeforeSend() })
+                },
+                watch = if (files.isEmpty()) null else { operation -> reportSendProgress(operation, files.size, onProgress) },
+            )
+            return try {
+                SdkWire.message(receipt.message)
+            } catch (e: ApiException) {
+                throw ApiException(e.error, unknownDelivery = true)
             }
-            return SdkWire.decode(receipt.message.rawMsgpackHex, ContentMessagePayload.serializer())
         } finally {
             prepared.filter(PreparedUpload::temporary).forEach { it.file.delete() }
         }
