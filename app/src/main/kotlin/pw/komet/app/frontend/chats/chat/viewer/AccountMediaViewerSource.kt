@@ -2,7 +2,6 @@ package pw.komet.app.frontend.chats.chat.viewer
 
 import pw.komet.app.backend.session.AccountSession
 import pw.komet.app.data.crypto.Decryption
-import pw.komet.app.data.media.VideoSources
 import pw.komet.app.frontend.chats.chat.MediaAttach
 import pw.komet.app.frontend.chats.info.SharedContentKind
 import pw.komet.app.frontend.chats.info.SharedContentService
@@ -21,7 +20,7 @@ class AccountMediaViewerSource(private val account: AccountSession) : MediaViewe
     )
 
     override suspend fun videoSources(chatId: Long, messageId: String, media: MediaAttach): Map<String, String> =
-        VideoSources.fetch(chatId, messageId, media.videoId, media.videoToken)
+        media.videoSources(chatId, messageId)
 
     override suspend fun caption(chatId: Long, raw: String?): String? {
         if (raw.isNullOrEmpty()) return null

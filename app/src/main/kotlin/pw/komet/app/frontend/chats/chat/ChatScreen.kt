@@ -104,7 +104,6 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -188,8 +187,6 @@ import pw.komet.app.core.push.LaunchRequests
 import pw.komet.app.backend.Api
 import pw.komet.app.data.chats.MessagePreview
 import pw.komet.app.data.chats.PinnedMessage
-import pw.komet.app.data.media.FileAddress
-import pw.komet.app.data.downloads.FileDownloadRequest
 import pw.komet.app.frontend.downloads.rememberFileOpener
 import pw.komet.app.data.media.PendingAttachment
 import pw.komet.app.data.media.PickedMediaStore
@@ -207,7 +204,7 @@ import pw.komet.app.frontend.chats.chat.attach.rememberLocationShare
 import pw.komet.app.frontend.chats.chat.note.VideoNoteController
 import pw.komet.app.frontend.chats.chat.note.VideoNoteFailure
 import pw.komet.app.frontend.chats.chat.note.VideoNotePlayback
-import pw.komet.app.frontend.chats.chat.autoplay.InlineAutoplay
+import pw.komet.app.frontend.chats.chat.autoplay.rememberInlineAutoplay
 import pw.komet.app.frontend.chats.chat.wallpaper.ChatWallpaperLayer
 import pw.komet.app.data.wallpaper.ChatWallpapers
 import pw.komet.app.frontend.chats.chat.autoplay.LocalInlineAutoplay
@@ -583,7 +580,7 @@ fun ChatScreen(
     }
     DisposableEffect(voicePlayback) { onDispose { voicePlayback.release() } }
     val notePlayback = remember { VideoNotePlayback.shared(context) }
-    val inlineAutoplay = remember { InlineAutoplay(context, scope, controller::videoSources, notePlayback, chatId) }
+    val inlineAutoplay = rememberInlineAutoplay(chatId, notePlayback, suspended = viewer != null)
     val postViews = if (controller.meta?.type == "CHANNEL" && !preview) {
         remember(account, chatId) {
             PostViews(scope, chatId, SdkPostViews(SdkRuntime.calls), SdkPostReactions(SdkRuntime.calls)) { id, info ->
@@ -596,8 +593,6 @@ fun ChatScreen(
     val commentCounts = if (meta?.commentsEnabled == true && !preview) {
         remember(account, chatId) { CommentCounts(scope) { account.comments.counts(chatId, it) } }
     } else null
-
-    DisposableEffect(inlineAutoplay) { onDispose { inlineAutoplay.release() } }
 
     val chatView = LocalView.current
     val noMicAccess = stringResource(R.string.voice_no_mic_access)
@@ -704,19 +699,7 @@ fun ChatScreen(
     }
 
     fun onFileDownload(message: ChatMessage, file: FileAttach) {
-        openFile(
-            FileDownloadRequest(
-                accountId = account.accountId,
-                fileId = file.fileId,
-                name = file.name,
-                size = file.size,
-                chatId = chatId,
-                messageId = message.id,
-                messageTime = message.time,
-                sourceName = viewerSourceName,
-                resolveUrl = { FileAddress.url(chatId, message.id.toLongOrNull() ?: 0L, file.fileId) },
-            ),
-        )
+        openFile(file.downloadRequest(account.accountId, chatId, message, viewerSourceName))
     }
 
     fun press(message: ChatMessage, keyboard: InlineKeyboard, button: InlineButton) {
@@ -926,7 +909,6 @@ fun ChatScreen(
         target.push("Chat") { ChatScreen(chatId = sourceChatId, onBack = { target.pop() }) }
     }
 
-    SideEffect { inlineAutoplay.suspended = viewer != null }
     CompositionLocalProvider(LocalInlineAutoplay provides inlineAutoplay, LocalPostViews provides postViews) {
     Box(Modifier.fillMaxSize().onGloballyPositioned { screenBounds = it.unclippedBounds() }) {
     Column(

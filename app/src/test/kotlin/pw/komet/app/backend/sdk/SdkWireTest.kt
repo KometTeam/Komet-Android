@@ -1,5 +1,7 @@
 package pw.komet.app.backend.sdk
 
+import kolibri.sdk.Message
+import kolibri.sdk.MessageId
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -9,8 +11,25 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 import pw.komet.app.backend.ApiException
 import pw.komet.app.backend.protocol.ContactPayload
+import pw.komet.app.backend.protocol.ContentMessagePayload
+import pw.komet.app.backend.protocol.ProtocolJson
 
 class SdkWireTest {
+    @Test
+    fun historyPreservesEachVideoAndFileTokenThroughPayloadStorage() {
+        fun attach(type: String, id: String, token: String) =
+            "83" + text("_type") + text(type) + text(type.lowercase() + "Id") + id + text("token") + text(token)
+        val raw = "82" + text("id") + "2a" + text("attaches") + "93" +
+            attach("VIDEO", "01", "one") + attach("VIDEO", "02", "two") + attach("FILE", "03", "three")
+        val row = SdkWire.history(listOf(Message(MessageId("long", "42"), rawMsgpackHex = raw))).single()
+        val encoded = ProtocolJson.encodeToString(ContentMessagePayload.serializer(), row)
+        val attaches = ProtocolJson.decodeFromString<ContentMessagePayload>(encoded).attaches
+
+        assertEquals(listOf(1L, 2L), attaches.take(2).map { it.resolvedVideoId })
+        assertEquals(3L, attaches.last().resolvedFileId)
+        assertEquals(listOf("one", "two", "three"), attaches.map { it.token })
+    }
+
     @Test
     fun aContactCardBecomesTheAppsModel() {
         val hex = "82" + text("id") + "ce000f4240" + text("names") + "91" + "82" +

@@ -57,7 +57,7 @@ class CommentsTest {
 
     @Test
     fun overlappingPagesAndLateHistoryDoNotDuplicateOrResurrectComments() {
-        val thread = CommentTimeline(1)
+        val thread = CommentTimeline(1, 123)
         thread.merge(comment(3, "new"))
         thread.merge(comment(2, "edited"))
         thread.merge(comment(2, "old"), history = emptyMap())
@@ -79,7 +79,7 @@ class CommentsTest {
     fun aReceiptAndAnEchoReplaceOnlyOurOptimisticRowInEitherOrder() {
         val sent = comment(5, "sent").copy(sender = JsonPrimitive(1), cid = JsonPrimitive(13))
         for (echoFirst in listOf(true, false)) {
-            val thread = CommentTimeline(1)
+            val thread = CommentTimeline(1, 123)
             val pending = parseChatMessage(sent)!!.copy(id = "temp_13", status = "sending")
             thread.put(pending)
             thread.merge(comment(4, "peer").copy(cid = JsonPrimitive(13)))

@@ -222,6 +222,7 @@ data class ContentAttachmentPayload(
     val resolvedWidth: Int get() = width.intValue() ?: 0
     val resolvedHeight: Int get() = height.intValue() ?: 0
     val resolvedVideoType: Int get() = videoType.intValue() ?: 0
+    override fun toString(): String = "ContentAttachmentPayload(type=$type)"
     val hasJoinLink: Boolean get() = joinLink != null && joinLink !is JsonNull
     /** A list for "add", a single `userId` for "remove". */
     fun resolvedUserIds(): List<Long> =

@@ -28,14 +28,22 @@ class MediaFeedTest {
             override fun senderName(senderId: Long) = null
             override suspend fun videoSources(chatId: Long, messageId: String, media: MediaAttach): Map<String, String> {
                 assertEquals(-14L, chatId)
+                assertEquals(35L, media.commentPostId)
                 assertEquals("42", messageId)
                 assertEquals(27L, media.videoId)
+                assertEquals("second", media.videoToken)
                 return mapOf("720" to "video.mp4")
             }
         }
-        val video = media("27").copy(kind = MediaKind.VIDEO, videoId = 27L)
+        val videos = parseMedia(
+            listOf(
+                ContentAttachmentPayload(type = "VIDEO", videoId = JsonPrimitive(26L), token = "first"),
+                ContentAttachmentPayload(type = "VIDEO", videoId = JsonPrimitive(27L), token = "second"),
+            ),
+            commentPostId = 35L,
+        )
         val request = MediaViewerRequest(
-            -14L, "42", 1L, 123L, "album", listOf(media("26"), video), 1, null, null, useChatFeed = false,
+            -14L, "42", 1L, 123L, "album", videos, 1, null, null, useChatFeed = false,
         )
         val state = MediaViewerState(request, source)
         assertFalse(state.feedPending)

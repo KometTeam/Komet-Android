@@ -43,7 +43,7 @@ internal sealed interface CommentNotice {
 internal fun ChatMessage.canModerateAuthor(myId: Long) =
     senderId > 0L && senderId != myId && !asChannel && (id.toLongOrNull() ?: 0L) > 0L
 
-internal class CommentTimeline(private val myId: Long) {
+internal class CommentTimeline(private val myId: Long, private val postId: Long) {
     private val rows = mutableMapOf<String, ChatMessage>()
     private val removed = mutableSetOf<String>()
 
@@ -79,7 +79,7 @@ internal class CommentTimeline(private val myId: Long) {
     }
 
     fun merge(payload: ContentMessagePayload, sentCid: Long? = null, history: Map<String, ChatMessage>? = null): Boolean {
-        val message = parseChatMessage(payload) ?: return false
+        val message = parseChatMessage(payload, commentPostId = postId) ?: return false
         if (message.id.toLongOrNull() == null) return false
         val cid = sentCid ?: payload.cid.longValue()?.takeIf { message.senderId == myId }
         val pending = cid?.let { rows.remove("temp_$it") }
@@ -99,7 +99,7 @@ internal class CommentsViewModel(
     private val resolve: suspend (Set<Long>) -> Unit,
     private val worker: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
-    private val timeline = CommentTimeline(myId)
+    private val timeline = CommentTimeline(myId, thread.postId)
     private val events = Channel<CommentNotice>(Channel.BUFFERED)
     val notices = events.receiveAsFlow()
     private val moderating = mutableSetOf<Long>()

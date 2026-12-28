@@ -79,6 +79,8 @@ import pw.komet.app.backend.text
 import pw.komet.app.data.chats.CommentThread
 import pw.komet.app.data.media.CommentMedia
 import pw.komet.app.frontend.LocalAccountSession
+import pw.komet.app.frontend.chats.chat.autoplay.LocalInlineAutoplay
+import pw.komet.app.frontend.chats.chat.autoplay.rememberInlineAutoplay
 import pw.komet.app.frontend.chats.chat.note.VideoNotePlayback
 import pw.komet.app.frontend.chats.chat.stickers.PeekAction
 import pw.komet.app.frontend.chats.chat.stickers.StickerPanelState
@@ -203,7 +205,8 @@ internal fun CommentsScreen(
             useChatFeed = message.id == post.id,
         )
     }
-    CompositionLocalProvider(LocalSelfAuthor provides self) {
+    val autoplay = rememberInlineAutoplay(chatId, notePlayback, suspended = viewer != null)
+    CompositionLocalProvider(LocalSelfAuthor provides self, LocalInlineAutoplay provides autoplay) {
     Box(Modifier.fillMaxSize().background(cs.surface)) {
         Column(
             Modifier.fillMaxSize().chatBackdrop(viewerBackdrop, menu != null)

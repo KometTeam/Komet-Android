@@ -17,6 +17,9 @@ import pw.komet.app.backend.protocol.longValue
 import pw.komet.app.backend.protocol.doubleValue
 import pw.komet.app.data.chats.ChatListParser
 import pw.komet.app.data.chats.MessagePreview
+import pw.komet.app.data.downloads.FileDownloadRequest
+import pw.komet.app.data.media.FileAddress
+import pw.komet.app.data.media.VideoSources
 import pw.komet.app.ui.format.FormatRange
 import pw.komet.app.ui.format.MessageLinks
 import pw.komet.app.ui.format.TextFormat
@@ -95,7 +98,16 @@ data class FileAttach(
     val fileId: Long,
     val name: String,
     val size: Long,
-)
+    val commentPostId: Long? = null,
+) {
+    fun downloadRequest(accountId: Long, chatId: Long, message: ChatMessage, sourceName: String): FileDownloadRequest {
+        val messageId = message.id
+        return FileDownloadRequest(
+            accountId, fileId, name, size, chatId, messageId, message.time, sourceName,
+            resolveUrl = { FileAddress.url(chatId, messageId.toLongOrNull() ?: 0L, fileId, commentPostId) },
+        )
+    }
+}
 
 /** A STICKER: a picture drawn without a bubble, animated when the server names a Lottie. */
 data class StickerAttach(
@@ -159,11 +171,19 @@ data class MediaAttach(
     val identity: String? = null,
     /** For a GIF, the MP4 it plays; null for every other picture. */
     val gifUrl: String? = null,
+    val commentPostId: Long? = null,
 ) {
+    val canResolveVideo: Boolean get() = videoId != 0L && (commentPostId != null || !videoToken.isNullOrEmpty())
+
+    suspend fun videoSources(chatId: Long, messageId: String) =
+        VideoSources.fetch(chatId, messageId, videoId, videoToken, commentPostId)
+
     override fun equals(other: Any?): Boolean =
         other is MediaAttach && other.kind == kind && other.url == url &&
-            other.videoId == videoId && other.thumbnailUrl == thumbnailUrl
+            other.videoId == videoId && other.thumbnailUrl == thumbnailUrl &&
+            other.commentPostId == commentPostId && other.videoToken == videoToken
     override fun hashCode(): Int = (url ?: thumbnailUrl ?: videoId.toString()).hashCode()
+    override fun toString(): String = "MediaAttach(kind=$kind, videoId=$videoId)"
 }
 
 /** A button a bot put under its message. [kind] decides what pressing it does. */
@@ -252,7 +272,7 @@ data class ChatMessage(
     val failed: Boolean get() = status == "error"
 }
 
-fun parseChatMessage(message: ContentMessagePayload): ChatMessage? {
+fun parseChatMessage(message: ContentMessagePayload, commentPostId: Long? = null): ChatMessage? {
     val id = message.resolvedId ?: return null
     val attaches = message.attaches
     val control = attaches.firstOrNull { it.type.equals("CONTROL", ignoreCase = true) }
@@ -272,7 +292,7 @@ fun parseChatMessage(message: ContentMessagePayload): ChatMessage? {
 
     val reply = if (linkType == "REPLY") parseReply(link) else null
     val ownAttaches = attaches.ifEmpty { forwardedAttaches }
-    val media = parseMedia(ownAttaches)
+    val media = parseMedia(ownAttaches, commentPostId)
     val share = ownAttaches.firstOrNull { it.type.equals("SHARE", ignoreCase = true) }
         ?.let(::parseLinkPreview)
     val call = ownAttaches.firstOrNull { it.type.equals("CALL", ignoreCase = true) }
@@ -282,7 +302,7 @@ fun parseChatMessage(message: ContentMessagePayload): ChatMessage? {
         ?.let(::parseKeyboard)
     val file = ownAttaches
         .firstOrNull { it.type.equals("FILE", ignoreCase = true) }
-        ?.let(::parseFile)
+        ?.let { parseFile(it, commentPostId) }
     val voice = ownAttaches
         .firstOrNull { it.type.equals("AUDIO", ignoreCase = true) }
         ?.let(::parseVoice)
@@ -373,10 +393,11 @@ private fun parseVoice(attach: ContentAttachmentPayload) = VoiceAttach(
     wave = attach.waveAmplitudes(),
 )
 
-private fun parseFile(attach: ContentAttachmentPayload) = FileAttach(
+private fun parseFile(attach: ContentAttachmentPayload, commentPostId: Long?) = FileAttach(
     fileId = attach.resolvedFileId,
     name = attach.name?.takeIf { it.isNotEmpty() }.orEmpty(),
     size = attach.resolvedSize,
+    commentPostId = commentPostId,
 )
 
 private fun parseKeyboard(attach: ContentAttachmentPayload): InlineKeyboard? {
@@ -475,7 +496,7 @@ private fun parseLinkPreview(attach: ContentAttachmentPayload): LinkPreview? {
     )
 }
 
-internal fun parseMedia(attaches: List<ContentAttachmentPayload>): List<MediaAttach> =
+internal fun parseMedia(attaches: List<ContentAttachmentPayload>, commentPostId: Long? = null): List<MediaAttach> =
     attaches.mapNotNull { attach ->
         when (attach.type?.uppercase()) {
             "PHOTO" -> MediaAttach(
@@ -500,6 +521,7 @@ internal fun parseMedia(attaches: List<ContentAttachmentPayload>): List<MediaAtt
                 height = attach.resolvedHeight,
                 videoId = attach.resolvedVideoId,
                 videoToken = attach.token?.ifEmpty { null } ?: attach.videoToken?.ifEmpty { null },
+                commentPostId = commentPostId,
                 thumbnailUrl = attach.thumbnail?.ifEmpty { null } ?: attach.baseUrl?.ifEmpty { null },
                 durationMs = attach.resolvedDuration,
                 isNote = attach.resolvedVideoType == 1,

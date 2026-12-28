@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -20,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -49,7 +52,7 @@ sealed class AutoplayClip {
     abstract val setting: ChatPreferences.Flag
 
     data class Video(val messageId: String, val media: MediaAttach) : AutoplayClip() {
-        override val key get() = "video:${media.videoId}"
+        override val key = clipKey("video", messageId, media)
         override val setting get() = ChatPreferences.Flag.AUTOPLAY_VIDEO
     }
 
@@ -59,11 +62,16 @@ sealed class AutoplayClip {
     }
 
     data class Note(val messageId: String, val note: MediaAttach) : AutoplayClip() {
-        override val key get() = "note:${note.videoId}"
+        override val key = clipKey("note", messageId, note)
         override val setting get() = ChatPreferences.Flag.AUTOPLAY_VIDEO_NOTE
     }
 
     companion object {
+        private fun clipKey(kind: String, messageId: String, media: MediaAttach): String {
+            val base = "$kind:${media.videoId}"
+            return media.commentPostId?.let { "$base:$it:$messageId" } ?: base
+        }
+
         /** The original's limit: longer videos wait for a tap. */
         const val MAX_VIDEO_MILLIS = 60_000L
 
@@ -71,7 +79,7 @@ sealed class AutoplayClip {
         fun of(messageId: String, media: MediaAttach): AutoplayClip? = when {
             media.kind == MediaKind.PHOTO -> media.gifUrl?.let { url -> Gif(url, media.identity ?: url) }
             media.isNote -> null
-            media.videoId == 0L || media.videoToken == null -> null
+            !media.canResolveVideo -> null
             media.durationMs <= 0 || media.durationMs > MAX_VIDEO_MILLIS -> null
             else -> Video(messageId, media)
         }
@@ -79,6 +87,16 @@ sealed class AutoplayClip {
 }
 
 val LocalInlineAutoplay = staticCompositionLocalOf<InlineAutoplay?> { null }
+
+@Composable
+internal fun rememberInlineAutoplay(chatId: Long, notes: VideoNotePlayback, suspended: Boolean): InlineAutoplay {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val autoplay = remember(context, scope, chatId, notes) { InlineAutoplay(context, scope, notes, chatId) }
+    DisposableEffect(autoplay) { onDispose { autoplay.release() } }
+    SideEffect { autoplay.suspended = suspended }
+    return autoplay
+}
 
 /**
  * The muted clips of one chat, the original's `MediaAutoplay` and the muted half of its
@@ -101,7 +119,6 @@ val LocalInlineAutoplay = staticCompositionLocalOf<InlineAutoplay?> { null }
 class InlineAutoplay(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val videoSources: suspend (messageId: String, media: MediaAttach) -> Map<String, String>,
     private val notes: VideoNotePlayback,
     private val chatId: Long,
 ) {
@@ -128,7 +145,7 @@ class InlineAutoplay(
 
     private suspend fun open(clip: AutoplayClip): MediaSource? = when (clip) {
         is AutoplayClip.Video -> {
-            val sources = videoSources(clip.messageId, clip.media)
+            val sources = clip.media.videoSources(chatId, clip.messageId)
             PREVIEW_QUALITIES.firstNotNullOfOrNull { quality -> sources[quality]?.let { quality to it } }
                 ?.let { (quality, url) ->
                     val key = clip.media.identity ?: clip.media.videoId.toString()

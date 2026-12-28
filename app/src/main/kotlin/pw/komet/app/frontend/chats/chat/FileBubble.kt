@@ -11,8 +11,6 @@ import androidx.compose.ui.layout.ContentScale
 import pw.komet.app.data.crypto.E2eePhoto
 import pw.komet.app.data.crypto.EncryptedPhotoView
 import pw.komet.app.data.crypto.EncryptedPhotos
-import pw.komet.app.data.downloads.FileDownloadRequest
-import pw.komet.app.data.media.FileAddress
 import pw.komet.app.frontend.LocalAccountSession
 import pw.komet.app.frontend.widgets.LocalShowNotification
 import androidx.compose.animation.core.animateFloatAsState
@@ -110,18 +108,8 @@ internal fun FileContent(
     val encryptedChats by account.crypto.passwordChats.collectAsState()
     val ticket = message.photoTicket?.takeIf { E2eePhoto.holds(file.name) }
     val sealedPhoto = available && (ticket != null || chatId in encryptedChats && EncryptedPhotos.holdsImage(file.name))
-    val photoRequest = remember(chatId, message.id, file.fileId) {
-        FileDownloadRequest(
-            accountId = account.accountId,
-            fileId = file.fileId,
-            name = file.name,
-            size = file.size,
-            chatId = chatId,
-            messageId = message.id,
-            messageTime = message.time,
-            sourceName = "",
-            resolveUrl = { FileAddress.url(chatId, message.id.toLongOrNull() ?: 0L, file.fileId) },
-        )
+    val photoRequest = remember(account.accountId, chatId, message.id, message.time, file) {
+        file.downloadRequest(account.accountId, chatId, message, sourceName = "")
     }
     val cryptoRevision by account.crypto.revision.collectAsState()
     if (sealedPhoto) {

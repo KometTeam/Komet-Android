@@ -70,7 +70,6 @@ import pw.komet.app.data.chats.HistoryGap
 import pw.komet.app.data.crypto.Decryption
 import pw.komet.app.data.crypto.E2eeEncryption
 import pw.komet.app.data.crypto.E2eePhoto
-import pw.komet.app.data.media.VideoSources
 import pw.komet.app.data.crypto.Encryption
 import pw.komet.app.data.crypto.MAX_ENCRYPTED_MESSAGE_LENGTH
 import java.io.File
@@ -1289,10 +1288,6 @@ class ChatController(
         .takeIf { it.startsWith(PENDING_PREFIX) }
         ?.removePrefix(PENDING_PREFIX)
         ?.toLongOrNull()
-
-    /** VIDEO_PLAY (83), highest quality first; empty on failure. */
-    suspend fun videoSources(messageId: String, media: MediaAttach): LinkedHashMap<String, String> =
-        VideoSources.fetch(chatId, messageId, media.videoId, media.videoToken)
 
     /** Room replaces on (accountId, id), so history, pushes and echoes cannot duplicate. */
     private suspend fun store(rows: List<ContentMessagePayload>) = withContext(Dispatchers.Default) {

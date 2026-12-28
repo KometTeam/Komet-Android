@@ -111,7 +111,7 @@ internal fun VideoNoteContent(
     )
 
     if (playback != null && !message.sending && !message.failed && ChatPreferences[ChatPreferences.Flag.AUTO_DOWNLOAD_VIDEO_NOTE]) {
-        LaunchedEffect(note.videoId) { playback.preload(chatId, message.id, note) }
+        LaunchedEffect(playback, chatId, message.id, note) { playback.preload(chatId, message.id, note) }
     }
 
     val transcript = rememberTranscript(chatId, message, note.videoId)

@@ -119,7 +119,7 @@ class VideoNotePlayback(
 
     fun toggle(chatId: Long, messageId: String, note: MediaAttach, senderId: Long = 0L, time: Long = 0L) {
         val id = note.videoId
-        if (id == 0L || note.videoToken == null) return
+        if (!note.canResolveVideo) return
         pending[id] = NoteTrack(chatId, messageId, senderId, time)
         if (activeId == id) {
             if (ready) {
@@ -143,7 +143,7 @@ class VideoNotePlayback(
 
     /** Fetches a short note ahead of a tap; cancelled when its bubble leaves the screen. */
     suspend fun preload(chatId: Long, messageId: String, note: MediaAttach) {
-        if (note.videoId == 0L || note.videoToken == null) return
+        if (!note.canResolveVideo) return
         if (note.durationMs <= 0 || note.durationMs > AUTO_LOAD_MILLIS || cache.isCached(note.videoId)) return
         preloads.withPermit { fetch(chatId, messageId, note) }
     }
@@ -153,7 +153,7 @@ class VideoNotePlayback(
     /** The note's local copy as a player source, fetched first when there is none. */
     @OptIn(UnstableApi::class)
     suspend fun localSource(chatId: Long, messageId: String, note: MediaAttach): MediaSource? {
-        if (note.videoId == 0L || note.videoToken == null) return null
+        if (!note.canResolveVideo) return null
         fetch(chatId, messageId, note) ?: return null
         return cache.mediaSourceFactory().createMediaSource(cache.item(note.videoId))
     }
@@ -347,7 +347,7 @@ class VideoNotePlayback(
                 context.applicationContext,
                 CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + LoggedFailures),
                 source = { chatId, messageId, note ->
-                    VideoSources.fetch(chatId, messageId, note.videoId, note.videoToken).entries
+                    note.videoSources(chatId, messageId).entries
                         .firstOrNull { it.key != VideoSources.AUTO && it.key != VideoSources.EXTERNAL }
                         ?.value
                 },

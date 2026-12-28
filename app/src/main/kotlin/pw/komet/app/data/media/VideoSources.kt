@@ -7,13 +7,15 @@ import pw.komet.app.backend.sdk.SdkCalls
 
 /** VIDEO_PLAY's answer for one video; failures are thrown as `ApiException`. */
 fun interface VideoPlaySource {
-    suspend fun play(chatId: Long, messageId: Long, videoId: Long, token: String): VideoPlayResponse
+    suspend fun play(chatId: Long, messageId: Long, videoId: Long, token: String?, postId: Long?): VideoPlayResponse
 }
 
-/** The SDK finds the token in the message itself and names each source by format and height. */
 class SdkVideoPlay(private val sdk: SdkCalls) : VideoPlaySource {
-    override suspend fun play(chatId: Long, messageId: Long, videoId: Long, token: String): VideoPlayResponse {
-        val sources = sdk.run { messagesVideoPlayback(chatId, messageId, videoId) }.sources
+    override suspend fun play(chatId: Long, messageId: Long, videoId: Long, token: String?, postId: Long?): VideoPlayResponse {
+        val sources = sdk.run {
+            if (postId == null) messagesVideoPlayback(chatId, messageId, videoId)
+            else messagesCommentVideoPlayback(chatId, postId, messageId, videoId, token)
+        }.sources
         fun mp4(height: Long) = sources.firstOrNull { it.format == "mp4" && it.height == height }?.url
         return VideoPlayResponse(
             mp4_1080 = mp4(1080),
@@ -40,11 +42,20 @@ object VideoSources {
     @Volatile
     var source: VideoPlaySource = SdkVideoPlay(SdkRuntime.calls)
 
-    suspend fun fetch(chatId: Long, messageId: String, videoId: Long, token: String?): LinkedHashMap<String, String> {
+    suspend fun fetch(
+        chatId: Long,
+        messageId: String,
+        videoId: Long,
+        token: String?,
+        postId: Long? = null,
+    ): LinkedHashMap<String, String> {
         val sources = LinkedHashMap<String, String>()
-        if (token.isNullOrEmpty() || videoId == 0L) return sources
+        val id = messageId.toLongOrNull() ?: return sources
+        if (id <= 0L || videoId == 0L) return sources
+        if (postId == null && token.isNullOrEmpty()) return sources
+        if (postId != null && postId <= 0L) return sources
         val response: VideoPlayResponse = try {
-            source.play(chatId, messageId.toLongOrNull() ?: 0L, videoId, token)
+            source.play(chatId, id, videoId, token?.ifEmpty { null }, postId)
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
