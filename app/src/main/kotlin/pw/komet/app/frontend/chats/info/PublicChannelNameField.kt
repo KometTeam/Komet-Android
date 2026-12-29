@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import pw.komet.app.R
 import pw.komet.app.data.chats.ChannelNameCheck
@@ -41,25 +42,23 @@ internal fun ChannelEligibilityMessage(result: PublicChannelEligibility?) {
     )
 }
 
-private const val ChannelNamePrefix = "channel_"
-
 @Composable
 internal fun PublicChannelNameField(
-    name: String,
+    name: TextFieldValue,
     status: ChannelNameCheck,
-    onChange: (String) -> Unit,
+    enabled: Boolean,
+    onChange: (TextFieldValue) -> Unit,
     onRetry: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val invalid = status is ChannelNameCheck.Invalid || status is ChannelNameCheck.Taken
+    val invalid = status is ChannelNameCheck.Invalid || status is ChannelNameCheck.Taken || status is ChannelNameCheck.MissingPrefix
     val text = when (status) {
         ChannelNameCheck.Empty -> stringResource(R.string.channel_link_enter_name)
         ChannelNameCheck.Current -> stringResource(R.string.channel_link_current)
         ChannelNameCheck.Checking -> stringResource(R.string.channel_link_checking_name)
         ChannelNameCheck.Available -> stringResource(R.string.channel_link_available)
-        is ChannelNameCheck.Taken ->
-            if (!name.startsWith(ChannelNamePrefix, ignoreCase = true)) stringResource(R.string.channel_link_needs_prefix, ChannelNamePrefix)
-            else status.reason ?: stringResource(R.string.channel_link_taken)
+        is ChannelNameCheck.MissingPrefix -> stringResource(R.string.channel_link_needs_prefix, status.prefix)
+        is ChannelNameCheck.Taken -> status.reason ?: stringResource(R.string.channel_link_taken)
         is ChannelNameCheck.Invalid -> status.reason ?: stringResource(R.string.channel_link_invalid)
         is ChannelNameCheck.Failed -> status.reason ?: stringResource(R.string.channel_link_check_failed)
     }
@@ -67,6 +66,7 @@ internal fun PublicChannelNameField(
         OutlinedTextField(
             value = name,
             onValueChange = onChange,
+            enabled = enabled,
             modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.medium,
             prefix = { Text(stringResource(R.string.channel_link_prefix)) },
@@ -86,13 +86,7 @@ internal fun PublicChannelNameField(
             modifier = Modifier.padding(top = LinkGap).semantics { liveRegion = LiveRegionMode.Polite },
         )
         if (status is ChannelNameCheck.Failed) {
-            TextButton(onClick = onRetry) { Text(stringResource(R.string.send_failed_retry)) }
+            TextButton(onClick = onRetry, enabled = enabled) { Text(stringResource(R.string.send_failed_retry)) }
         }
-        Text(
-            stringResource(R.string.channel_link_apply_unavailable),
-            color = colors.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(top = LinkGap),
-        )
     }
 }

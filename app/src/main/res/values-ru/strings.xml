@@ -1273,7 +1273,6 @@
     <string name="channel_type_private_hint">Канал доступен только по ссылке</string>
     <string name="channel_type_public">Публичный</string>
     <string name="channel_type_public_hint">Канал можно найти в поиске</string>
-    <string name="channel_type_public_unavailable">Публичные каналы пока недоступны</string>
     <string name="channel_invite_link_caption">Ссылка-приглашение в ваш канал</string>
     <string name="channel_business_title">Публичный для бизнеса</string>
     <string name="channel_business_hint">Для юрлиц, ИП, самозанятых и госорганизаций</string>

@@ -208,7 +208,7 @@ class AccountSession(
         scope.launch {
             Api.pushes.filterIsInstance<ServerPush.Unsupported>().collect { push ->
                 surviving("sync push ${push.rawOpcode}") {
-                    if (BuildConfig.DEBUG && push.rawOpcode in SYNC_OPCODES) Log.d(SYNC_TAG, "push ${push.rawOpcode}: ${push.payload}")
+                    if (BuildConfig.DEBUG && push.rawOpcode in SYNC_OPCODES) Log.d(SYNC_TAG, "push ${push.rawOpcode}")
                     when (push.rawOpcode) {
                         Opcode.NOTIF_PROFILE.wireValue -> profile.applyPush(push.payload)
                         Opcode.NOTIF_CONTACT.wireValue -> contacts.applyPush(push.payload)?.let { profile.applyContact(it) }
@@ -262,6 +262,7 @@ class AccountSession(
 
     /** Safe to call again after every reconnect. */
     suspend fun applyLogin(payload: LoginResponse) {
+        chatAdmin.refreshChannelLinkSettings()
         payload.profile?.contact?.let { profile.applyContact(it) }
         profile.load()
         scope.launch { contacts.refreshAddressBook() }

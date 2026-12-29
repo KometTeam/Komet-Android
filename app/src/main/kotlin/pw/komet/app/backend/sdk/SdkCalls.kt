@@ -25,6 +25,10 @@ import pw.komet.app.backend.ApiException
  * with `rawJson = true`, since fields the typed models lack are read from the raw answer.
  */
 class SdkCalls(private val client: () -> KolibriClient?) {
+    internal suspend fun channelLinkSettings() = withContext(Dispatchers.Default) {
+        client()?.chatsChannelLinkSettings() ?: throw ApiException(ApiError.NotConnected)
+    }
+
     suspend fun <T> run(operation: KolibriClient.() -> Operation<T>): T = run(operation, null)
 
     /** [watch] runs beside the operation while it is not done (progress, a cancel) and is stopped after. */

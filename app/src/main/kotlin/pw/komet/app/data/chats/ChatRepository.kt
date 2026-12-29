@@ -79,9 +79,13 @@ class ChatRepository(
         return info
     }
 
-    internal suspend fun activeChannel(chatId: Long): ChatPayload? =
-        surviving("channel ownership") { source.chat(chatId) }
-            ?.takeIf { it.resolvedId == chatId && it.type == "CHANNEL" && it.status == "ACTIVE" }
+    internal suspend fun activeChannel(chatId: Long): ChatPayload? = try {
+        source.chat(chatId)?.takeIf { it.resolvedIdOrNull == chatId && it.type == "CHANNEL" && it.status == "ACTIVE" }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
 
     suspend fun commonGroups(peerId: Long, marker: String? = null): CommonGroupsPage =
         source.commonGroups(peerId, marker)

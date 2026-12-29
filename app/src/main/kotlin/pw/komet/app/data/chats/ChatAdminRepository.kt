@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.update
 import android.util.Log
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -26,6 +27,7 @@ data class ChatAdminRights(
     val isPublic: Boolean = false,
     /** The chat's address: its public name, or the invite of a private chat. */
     val link: String? = null,
+    val isActive: Boolean = false,
 ) {
     val isOwner: Boolean get() = ownerId == myId
     val isAdmin: Boolean get() = isOwner || myId in admins
@@ -44,7 +46,7 @@ data class ChatAdminRights(
     val canManageChat: Boolean get() = can(AdminRight.EditInfo)
     val canManageAdmins: Boolean get() = can(AdminRight.ManageAdmins)
     val canManageFollowers: Boolean get() = can(AdminRight.ManageFollowers)
-    val canEditChannelLink: Boolean get() = isChannel && can(AdminRight.EditLink)
+    val canEditChannelLink: Boolean get() = isChannel && isActive && isOwner
     val canManageGroupInvites: Boolean
         get() = !isChannel && (can(AdminRight.ManageMembers) || can(AdminRight.EditLink))
 
@@ -98,6 +100,7 @@ class ChatAdminRepository(
             options = chat.enabledOptions(),
             isPublic = chat.access == "PUBLIC",
             link = chat.link?.trim()?.ifEmpty { null },
+            isActive = chat.status == "ACTIVE",
         )
     }
 
@@ -187,17 +190,53 @@ class ChatAdminRepository(
     suspend fun revokeInviteLink(chatId: Long): Boolean =
         apply("revokeInviteLink") { source.revokeInviteLink(chatId) }
 
+    private val linkRules = MutableStateFlow<ChannelLinkRules?>(null)
+    val channelLinkRules = linkRules.asStateFlow()
+
+    internal suspend fun refreshChannelLinkSettings() {
+        linkRules.value = try {
+            source.channelLinkSettings()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun editableChannel(chatId: Long, rules: ChannelLinkRules): ChatAdminRights {
+        return checkNotNull(rightsOf(chatId)?.takeIf(rules::editableBy))
+    }
+
     suspend fun publicChannelEligibility(chatId: Long): PublicChannelEligibility {
-        check(rightsOf(chatId)?.canEditChannelLink == true)
+        editableChannel(chatId, checkNotNull(linkRules.value))
         return source.publicChannelEligibility()
     }
 
     suspend fun checkChannelName(chatId: Long, name: String): ChannelNameCheck {
-        val rights = rightsOf(chatId)
-        check(rights != null && rights.canEditChannelLink)
+        val rules = checkNotNull(linkRules.value)
+        val rights = editableChannel(chatId, rules)
         val current = if (rights.isPublic) ChannelNameCheck.currentName(rights.link) else ""
-        val initial = ChannelNameCheck.initial(name, current)
-        return if (initial == ChannelNameCheck.Checking) source.checkChannelName(name) else initial
+        val fullName = name.trim()
+        val initial = ChannelNameCheck.initial(fullName, current, rules.namePrefix)
+        return if (initial == ChannelNameCheck.Checking) source.checkChannelName(fullName) else initial
+    }
+
+    internal suspend fun setChannelPublicLink(chatId: Long, name: String?): ChannelLinkChange {
+        val rules = checkNotNull(linkRules.value)
+        val rights = editableChannel(chatId, rules)
+        val fullName = name?.trim()
+        if (fullName == null) {
+            check(rights.isPublic)
+        } else {
+            val current = if (rights.isPublic) ChannelNameCheck.currentName(rights.link) else ""
+            require(ChannelNameCheck.initial(fullName, current, rules.namePrefix) == ChannelNameCheck.Checking)
+        }
+        return ChannelLinkChange.apply(
+            chatId, fullName, rights.link,
+            write = { source.setChannelPublicLink(chatId, fullName) },
+            reload = { chats.activeChannel(chatId) },
+            store = chats::storeCreated,
+        )
     }
 
     suspend fun groupInvites(chatId: Long): List<GroupInviteLink> {

@@ -588,9 +588,10 @@ fun ChatInfoScreen(
                 }
 
                 details?.let { info ->
-                    if (type != "DIALOG" && !info.link.isNullOrEmpty()) {
+                    val link = if (type == "CHANNEL") rights?.link ?: info.link else info.link
+                    if (type != "DIALOG" && !link.isNullOrEmpty()) {
                         item(key = "chat_link") {
-                            InfoCard(stringResource(R.string.contact_profile_info_link), info.link.withAtPrefix(), onQr = { qrLink = ProfileLink.of(info.link); showingQr = true })
+                            InfoCard(stringResource(R.string.contact_profile_info_link), link.withAtPrefix(), onQr = { qrLink = ProfileLink.of(link); showingQr = true })
                             Spacer(Modifier.height(8.dp))
                         }
                     }

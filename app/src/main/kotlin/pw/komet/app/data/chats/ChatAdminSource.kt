@@ -51,6 +51,10 @@ interface ChatAdminSource {
 
     suspend fun revokeInviteLink(chatId: Long): ChatPayload?
 
+    suspend fun channelLinkSettings(): ChannelLinkRules
+
+    suspend fun setChannelPublicLink(chatId: Long, name: String?): ChatPayload?
+
     suspend fun publicChannelEligibility(): PublicChannelEligibility
 
     suspend fun checkChannelName(name: String): ChannelNameCheck
@@ -143,6 +147,17 @@ class SdkChatAdmin(private val sdk: SdkCalls) : ChatAdminSource {
     }
 
     override suspend fun revokeInviteLink(chatId: Long): ChatPayload? = SdkLogin.chatPayload(sdk.run { chatsRevokePrivateLink(chatId) })
+
+    override suspend fun channelLinkSettings(): ChannelLinkRules {
+        val settings = sdk.channelLinkSettings()
+        return ChannelLinkRules.from(settings.typeEditable, settings.namePrefix, settings.checkDebounceMs)
+    }
+
+    override suspend fun setChannelPublicLink(chatId: Long, name: String?): ChatPayload? {
+        require(name == null || MaxLink.isPublicName(name))
+        val chat = sdk.run { chatsSetChannelPublicLink(chatId, name) }
+        return SdkLogin.chatPayload(chat)
+    }
 
     override suspend fun publicChannelEligibility(): PublicChannelEligibility =
         PublicChannelEligibility.fromStatus(sdk.run { chatsCheckPublicChannelEligibility() }.status)

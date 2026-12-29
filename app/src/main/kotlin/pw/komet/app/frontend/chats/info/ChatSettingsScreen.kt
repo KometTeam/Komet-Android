@@ -284,7 +284,7 @@ fun ChatSettingsScreen(
                 }
                 Spacer(Modifier.height(12.dp))
             }
-            if (channel && rights != null && (rights.link != null || rights.canEditChannelLink)) {
+            if (channel && rights != null && (rights.link != null || rights.isAdmin)) {
                 SettingsCard {
                     SettingsNavTile(
                         icon = Symbols.campaign,

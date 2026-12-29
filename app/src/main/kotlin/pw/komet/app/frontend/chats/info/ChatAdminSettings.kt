@@ -53,16 +53,23 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import pw.komet.app.R
+import pw.komet.app.backend.ApiException
+import pw.komet.app.backend.text
 import pw.komet.app.frontend.widgets.AnimojiGlyph
+import pw.komet.app.data.chats.ChannelLinkChange
 import pw.komet.app.data.chats.ChannelNameCheck
 import pw.komet.app.data.chats.ChatMember
 import pw.komet.app.data.chats.ChatReactionSettings
@@ -325,9 +332,11 @@ fun ChannelLinkScreen(chatId: Long, onBack: () -> Unit) {
     val copied = stringResource(R.string.shared_link_copied)
     val sent = stringResource(R.string.call_link_sent)
     val sendFailed = stringResource(R.string.call_link_send_failed)
-    val publicUnavailable = stringResource(R.string.channel_link_apply_unavailable)
     val revoked = stringResource(R.string.channel_invite_revoked)
-    val canEdit = rights.canEditChannelLink
+    val rules = account.chatAdmin.channelLinkRules.collectAsStateWithLifecycle().value
+    val canEdit = rules?.editableBy(rights) == true
+    val prefix = rules?.namePrefix
+    var confirmingPrivate by remember(chatId, canEdit, rights.isPublic, link) { mutableStateOf(false) }
     val currentName = remember(rights.isPublic, link) {
         if (rights.isPublic) ChannelNameCheck.currentName(link) else ""
     }
@@ -335,27 +344,34 @@ fun ChannelLinkScreen(chatId: Long, onBack: () -> Unit) {
     var eligibility by remember(chatId, canEdit, request, rights.isPublic, link) {
         mutableStateOf<PublicChannelEligibility?>(null)
     }
-    val checking = canEdit && request > 0 && eligibility == null
+    val checking = canEdit && !rights.isPublic && request > 0 && eligibility == null
     if (checking) {
-        LaunchedEffect(chatId, request) {
+        LaunchedEffect(chatId, request, link) {
             eligibility = try {
                 account.chatAdmin.publicChannelEligibility(chatId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (failure: ApiException) {
+                showNotification(failure.error.text(context))
+                PublicChannelEligibility.Failed
             } catch (_: Exception) {
                 PublicChannelEligibility.Failed
             }
         }
     }
-    val editing = canEdit && eligibility == PublicChannelEligibility.Allowed
-    var name by rememberSaveable(chatId, currentName, canEdit) { mutableStateOf(currentName) }
-    var retry by remember { mutableIntStateOf(0) }
-    var status by remember(chatId, editing, name, currentName, retry) {
-        mutableStateOf(ChannelNameCheck.initial(name, currentName))
+    val editing = canEdit && (rights.isPublic || eligibility == PublicChannelEligibility.Allowed)
+    var draft by rememberSaveable(chatId, currentName, prefix, canEdit, stateSaver = TextFieldValue.Saver) {
+        val initial = if (rights.isPublic) currentName else prefix.orEmpty()
+        mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
     }
-    if (editing && status == ChannelNameCheck.Checking) {
-        LaunchedEffect(chatId, name, retry) {
-            delay(300)
+    val name = draft.text.trim()
+    var retry by remember { mutableIntStateOf(0) }
+    var status by remember(chatId, editing, name, currentName, rules, retry) {
+        mutableStateOf(ChannelNameCheck.initial(name, currentName, prefix))
+    }
+    if (editing && rules != null && status == ChannelNameCheck.Checking) {
+        LaunchedEffect(chatId, name, currentName, rules, retry) {
+            delay(rules.checkDebounceMs)
             status = try {
                 account.chatAdmin.checkChannelName(chatId, name)
             } catch (cancelled: CancellationException) {
@@ -366,11 +382,47 @@ fun ChannelLinkScreen(chatId: Long, onBack: () -> Unit) {
         }
     }
 
+    fun changeLink(fullName: String?) {
+        if (busy || !canEdit) return
+        if (fullName == null && !rights.isPublic) return
+        if (fullName != null && (status != ChannelNameCheck.Available || draft.text.trim() != fullName)) return
+        busy = true
+        val pending = account.scope.async { account.chatAdmin.setChannelPublicLink(chatId, fullName) }
+        scope.launch {
+            try {
+                when (val result = pending.await()) {
+                    ChannelLinkChange.Saved -> {
+                        status = ChannelNameCheck.Current
+                        showNotification(context.getString(R.string.channel_link_saved))
+                    }
+                    ChannelLinkChange.Taken -> {
+                        if (fullName != null) status = ChannelNameCheck.Taken(null)
+                        showNotification(context.getString(R.string.channel_link_taken))
+                    }
+                    is ChannelLinkChange.Failed -> showNotification(result.error.text(context))
+                    is ChannelLinkChange.Unconfirmed -> {
+                        request = 0
+                        if (fullName != null) status = ChannelNameCheck.Failed()
+                        showNotification(context.getString(
+                            if (result.reloaded) R.string.channel_link_unconfirmed else R.string.channel_link_reload_failed,
+                        ))
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                showNotification(failed)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     AdminScaffold(stringResource(R.string.channel_type_title), onBack, actions = {
         if (editing) {
             TextButton(
-                enabled = status == ChannelNameCheck.Available,
-                onClick = { showNotification(publicUnavailable) },
+                enabled = !busy && status == ChannelNameCheck.Available,
+                onClick = { changeLink(name) },
             ) {
                 Text(stringResource(R.string.edit_profile_save))
             }
@@ -379,21 +431,31 @@ fun ChannelLinkScreen(chatId: Long, onBack: () -> Unit) {
         SettingsCard {
             TypeOption(
                 stringResource(R.string.channel_type_private), stringResource(R.string.channel_type_private_hint),
-                selected = !rights.isPublic && !editing, enabled = canEdit && (rights.isPublic || request > 0),
+                selected = !rights.isPublic && !editing, enabled = canEdit && !busy && (rights.isPublic || request > 0),
             ) {
-                request = 0
-                if (rights.isPublic) showNotification(publicUnavailable)
+                if (rights.isPublic) confirmingPrivate = true else request = 0
             }
             SettingsDivider()
             TypeOption(
                 stringResource(R.string.channel_type_public), stringResource(R.string.channel_type_public_hint),
-                selected = rights.isPublic || editing, enabled = canEdit && !editing && !checking,
+                selected = rights.isPublic || editing, enabled = canEdit && !busy && !editing && !checking,
             ) {
                 request++
             }
-            if (editing) {
-                PublicChannelNameField(name, status, onChange = { name = it }, onRetry = { retry++ })
-            } else if (canEdit && request > 0) {
+            if (!canEdit) {
+                Text(
+                    stringResource(when {
+                        !rights.isOwner -> R.string.channel_link_owner_only
+                        rules == null -> R.string.channel_link_settings_unavailable
+                        else -> R.string.channel_link_disabled
+                    }),
+                    color = cs.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            } else if (editing) {
+                PublicChannelNameField(draft, status, enabled = !busy, onChange = { draft = it }, onRetry = { retry++ })
+            } else if (request > 0) {
                 ChannelEligibilityMessage(eligibility)
             }
             if (link != null) {
@@ -407,7 +469,7 @@ fun ChannelLinkScreen(chatId: Long, onBack: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(link, color = cs.onSurface, fontSize = 15.sp, modifier = Modifier.weight(1f).padding(vertical = 14.dp))
-                    IconButton(onClick = { showingQr = true }) {
+                    IconButton(onClick = { showingQr = true }, enabled = !busy) {
                         SymbolIcon(Symbols.qr_code_2, color = cs.primary)
                     }
                     if (!rights.isPublic && rights.canManageFollowers) {
@@ -418,7 +480,11 @@ fun ChannelLinkScreen(chatId: Long, onBack: () -> Unit) {
                 }
             }
             Text(
-                stringResource(if (link == null) R.string.link_qr_unavailable else R.string.channel_invite_link_caption),
+                stringResource(when {
+                    link == null -> R.string.link_qr_unavailable
+                    rights.isPublic -> R.string.channel_link_public_caption
+                    else -> R.string.channel_invite_link_caption
+                }),
                 color = cs.onSurfaceVariant,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 14.dp),
@@ -437,12 +503,12 @@ fun ChannelLinkScreen(chatId: Long, onBack: () -> Unit) {
         if (link != null) {
             Spacer(Modifier.height(12.dp))
             SettingsCard {
-                ActionRow(Symbols.content_copy, stringResource(R.string.shared_copy_link), cs.onSurface) {
+                ActionRow(Symbols.content_copy, stringResource(R.string.shared_copy_link), cs.onSurface, enabled = !busy) {
                     clipboard.setText(AnnotatedString(link))
                     showNotification(copied)
                 }
                 SettingsDivider()
-                ActionRow(Symbols.forward, stringResource(R.string.channel_invite_send_in_max), cs.onSurface) {
+                ActionRow(Symbols.forward, stringResource(R.string.channel_invite_send_in_max), cs.onSurface, enabled = !busy) {
                     val target = navigator ?: return@ActionRow
                     target.push("ForwardPicker") {
                         ForwardPickerScreen(onBack = { target.pop() }, onPick = { chat ->
@@ -484,6 +550,21 @@ fun ChannelLinkScreen(chatId: Long, onBack: () -> Unit) {
 
     if (showingQr) {
         ChatQrSheet(name = meta?.title.orEmpty(), avatarUrl = meta?.avatarUrl, link = link, onDismiss = { showingQr = false })
+    }
+
+    if (confirmingPrivate) {
+        ConfirmCard(
+            title = stringResource(R.string.channel_link_private_title),
+            message = stringResource(R.string.channel_link_private_confirm),
+            confirmLabel = stringResource(R.string.channel_link_private_action),
+            cancelLabel = stringResource(R.string.chat_info_action_cancel),
+            destructive = true,
+            onConfirm = {
+                confirmingPrivate = false
+                changeLink(null)
+            },
+            onDismiss = { confirmingPrivate = false },
+        )
     }
 
     if (confirmingRevoke) {

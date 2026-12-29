@@ -1249,7 +1249,6 @@
     <string name="channel_type_private_hint">The channel is available by link only</string>
     <string name="channel_type_public">Public</string>
     <string name="channel_type_public_hint">The channel can be found in search</string>
-    <string name="channel_type_public_unavailable">Public channels are not available yet</string>
     <string name="channel_invite_link_caption">Invite link to your channel</string>
     <string name="channel_business_title">Public for business</string>
     <string name="channel_business_hint">For legal entities, individual entrepreneurs, self-employed workers and government organizations</string>
