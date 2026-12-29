@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -41,7 +43,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import kolibri.sdk.VideoFrame
+import kolibri.sdk.VideoFrameInfo
 import kotlinx.coroutines.CancellationException
 import pw.komet.app.R
 import pw.komet.app.core.calls.CallManager
@@ -56,25 +58,29 @@ import kotlin.math.roundToInt
 private class PeerRenderer {
     @Volatile var view: TextureView? = null
     @Volatile var size: VideoSize? = null
+    @Volatile var screenBackdrop: Int? = null
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private var pixels: PeerPixels? = null
     private var bitmap: Bitmap? = null
 
-    fun draw(frame: VideoFrame) {
-        val target = view ?: return
+    fun draw(frame: VideoFrameInfo, data: ByteArray): Boolean {
+        val target = view ?: return false
         val rgb = pixels?.takeIf { it.width == frame.width && it.height == frame.height }
             ?: PeerPixels(frame.width, frame.height).also { pixels = it }
         val image = bitmap?.takeIf { it.width == rgb.columns && it.height == rgb.rows }
             ?: Bitmap.createBitmap(rgb.columns, rgb.rows, Bitmap.Config.ARGB_8888).also { bitmap = it }
-        rgb.convert(frame.data)
+        rgb.convert(data)
         image.setPixels(rgb.argb, 0, rgb.columns, 0, 0, rgb.columns, rgb.rows)
-        val canvas = target.lockCanvas() ?: return
+        val canvas = target.lockCanvas() ?: return false
         try {
             val sideways = frame.rotation == 90 || frame.rotation == 270
-            val scale = maxOf(
-                canvas.width.toFloat() / (if (sideways) rgb.rows else rgb.columns),
-                canvas.height.toFloat() / (if (sideways) rgb.columns else rgb.rows),
-            )
+            val scaleX = canvas.width.toFloat() / (if (sideways) rgb.rows else rgb.columns)
+            val scaleY = canvas.height.toFloat() / (if (sideways) rgb.columns else rgb.rows)
+            val backdrop = screenBackdrop
+            val scale = if (backdrop != null) {
+                canvas.drawColor(backdrop)
+                minOf(scaleX, scaleY)
+            } else maxOf(scaleX, scaleY)
             canvas.save()
             canvas.translate(canvas.width / 2f, canvas.height / 2f)
             canvas.rotate(frame.rotation.toFloat())
@@ -84,12 +90,15 @@ private class PeerRenderer {
         } finally {
             target.unlockCanvasAndPost(canvas)
         }
+        return true
     }
 }
 
 @Composable
-internal fun PeerVideo(video: CallVideo, callKey: Long, visible: Boolean) {
+internal fun PeerVideo(video: CallVideo, callKey: Long, visible: Boolean, screenSharing: Boolean) {
     val renderer = remember(video) { PeerRenderer() }
+    val backdrop = if (screenSharing) MaterialTheme.colorScheme.scrim.toArgb() else null
+    SideEffect { renderer.screenBackdrop = backdrop }
     val owner = LocalLifecycleOwner.current
     val notify = LocalShowNotification.current
     val failure = stringResource(R.string.call_video_failed)
@@ -103,7 +112,9 @@ internal fun PeerVideo(video: CallVideo, callKey: Long, visible: Boolean) {
     LaunchedEffect(owner, video) {
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             try {
-                video.receive({ renderer.size }, renderer::draw) { CallManager.setPeerVideo(callKey, it) }
+                video.receive({ renderer.size }, renderer::draw) { visible ->
+                    if (CallManager.state.value?.peerFrame != visible) CallManager.setPeerFrame(callKey, visible)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -119,6 +130,7 @@ internal fun CallPictures(
     avatarUrl: String?,
     camera: Boolean,
     peerVideo: Boolean,
+    peerFrame: Boolean,
     preview: SurfaceRequest?,
     swapped: Boolean,
     onSwap: () -> Unit,
@@ -164,7 +176,7 @@ internal fun CallPictures(
         )
         Box(if (swapped) tile else full, contentAlignment = Alignment.Center) {
             peer()
-            if (camera && !peerVideo) {
+            if ((camera || peerVideo) && !peerFrame) {
                 ContactAvatar(name, avatarUrl = avatarUrl, size = if (swapped) 48.dp else 120.dp)
             }
         }

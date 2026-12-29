@@ -1,5 +1,7 @@
 package pw.komet.app.backend.sdk
 
+import kolibri.sdk.EventCallPeerMediaChanged
+import kolibri.sdk.EventChatLiveStreamChanged
 import kolibri.sdk.Ksdk
 import kolibri.sdk.KolibriEvent
 import kotlinx.serialization.json.JsonObject
@@ -9,10 +11,13 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import pw.komet.app.backend.protocol.ServerPush
 import pw.komet.app.core.calls.CallEvent
+import pw.komet.app.core.calls.PeerMedia
 
 /** What one SDK event means to the app. */
 sealed interface SdkSignal {
     data class Push(val push: ServerPush) : SdkSignal
+
+    data class LiveStreamChanged(val generation: String, val chatId: Long, val updateTime: Long) : SdkSignal
 
     /** The client's state (`Ksdk.STATE_*`); [ready] once it is signed in, connected and synced. */
     data class State(val code: Int) : SdkSignal {
@@ -41,8 +46,21 @@ class SdkEvents {
     fun read(event: KolibriEvent): SdkSignal? {
         val data = event.data as? JsonObject
         when (event.kind) {
+            "chat.live_stream_changed" -> {
+                val change = runCatching { event.decodeData(EventChatLiveStreamChanged.serializer()) }.getOrNull()
+                    ?: return null
+                val id = change.chatId.toLongOrNull()?.takeUnless { it == 0L } ?: return null
+                val time = change.updateTime.toLongOrNull()?.takeIf { it >= 0L } ?: return null
+                if (change.active != (time > 0) || change.generation.toULongOrNull() == null) return null
+                return SdkSignal.LiveStreamChanged(change.generation, id, time)
+            }
             "state.changed" -> return data?.int("state")?.let(SdkSignal::State)
             "events.lost" -> return SdkSignal.Lost
+            "call.peer_media_changed" -> {
+                val media = runCatching { event.decodeData(EventCallPeerMediaChanged.serializer()) }.getOrNull() ?: return null
+                if (media.conversationId.isBlank()) return null
+                return SdkSignal.Call(CallEvent.MediaChanged(media.conversationId, PeerMedia(media.video, media.screenSharing)))
+            }
             "auth.session_ended" -> return SdkSignal.Expired
             "auth.request_rejected" ->
                 return SdkSignal.Expired.takeIf { data?.get("login_token_invalid")?.jsonPrimitive?.booleanOrNull == true }

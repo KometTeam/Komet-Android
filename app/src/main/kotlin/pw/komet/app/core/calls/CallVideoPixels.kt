@@ -1,6 +1,8 @@
 package pw.komet.app.core.calls
 
 import java.nio.ByteBuffer
+import kolibri.sdk.VideoBufferTooSmall
+import kolibri.sdk.VideoFrameInfo
 import kotlin.math.roundToInt
 
 internal data class VideoSize(val width: Int, val height: Int) {
@@ -91,11 +93,24 @@ internal class PeerPixels(val width: Int, val height: Int) {
     }
 }
 
-internal class PeerVideoPresence {
-    private var lastFrame = -1L
+internal class PeerFrameBuffer(private val readInto: (ByteArray) -> VideoFrameInfo?) {
+    var pixels = ByteArray(640 * 360 * 3 / 2)
+        private set
 
-    fun visible(now: Long, received: Boolean): Boolean {
-        if (received) lastFrame = now
-        return lastFrame >= 0L && now - lastFrame < 2_000L
+    fun read(): VideoFrameInfo? {
+        while (true) {
+            try {
+                val frame = readInto(pixels) ?: return null
+                val width = frame.width
+                val height = frame.height
+                check(width in 1..4096 && height in 1..4096)
+                val chroma = ((width + 1) / 2) * ((height + 1) / 2)
+                check(frame.byteCount == width * height + 2 * chroma && frame.byteCount <= pixels.size)
+                return frame
+            } catch (e: VideoBufferTooSmall) {
+                if (e.requiredBytes <= pixels.size || e.requiredBytes > 4096 * 4096 * 3 / 2) throw e
+                pixels = ByteArray(e.requiredBytes)
+            }
+        }
     }
 }

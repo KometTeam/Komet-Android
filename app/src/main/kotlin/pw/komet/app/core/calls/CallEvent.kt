@@ -22,6 +22,8 @@ sealed interface CallEvent {
 
     data class PeerMuted(override val conversationId: String, val muted: Boolean) : CallEvent
 
+    data class MediaChanged(override val conversationId: String, val media: PeerMedia) : CallEvent
+
     data class Quality(override val conversationId: String, val stats: CallStats) : CallEvent
 
     companion object {
@@ -47,6 +49,10 @@ sealed interface CallEvent {
 
         internal fun JsonObject.text(name: String) = get(name)?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }
     }
+}
+
+data class PeerMedia(val camera: Boolean, val screenSharing: Boolean) {
+    val enabled: Boolean get() = camera || screenSharing
 }
 
 /** How the network treats the call over the last couple of seconds (`call.network_quality`). */

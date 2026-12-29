@@ -71,7 +71,10 @@ fun CallInfoSheet(state: CallState, onDismiss: () -> Unit) {
             }
             if (state.phase == CallPhase.Active && state.group == null) {
                 InfoRow(stringResource(R.string.call_info_peer_mic), stringResource(if (state.peerMuted) R.string.call_mic_value_off else R.string.call_mic_value_on))
-                InfoRow(stringResource(R.string.call_info_peer_camera), stringResource(if (state.peerVideo) R.string.call_camera_value_on else R.string.call_camera_value_off))
+                state.peerMedia?.let { media ->
+                    InfoRow(stringResource(R.string.call_info_peer_camera), stringResource(if (media.camera) R.string.call_camera_value_on else R.string.call_camera_value_off))
+                    InfoRow(stringResource(R.string.call_info_peer_screen), stringResource(if (media.screenSharing) R.string.call_camera_value_on else R.string.call_camera_value_off))
+                }
             }
             state.country?.let { InfoRow(stringResource(R.string.call_info_country), Locale("", it).displayCountry.ifBlank { it }) }
             state.inContacts?.let { InfoRow(stringResource(R.string.call_info_in_contacts), stringResource(if (it) R.string.call_value_yes else R.string.call_value_no)) }

@@ -1,97 +1,135 @@
 package pw.komet.app.data.chats
 
-import android.os.SystemClock
-import kolibri.sdk.LiveStream
-import kotlinx.coroutines.currentCoroutineContext
+import kolibri.sdk.Chat
+import kolibri.sdk.ChatListSnapshot
+import kolibri.sdk.ChatPage
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
+import pw.komet.app.backend.ApiException
+import pw.komet.app.backend.sdk.SdkSignal
 
 internal class LiveStreamRepository(
-    private val clock: () -> Long = SystemClock::elapsedRealtime,
-    private val fetch: suspend (LongArray) -> List<LiveStream>,
+    private val currentList: suspend () -> ChatListSnapshot,
+    private val fetch: suspend (Long) -> Chat,
 ) {
-    private data class Status(val updateTime: Long, val liveUntil: Long)
+    private class Sync(val generation: String?, val loginIds: Set<Long> = emptySet())
+
+    private data class State(
+        val sync: Sync = Sync(null),
+        val markers: Map<Long, Long> = emptyMap(),
+        val confirmed: Set<Long> = emptySet(),
+    )
 
     private val viewers = MutableStateFlow<Map<Any, Long>>(emptyMap())
-    private val statuses = MutableStateFlow<Map<Long, Status>>(emptyMap())
+    private val state = MutableStateFlow(State())
 
-    fun isLive(chatId: Long): Flow<Boolean> = channelFlow {
+    fun isLive(chatId: Long): Flow<Boolean> = flow {
         if (chatId == 0L) {
-            send(false)
-            return@channelFlow
+            emit(false)
+            return@flow
         }
         val viewer = Any()
         viewers.update { it + (viewer to chatId) }
         try {
-            statuses.map { it[chatId]?.liveUntil ?: 0L }.distinctUntilChanged().collectLatest { until ->
-                val remaining = until - clock()
-                if (remaining > 0) {
-                    send(true)
-                    delay(remaining)
-                }
-                send(false)
-            }
+            emitAll(state.map { (it.markers[chatId] ?: 0L) > 0L })
         } finally {
             viewers.update { it - viewer }
         }
     }.distinctUntilChanged()
 
+    fun applyLogin(generation: String, page: ChatPage) {
+        val login = markers(page)
+        val sync = Sync(generation, login.keys)
+        state.update { State(sync, it.markers + login) }
+    }
+
+    fun applyPage(page: ChatPage) {
+        val rows = markers(page)
+        if (rows.isNotEmpty()) confirm(state.value.sync, rows)
+    }
+
+    fun onSignal(signal: SdkSignal) {
+        when (signal) {
+            SdkSignal.Lost -> state.update { State(Sync(it.sync.generation), it.markers) }
+            is SdkSignal.LiveStreamChanged -> state.update {
+                if (it.sync.generation != null && signal.generation != it.sync.generation) it
+                else it.copy(
+                    markers = it.markers + (signal.chatId to signal.updateTime),
+                    confirmed = it.confirmed + signal.chatId,
+                )
+            }
+            else -> Unit
+        }
+    }
+
     suspend fun follow(authorized: StateFlow<Boolean>) {
-        authorized.collectLatest { ready ->
-            if (!ready) return@collectLatest
-            val nextCheck = mutableMapOf<Long, Long>()
-            while (true) {
-                val visible = viewers.first { it.isNotEmpty() }
-                val wait = visible.values.minOf { nextCheck[it] ?: 0L } - clock()
-                if (wait > 0L) {
-                    withTimeoutOrNull(wait) { viewers.first { it != visible } }
+        combine(authorized, state) { ready, value -> value.sync.takeIf { ready } }
+            .distinctUntilChanged()
+            .collectLatest { sync ->
+                if (sync == null) return@collectLatest
+                val current = try {
+                    currentList()
+                } catch (_: ApiException) {
+                    null
+                }
+                val rows = current?.takeIf { sync.generation == null || it.generation == sync.generation }
+                    ?.items.orEmpty().mapNotNull { marker(it.id, it.liveStreamUpdateTime) }.toMap()
+                confirm(sync, rows, sync.loginIds)
+                resolveMissing(sync)
+            }
+    }
+
+    private suspend fun resolveMissing(sync: Sync) {
+        val attempted = mutableSetOf<Long>()
+        fun missing(id: Long) = id !in attempted && id !in state.value.confirmed
+        while (state.value.sync === sync) {
+            viewers.first { it.values.any(::missing) }
+            delay(VISIBILITY_DELAY_MILLIS)
+            for (id in viewers.value.values.toSet()) {
+                if (state.value.sync !== sync) return
+                if (!missing(id) || id !in viewers.value.values) continue
+                attempted.add(id)
+                val chat = try {
+                    fetch(id)
+                } catch (_: ApiException) {
                     continue
                 }
-                delay(BATCH_MILLIS)
-                val now = clock()
-                val due = viewers.value.values.filterTo(mutableSetOf()) { (nextCheck[it] ?: 0L) <= now }
-                if (due.isEmpty()) continue
-                val rows = try {
-                    fetch(due.toLongArray())
-                } catch (_: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    emptyList()
-                }
-                val received = clock()
-                due.forEach { nextCheck[it] = received + REFRESH_MILLIS }
-                if (rows.isNotEmpty()) apply(rows, due, received)
+                val row = marker(chat.id, chat.liveStreamUpdateTime) ?: continue
+                if (row.first == id) confirm(sync, mapOf(row))
             }
         }
     }
 
-    private fun apply(rows: List<LiveStream>, requested: Set<Long>, received: Long) {
-        val updated = statuses.value.toMutableMap()
-        for (row in rows) {
-            val id = row.chatId.toLongOrNull() ?: continue
-            val time = row.updateTime.toLongOrNull() ?: continue
-            if (id !in requested || time < (updated[id]?.updateTime ?: Long.MIN_VALUE)) continue
-            val flag = row.media.video?.get("live") as? JsonPrimitive ?: continue
-            val live = flag.takeUnless { it.isString }?.booleanOrNull ?: continue
-            updated[id] = Status(time, if (live) received + STALE_MILLIS else 0L)
+    private fun confirm(sync: Sync, rows: Map<Long, Long>, loginIds: Set<Long> = emptySet()) {
+        state.update {
+            if (it.sync !== sync) it
+            else it.copy(
+                markers = it.markers + rows.filterKeys { id -> id !in it.confirmed },
+                confirmed = it.confirmed + rows.keys + loginIds,
+            )
         }
-        statuses.value = updated
+    }
+
+    private fun markers(page: ChatPage) =
+        page.items.mapNotNull { marker(it.id, it.liveStreamUpdateTime) }.toMap()
+
+    private fun marker(id: String, time: String?): Pair<Long, Long>? {
+        val chatId = id.toLongOrNull()?.takeUnless { it == 0L } ?: return null
+        val value = time?.toLongOrNull()?.takeIf { it >= 0L } ?: return null
+        return chatId to value
     }
 
     private companion object {
-        const val BATCH_MILLIS = 500L
-        const val REFRESH_MILLIS = 60_000L
-        const val STALE_MILLIS = 3 * REFRESH_MILLIS
+        const val VISIBILITY_DELAY_MILLIS = 500L
     }
 }

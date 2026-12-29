@@ -53,7 +53,7 @@ data class GroupCall(
                 network = network.filterKeys { it in devices },
             )
         }
-        is GroupEvent.Speakers -> copy(speaking = event.active, dominant = event.dominant)
+        is GroupEvent.Speakers -> copy(speaking = event.active, dominant = event.dominant?.takeIf { it in event.active })
         is GroupEvent.Network -> copy(network = event.participants)
     }
 }

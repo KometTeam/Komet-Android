@@ -55,6 +55,7 @@ import pw.komet.app.data.media.PickedMediaStore
 import android.content.Context
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -118,18 +119,21 @@ class AccountSession(
     val twoFactor = TwoFactorRepository(SdkTwoFactor(sdk))
     val privacy = PrivacyRepository(accountId, database, source = SdkUserSettings(sdk))
     val calls = CallRepository(scope, accountId, contacts, source = SdkCallSource(sdk))
+    internal val liveStreams = LiveStreamRepository(
+        currentList = { sdk.run { chatsCurrentList() } },
+        fetch = { id -> sdk.run { chatsGet(id) } },
+    )
     val chats = ChatRepository(
         scope,
         accountId,
         contacts,
         database,
-        source = SdkChatSource(sdk),
+        source = SdkChatSource(sdk, liveStreams::applyPage),
         readMarks = SdkReadMarks(sdk),
         outbox = this::outbox,
     )
     val members = ChatMembersRepository(contacts, source = SdkChatMembers(sdk))
     val botInfo = BotInfoRepository(SdkBotInfoSource(sdk))
-    internal val liveStreams = LiveStreamRepository { ids -> sdk.run { chatsLiveStreams(ids) }.items }
     val scheduled = ScheduledRepository(SdkScheduledSource(sdk))
     val comments = CommentRepository(scope, SdkComments(sdk, context))
     val drafts = DraftRepository(scope, accountId, database)
@@ -190,6 +194,7 @@ class AccountSession(
         stickers.observePushes()
         stories.observePushes()
         transcriptions.observePushes()
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { SdkRuntime.signals.collect { liveStreams.onSignal(it) } }
         scope.launch { liveStreams.follow(Api.authorized) }
         scope.launch { historyCatchUp.follow(Api.authorized, chats.historyHeads) }
         outbox.start()

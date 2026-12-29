@@ -14,6 +14,27 @@ import pw.komet.app.backend.protocol.ServerPush
 
 class SdkEventsTest {
     @Test
+    fun liveStreamEventsCarryAnExactMarkerIncludingAnExplicitStop() {
+        val events = SdkEvents()
+        fun change(time: String?, active: Boolean, id: String = "-5") =
+            events.read(KolibriEvent("chat.live_stream_changed", "3", buildJsonObject {
+                put("generation", "2")
+                put("chat_id", id)
+                if (time != null) put("update_time", time)
+                put("active", active)
+            }))
+
+        assertEquals(SdkSignal.LiveStreamChanged("2", -5, 9_007_199_254_740_993L), change("9007199254740993", true))
+        assertEquals(SdkSignal.LiveStreamChanged("2", -5, 0), change("0", false))
+        assertNull(change(null, false))
+        assertNull(change("-1", false))
+        assertNull(change("0", true))
+        assertNull(change("1", false))
+        assertNull(change("1", true, id = "0"))
+        assertNull(change("1", true, id = "bad"))
+    }
+
+    @Test
     fun onePacketIsPushedOnceThoughItComesAsTwoEvents() {
         val events = SdkEvents()
 

@@ -61,7 +61,9 @@ object CallNotifications {
             .setSilent(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(screen(context, answer = false))
-            .setStyle(NotificationCompat.CallStyle.forOngoingCall(person(name), action(context, ACTION_HANG_UP)).setIsVideo(state?.videoRoute == true))
+        if (state?.live == true) {
+            builder.setStyle(NotificationCompat.CallStyle.forOngoingCall(person(name), action(context, ACTION_HANG_UP)).setIsVideo(state.videoRoute))
+        }
         if (text != null) builder.setContentText(text)
         state?.connectedAt?.let { connected ->
             builder.setUsesChronometer(true).setShowWhen(true)
@@ -71,6 +73,7 @@ object CallNotifications {
     }
 
     fun updateOngoing(context: Context, state: CallState, name: String) {
+        if (!state.live) return
         runCatching { NotificationManagerCompat.from(context).notify(ONGOING_ID, ongoing(context, state, name)) }
     }
 

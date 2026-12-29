@@ -1,5 +1,6 @@
 package pw.komet.app.data.chats
 
+import kolibri.sdk.ChatPage
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -37,7 +38,7 @@ interface ChatSource {
 }
 
 /** The same through the SDK, each row read from its raw answer. */
-class SdkChatSource(private val sdk: SdkCalls) : ChatSource {
+class SdkChatSource(private val sdk: SdkCalls, private val onPage: (ChatPage) -> Unit = {}) : ChatSource {
     override suspend fun setPinVisible(chatId: Long, visible: Boolean): Boolean =
         sdk.run { messagesSetPinVisibility(chatId, if (visible) 1 else 0) }.visible
 
@@ -72,6 +73,7 @@ class SdkChatSource(private val sdk: SdkCalls) : ChatSource {
 
     override suspend fun page(marker: Long, count: Int): ChatsListResponse {
         val page = sdk.run { chatsList(marker, count) }
+        onPage(page)
         return ChatsListResponse(chats = SdkLogin.chatPayloads(page), marker = page.nextMarker ?: 0L)
     }
 

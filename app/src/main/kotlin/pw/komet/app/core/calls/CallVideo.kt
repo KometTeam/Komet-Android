@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
-import android.os.SystemClock
 import android.util.Size
 import android.view.Display
 import androidx.camera.core.CameraSelector
@@ -22,7 +21,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Observer
 import kolibri.sdk.CallAudio
-import kolibri.sdk.VideoFrame
+import kolibri.sdk.CallAudioEnded
+import kolibri.sdk.VideoFrameInfo
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -35,18 +35,17 @@ import kotlinx.coroutines.withContext
 
 class CallVideo internal constructor(private val sdk: CallAudio) {
     private val reader = Mutex()
+    private val frames by lazy { PeerFrameBuffer { sdk.readVideoInto(it, timeoutMs = 150) } }
     private val publisher = Mutex()
     private val analysis = Dispatchers.Default.limitedParallelism(1)
 
     internal suspend fun receive(
         size: () -> VideoSize?,
-        draw: (VideoFrame) -> Unit,
+        draw: (VideoFrameInfo, ByteArray) -> Boolean,
         visible: (Boolean) -> Unit,
     ) = reader.withLock {
         withContext(Dispatchers.IO) {
             var requested: VideoSize? = null
-            val presence = PeerVideoPresence()
-            var shown = false
             try {
                 while (isActive) {
                     val view = size()
@@ -58,17 +57,14 @@ class CallVideo internal constructor(private val sdk: CallAudio) {
                         sdk.requestVideo(view.width, view.height)
                         requested = view
                     }
-                    val frame = sdk.readVideo(timeoutMs = 150)
+                    val frame = frames.read() ?: continue
                     if (!isActive) break
-                    if (frame != null) draw(frame)
-                    val showing = presence.visible(SystemClock.elapsedRealtime(), frame != null)
-                    if (showing != shown) {
-                        shown = showing
-                        visible(showing)
-                    }
+                    if (draw(frame, frames.pixels)) visible(true)
                 }
+            } catch (_: CallAudioEnded) {
+                return@withContext
             } finally {
-                if (shown) visible(false)
+                visible(false)
                 if (requested != null) runCatching { sdk.stopVideo() }
             }
         }

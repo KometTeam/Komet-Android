@@ -128,7 +128,7 @@ object CallManager {
 
     fun flipCamera(key: Long) = controller.flipCamera(key)
 
-    fun setPeerVideo(key: Long, visible: Boolean) = controller.setPeerVideo(key, visible)
+    fun setPeerFrame(key: Long, visible: Boolean) = controller.setPeerFrame(key, visible)
 
     fun openScreen(context: Context) {
         context.startActivity(

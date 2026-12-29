@@ -16,9 +16,12 @@ import pw.komet.app.backend.protocol.ChatPayload
 import pw.komet.app.backend.protocol.ProtocolJson
 import pw.komet.app.backend.protocol.ServerPush
 import pw.komet.app.core.calls.CallDevice
+import pw.komet.app.core.calls.CallEvent
+import pw.komet.app.core.calls.GroupCall
 import pw.komet.app.core.calls.GroupEvent
 import pw.komet.app.core.calls.GroupParticipant
 import pw.komet.app.core.calls.ParticipantNetwork
+import pw.komet.app.core.calls.PeerMedia
 import pw.komet.app.data.chats.ChatGroupCall
 import pw.komet.app.data.chats.ChatListParser
 
@@ -33,6 +36,33 @@ class SdkGroupCallsTest {
 
     private fun call(kind: String, data: String) =
         (signal("call.$kind", """"conversation_id":"room",$data""") as? SdkSignal.Call)?.event
+
+    @Test
+    fun personalCameraAndScreenAreIndependentAndMissingDataIsNotAnOffSignal() {
+        for (camera in listOf(false, true)) for (screen in listOf(false, true)) {
+            assertEquals(
+                CallEvent.MediaChanged("room", PeerMedia(camera, screen)),
+                call("peer_media_changed", """"video":$camera,"screen_sharing":$screen"""),
+            )
+        }
+        assertNull(call("peer_media_changed", """"video":false"""))
+        assertNull(signal("call.peer_media_changed", """"conversation_id":"","video":true,"screen_sharing":false"""))
+    }
+
+    @Test
+    fun audioOnlyActivityMarksTheRightDeviceAndSilenceClearsAStickyDominantSpeaker() {
+        val tablet = identity.replace("\"device_idx\":2", "\"device_idx\":3")
+        val roster = call("participants_changed", """"participants":[{$identity},{$tablet}]""") as GroupEvent
+        val activity = call("speakers_changed", """"active":[{$tablet}],"dominant":{$tablet}""") as GroupEvent
+        val speaking = GroupCall("Room").apply(roster).apply(activity)
+        assertEquals(setOf(device.copy(index = 3)), speaking.speaking)
+        assertEquals(device.copy(index = 3), speaking.dominant)
+        assertEquals(speaking, speaking.apply(activity))
+        val silence = call("speakers_changed", """"active":[],"dominant":{$tablet}""") as GroupEvent
+        val quiet = speaking.apply(silence)
+        assertTrue(quiet.speaking.isEmpty())
+        assertNull(quiet.dominant)
+    }
 
     @Test
     fun sdkRosterSpeakingAndNetworkReferToTheSameDevice() {

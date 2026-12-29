@@ -69,11 +69,13 @@ data class CallState(
     val inContacts: Boolean? = null,
     val cameraOn: Boolean = false,
     val frontCamera: Boolean = true,
-    val peerVideo: Boolean = false,
+    val peerMedia: PeerMedia? = null,
+    val peerFrame: Boolean = false,
     val group: GroupCall? = null,
 ) {
     val live: Boolean get() = phase != CallPhase.Ended
     val quality: CallQuality? get() = stats?.quality
+    val peerVideo: Boolean get() = peerMedia?.enabled ?: peerFrame
     val showingVideo: Boolean get() = cameraOn || peerVideo
     val videoRoute: Boolean get() = showingVideo || (video && phase != CallPhase.Active && live)
 }
@@ -114,13 +116,13 @@ class CallController(
                 end(key, CallEnd.Failed)
                 return@launch
             }
-            entered(key, id, opened)
+            started(key, id, opened)
         }
         return true
     }
 
     @Synchronized
-    private fun entered(key: Long, id: String, opened: CallStream) {
+    private fun started(key: Long, id: String, opened: CallStream) {
         val current = _state.value
         if (current?.key != key || !current.live) {
             if (current?.live != true || current.conversationId != id) {
@@ -132,9 +134,12 @@ class CallController(
         earlyEvents.clear()
         val ended = waiting.filterIsInstance<CallEvent.Ended>().firstOrNull()
         if (ended != null) return end(key, endOf(current, ended.reason))
-        update(key) { connected(it.copy(conversationId = id)) }
+        update(key) {
+            if (it.group != null) connected(it.copy(conversationId = id))
+            else it.copy(conversationId = id, phase = CallPhase.Ringing)
+        }
         waiting.forEach(::onEvent)
-        media.start(opened)
+        if (current.group != null) media.start(opened)
     }
 
     @Synchronized
@@ -152,7 +157,7 @@ class CallController(
                 end(key, if (failure is CallRestricted) CallEnd.Restricted else CallEnd.Failed)
                 return@launch
             }
-            update(key) { if (it.phase == CallPhase.Requesting) it.copy(conversationId = id, phase = CallPhase.Ringing) else it }
+            started(key, id, opened)
         }
         return true
     }
@@ -218,8 +223,8 @@ class CallController(
         if (it.cameraOn) it.copy(frontCamera = !it.frontCamera) else it
     }
 
-    fun setPeerVideo(key: Long, visible: Boolean) = update(key) {
-        if (it.group == null && it.phase == CallPhase.Active) it.copy(peerVideo = visible) else it
+    fun setPeerFrame(key: Long, visible: Boolean) = update(key) {
+        if (it.group == null && it.phase == CallPhase.Active && it.peerMedia?.enabled != false) it.copy(peerFrame = visible) else it
     }
 
     @Synchronized
@@ -246,7 +251,7 @@ class CallController(
             return
         }
         if (current == null || !current.live) return
-        if (current.group != null && current.conversationId == null) {
+        if (current.conversationId == null) {
             earlyEvents[event.conversationId to event.javaClass] = event
             if (earlyEvents.size > 24) earlyEvents.remove(earlyEvents.keys.first())
             return
@@ -260,6 +265,9 @@ class CallController(
             }
             is CallEvent.Ended -> end(current.key, endOf(current, event.reason))
             is CallEvent.PeerMuted -> update(current.key) { it.copy(peerMuted = event.muted) }
+            is CallEvent.MediaChanged -> if (current.group == null && current.phase != CallPhase.Incoming) {
+                update(current.key) { it.copy(peerMedia = event.media, peerFrame = it.peerFrame && event.media.enabled) }
+            }
             is CallEvent.Quality -> update(current.key) { it.copy(stats = event.stats) }
             is CallEvent.Incoming -> Unit
         }
@@ -281,7 +289,7 @@ class CallController(
         media.stop()
         val closing = stream
         stream = null
-        update(key) { it.copy(phase = CallPhase.Ended, end = reason, cameraOn = false, peerVideo = false) }
+        update(key) { it.copy(phase = CallPhase.Ended, end = reason, cameraOn = false, peerMedia = null, peerFrame = false) }
         if (closing != null) scope.launch { runCatching { closing.close() } }
         clearing = scope.launch {
             delay(if (reason == CallEnd.Restricted) lingerMillis * RESTRICTED_LINGER_FACTOR else lingerMillis)

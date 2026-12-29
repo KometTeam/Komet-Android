@@ -1,11 +1,14 @@
 package pw.komet.app.core.calls
 
 import java.nio.ByteBuffer
+import kolibri.sdk.VideoBufferTooSmall
+import kolibri.sdk.VideoFrameInfo
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class CallVideoPixelsTest {
@@ -66,14 +69,32 @@ class CallVideoPixelsTest {
     }
 
     @Test
-    fun aPeerAppearsOnTheFirstFrameAndExpiresOnlyAfterASustainedGap() {
-        val presence = PeerVideoPresence()
-        assertFalse(presence.visible(100, false))
-        assertTrue(presence.visible(200, true))
-        assertTrue(presence.visible(1_500, false))
-        assertTrue(presence.visible(2_000, true))
-        assertTrue(presence.visible(3_999, false))
-        assertFalse(presence.visible(4_000, false))
-        assertTrue(presence.visible(4_100, true))
+    fun aShortFrameCannotDisplayLeftoverPixelsFromThePreviousRead() {
+        val buffer = PeerFrameBuffer { VideoFrameInfo(16, 3, 3, 0, 0L, null) }
+        assertThrows(IllegalStateException::class.java) { buffer.read() }
+    }
+
+    @Test
+    fun aLargerFrameIsRetriedAndItsBufferReusedAfterTimeoutAndResize() {
+        val hd = VideoFrameInfo(1280 * 720 * 3 / 2, 1280, 720, 90, 1L, null)
+        val small = VideoFrameInfo(17, 3, 3, 0, 2L, null)
+        val reads = mutableListOf<ByteArray>()
+        val buffer = PeerFrameBuffer { pixels ->
+            reads += pixels
+            when (reads.size) {
+                1 -> throw VideoBufferTooSmall(hd.byteCount)
+                2 -> hd
+                3 -> null
+                else -> small
+            }
+        }
+        assertSame(hd, buffer.read())
+        assertEquals(hd.byteCount, buffer.pixels.size)
+        assertNotSame(reads[0], reads[1])
+        assertNull(buffer.read())
+        assertSame(small, buffer.read())
+        assertSame(reads[1], reads[2])
+        assertSame(reads[2], reads[3])
+        assertSame(reads[3], buffer.pixels)
     }
 }

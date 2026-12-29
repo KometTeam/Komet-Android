@@ -149,7 +149,7 @@ object SessionManager {
                 SdkRuntime.signals.collect { signal ->
                     when (signal) {
                         SdkSignal.Expired -> expireOnSdk(context)
-                        SdkSignal.Lost -> if (Api.authorized.value) applySdkLogin(accountId)
+                        SdkSignal.Lost -> if (Api.authorized.value) applySdkLogin(accountId, replay = true)
                         else -> Unit
                     }
                 }
@@ -165,11 +165,12 @@ object SessionManager {
         }
     }
 
-    private suspend fun applySdkLogin(accountId: Long) {
+    private suspend fun applySdkLogin(accountId: Long, replay: Boolean = false) {
         val session = (account ?: restoring)?.takeIf { it.accountId == accountId } ?: return
         surviving("login snapshot") {
             val snapshot = SdkRuntime.calls.run { clientLoginSnapshot() }
             val chats = SdkRuntime.calls.run { chatsFromLogin() }
+            if (!replay) session.liveStreams.applyLogin(snapshot.generation, chats)
             session.applyLogin(SdkLogin.response(snapshot, chats))
         }
     }

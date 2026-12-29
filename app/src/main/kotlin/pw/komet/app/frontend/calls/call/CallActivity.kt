@@ -168,7 +168,11 @@ class CallActivity : ComponentActivity() {
             },
             onFlip = if (canFlip) ({ CallManager.flipCamera(state.key) }) else null,
             preview = preview,
-            peerVideo = { if (video != null) PeerVideo(video, state.key, state.peerVideo) },
+            peerVideo = {
+                if (video != null && state.peerMedia?.enabled != false) {
+                    PeerVideo(video, state.key, state.peerFrame, state.peerMedia?.screenSharing == true)
+                }
+            },
         )
     }
 

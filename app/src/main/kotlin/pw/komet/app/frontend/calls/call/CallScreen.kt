@@ -147,6 +147,7 @@ fun CallScreen(
                     avatarUrl = avatarUrl,
                     camera = state.cameraOn,
                     peerVideo = state.peerVideo,
+                    peerFrame = state.peerFrame,
                     preview = preview,
                     swapped = swapped && state.cameraOn,
                     onSwap = { swapped = !swapped },
@@ -239,7 +240,14 @@ internal fun TopRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(elapsed(state.connectedAt), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                val duration = elapsed(state.connectedAt)
+                Text(
+                    if (state.peerMedia?.screenSharing == true) stringResource(R.string.call_screen_elapsed, duration) else duration,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             if (state.peerMuted) {
                 val muted = stringResource(R.string.call_peer_mic_off)
