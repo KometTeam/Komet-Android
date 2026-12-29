@@ -57,6 +57,7 @@ import kotlinx.coroutines.withContext
 import pw.komet.app.R
 import pw.komet.app.data.calls.CallStatus
 import pw.komet.app.frontend.LocalAccountSession
+import pw.komet.app.frontend.calls.call.CreateCallLink
 import pw.komet.app.frontend.calls.call.rememberCallsReachable
 import pw.komet.app.frontend.calls.call.rememberStartCall
 import pw.komet.app.frontend.contacts.ContactAvatar
@@ -117,22 +118,7 @@ fun CallsScreen(bottomContentPadding: Dp, onBack: (() -> Unit)? = null) {
                 }
             }
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { showNotification(notPorted) }
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SymbolIcon(Symbols.link, color = cs.primary, size = 24.dp)
-            Spacer(Modifier.width(16.dp))
-            Text(
-                text = stringResource(R.string.calls_create_group_call),
-                color = cs.primary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.W500,
-            )
-        }
+        if (startCall != null) CreateCallLink(enabled = reachable)
         Row(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -281,7 +267,7 @@ private fun CallItem(
         modifier = modifier
             .fillMaxWidth()
             .combinedClickable(
-                onClick = { if (callEnabled) onCallBack() else menuOpen = true },
+                onClick = { if (callEnabled && !isGroup) onCallBack() else menuOpen = true },
                 onLongClickLabel = stringResource(R.string.attach_sheet_more_actions),
                 onLongClick = { menuOpen = true },
                 hapticFeedbackEnabled = Haptics.enabled,

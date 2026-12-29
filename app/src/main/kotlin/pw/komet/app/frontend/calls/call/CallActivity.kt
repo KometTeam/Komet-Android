@@ -76,14 +76,19 @@ class CallActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        CallManager.screenInFront(true)
+    }
+
+    override fun onPause() {
+        CallManager.screenInFront(false)
+        super.onPause()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)
-    }
-
-    override fun onStop() {
-        if (!isChangingConfigurations) CallManager.state.value?.let { CallManager.setCamera(it.key, false) }
-        super.onStop()
     }
 
     private fun handle(intent: Intent?) {
@@ -103,13 +108,16 @@ class CallActivity : ComponentActivity() {
     @Composable
     private fun Content(state: CallState) {
         val account = (SessionManager.phase.collectAsState().value as? SessionPhase.SignedIn)?.account
+        if (state.group != null) {
+            GroupCallScreen(state, state.group, account, onMinimize = ::finish)
+            return
+        }
         val revision = account?.contacts?.revision?.collectAsState()?.value
         val contact = remember(state.peerId, revision, account) { account?.contacts?.get(state.peerId) }
         val route by CallManager.router.route.collectAsStateWithLifecycle()
         val routes by CallManager.router.available.collectAsStateWithLifecycle()
         val notify = LocalShowNotification.current
         val video = remember(state.phase) { CallManager.videoFor(state.key) }
-        var front by rememberSaveable { mutableStateOf(true) }
         var preview by remember { mutableStateOf<SurfaceRequest?>(null) }
         var canFlip by remember { mutableStateOf(false) }
         var waiting by rememberSaveable { mutableLongStateOf(0L) }
@@ -119,12 +127,12 @@ class CallActivity : ComponentActivity() {
             }
             waiting = 0L
         }
-        LaunchedEffect(video, state.cameraOn, front) {
+        LaunchedEffect(video, state.cameraOn, state.frontCamera) {
             if (video == null || !state.cameraOn) return@LaunchedEffect
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                if (CallManager.state.value?.cameraOn != true) return@repeatOnLifecycle
+                if (CallManager.videoFor(state.key) !== video || CallManager.state.value?.cameraOn != true) return@repeatOnLifecycle
                 try {
-                    video.capture(this@CallActivity, this@CallActivity, window.decorView.display, front) { request, both ->
+                    video.capture(this@CallActivity, this@CallActivity, window.decorView.display, state.frontCamera) { request, both ->
                         preview = request
                         canFlip = both
                     }
@@ -158,7 +166,7 @@ class CallActivity : ComponentActivity() {
                     camera.launch(Manifest.permission.CAMERA)
                 }
             },
-            onFlip = if (canFlip) ({ front = !front }) else null,
+            onFlip = if (canFlip) ({ CallManager.flipCamera(state.key) }) else null,
             preview = preview,
             peerVideo = { if (video != null) PeerVideo(video, state.key, state.peerVideo) },
         )

@@ -762,4 +762,15 @@
     <string name="group_invites_load_failed">Couldn’t load invite links</string>
     <string name="group_invites_unconfirmed">Couldn’t confirm the change. Check the list before trying again.</string>
     <string name="channel_live_badge">LIVE</string>
+    <string name="call_link_create">Create call link</string>
+    <string name="call_link_title">Call link</string>
+    <string name="call_link_hint">Anyone with this link can join the call.</string>
+    <string name="call_link_join_prompt">Join the call?</string>
+    <string name="call_link_qr_hint">Scan this code to join the call.</string>
+    <string name="call_link_copy_failed">Couldn’t copy the call link</string>
+    <string name="group_calls_unsupported">Calls aren’t supported on this device</string>
+    <string name="group_call_leave">Leave call</string>
+    <string name="group_call_speaking">Speaking</string>
+    <string name="group_call_invite_failed">Couldn’t get the call link</string>
+    <string name="group_call_return">Return to call</string>
 </resources>

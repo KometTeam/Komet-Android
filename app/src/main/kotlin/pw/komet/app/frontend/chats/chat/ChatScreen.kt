@@ -9,6 +9,8 @@ import androidx.compose.animation.core.Animatable
 import android.os.Build
 
 import pw.komet.app.frontend.calls.call.rememberCallsReachable
+import pw.komet.app.frontend.calls.call.CallBar
+import pw.komet.app.frontend.calls.call.rememberChatCall
 import pw.komet.app.frontend.calls.call.rememberStartCall
 import pw.komet.app.backend.sdk.SdkRuntime
 import pw.komet.app.data.chats.ButtonPress
@@ -457,6 +459,12 @@ fun ChatScreen(
     }
 
     val meta = controller.meta
+    val listed by account.chats.chats.collectAsStateWithLifecycle()
+    val archivedChats by account.chats.archivedChats.collectAsStateWithLifecycle()
+    val member by remember(account, chatId) {
+        derivedStateOf { listed.any { it.id == chatId } || archivedChats.any { it.id == chatId } }
+    }
+    val groupCall = rememberChatCall(meta?.takeIf { member && !preview })
     val chatType = meta?.type ?: "DIALOG"
     val peerId = chatId xor account.accountId
     val checkBot = !preview && meta?.type == "DIALOG" && chatId != 0L
@@ -464,6 +472,8 @@ fun ChatScreen(
         if (checkBot && account.contacts.knownBot(peerId) == null) Api.authorized.first { it }
         value = checkBot && account.contacts.isBot(peerId)
     }
+    val callableDialog = !preview && meta?.type == "DIALOG" && !meta.isSavedMessages &&
+        peerId != 0L && peerId != account.accountId && !peerIsBot
     var botStartPressed by remember(chatId) { mutableStateOf(botStart != null) }
     val botStartDue = peerIsBot && !controller.loading && !botStartPressed && controller.messages.isEmpty()
     val greeting = rememberBotInfo(peerId.takeIf { botStartDue && !controller.search.active && joinLink == null })?.startMessage
@@ -943,8 +953,8 @@ fun ChatScreen(
                 controller = controller,
                 sessionState = sessionState,
                 onBack = onBack,
-                onCall = startCall?.let { start -> { controller.meta?.otherId?.let(start) } },
-                onVideoCall = startVideo,
+                onCall = groupCall ?: startCall?.takeIf { callableDialog }?.let { start -> { start(peerId) } },
+                onVideoCall = startVideo?.takeIf { callableDialog }?.let { start -> { start(peerId) } },
                 onSearch = controller.search::open,
                 onScheduled = ::openScheduled,
                 onInfo = ::openInfo,
@@ -952,6 +962,7 @@ fun ChatScreen(
             )
         }
 
+        if (!preview) CallBar(meta?.groupCall, groupCall)
         val pinned by controller.pinned.collectAsStateWithLifecycle()
         if (!controller.search.active && !controller.selecting) {
             pinned?.let { target ->
@@ -1330,9 +1341,6 @@ fun ChatScreen(
         ) {
 
         if (!preview) {
-        val listed by account.chats.chats.collectAsStateWithLifecycle()
-        val archivedChats by account.chats.archivedChats.collectAsStateWithLifecycle()
-        val member = listed.any { it.id == chatId } || archivedChats.any { it.id == chatId }
         val joinable = joinLink != null && !member
         val readOnlyChannel = controller.meta?.type == "CHANNEL" && !account.chats.isAdmin(chatId)
         if (controller.search.active) {
@@ -1921,7 +1929,7 @@ private fun ChatHeaderBar(
     sessionState: SessionState,
     onBack: () -> Unit,
     onCall: (() -> Unit)?,
-    onVideoCall: ((Long) -> Unit)?,
+    onVideoCall: (() -> Unit)?,
     onSearch: () -> Unit,
     onScheduled: () -> Unit,
     onInfo: (ProfileTransitionOrigin?) -> Unit,
@@ -1954,9 +1962,6 @@ private fun ChatHeaderBar(
          */
         var headerWidth by remember { mutableIntStateOf(0) }
         val narrow = headerWidth > 0 && with(LocalDensity.current) { headerWidth.toDp() } < NarrowHeader
-        val videoCall = if (dialogPeerId != null && dialogPeerId != 0L && session.contacts.knownBot(dialogPeerId) != true) {
-            onVideoCall?.let { start -> { start(dialogPeerId) } }
-        } else null
         Row(
             modifier = Modifier.fillMaxWidth().height(56.dp).onSizeChanged { headerWidth = it.width },
             verticalAlignment = Alignment.CenterVertically,
@@ -2075,11 +2080,11 @@ private fun ChatHeaderBar(
                     SymbolIcon(Symbols.schedule, color = cs.onSurface, weight = 500)
                 }
             }
-            if (!narrow && videoCall != null) {
+            if (!narrow && onVideoCall != null) {
                 val label = stringResource(R.string.preview_call_video)
                 val reachable = rememberCallsReachable()
                 IconButton(
-                    onClick = videoCall,
+                    onClick = onVideoCall,
                     enabled = reachable,
                     modifier = Modifier.semantics { contentDescription = label },
                 ) {
@@ -2090,13 +2095,14 @@ private fun ChatHeaderBar(
                     SymbolIcon(Symbols.search, color = cs.onSurface)
                 }
             }
-            if (meta?.type == "DIALOG" && !meta.isSavedMessages && onCall != null) {
+            if (onCall != null) {
                 val reachable = rememberCallsReachable()
-                IconButton(onClick = onCall, enabled = reachable) {
+                val label = stringResource(if (meta?.groupCall != null) R.string.chat_call_join else R.string.contact_profile_action_call)
+                IconButton(onClick = onCall, enabled = reachable, modifier = Modifier.semantics { contentDescription = label }) {
                     SymbolIcon(Symbols.call, color = if (reachable) cs.onSurface else cs.onSurface.copy(alpha = DisabledAlpha))
                 }
             }
-            ChatOverflowMenu(controller, onSearch, if (narrow) videoCall else null)
+            ChatOverflowMenu(controller, onSearch, if (narrow) onVideoCall else null)
         }
     }
 }

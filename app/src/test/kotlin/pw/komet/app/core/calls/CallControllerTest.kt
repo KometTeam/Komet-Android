@@ -36,6 +36,13 @@ class CallControllerTest {
             streams += it
             log += "call $userId"
         }
+        override fun group(target: GroupTarget) = FakeStream().also {
+            streams += it
+            log += when (target) {
+                is GroupTarget.Start -> "start ${target.chatId}"
+                is GroupTarget.Join -> "join ${target.link}"
+            }
+        }
         override fun answer(conversationId: String) = FakeStream().also { streams += it; log += "answer $conversationId" }
         override suspend fun reject(conversationId: String) { log += "reject $conversationId" }
         override suspend fun hangUp(conversationId: String?) { log += "hangUp $conversationId" }
@@ -118,6 +125,130 @@ class CallControllerTest {
         calls.setPeerVideo(second.key, false)
         assertFalse(calls.state.value!!.videoRoute)
         assertTrue(media.running)
+    }
+
+    @Test
+    fun minimizedVideoKeepsItsCameraChoiceAndNeverSharesItWithAGroup() = runTest {
+        val calls = controller()
+        val room = GroupTarget.Start(-42)
+        assertTrue(calls.call(7, video = true))
+        backend.streams.single().started.complete("personal")
+        runCurrent()
+        calls.onEvent(CallEvent.Accepted("personal"))
+        val key = calls.state.value!!.key
+        calls.flipCamera(key)
+        calls.setPeerVideo(key, true)
+        calls.setPeerVideo(key, false)
+        val bar = ongoingCall(calls.state.value, inFront = false)!!
+        assertTrue(bar.video)
+        assertEquals(key, bar.key)
+        assertFalse(calls.group(room, "Team"))
+        calls.setMuted(true)
+        assertNull(ongoingCall(calls.state.value, inFront = true))
+        assertTrue(calls.state.value!!.cameraOn)
+        assertFalse(calls.state.value!!.frontCamera)
+        assertTrue(calls.state.value!!.muted)
+        calls.hangUp()
+        assertTrue(calls.group(room, "Team"))
+        backend.streams.last().started.complete("group")
+        runCurrent()
+        val groupKey = calls.state.value!!.key
+        assertFalse(calls.call(8, video = true))
+        calls.onEvent(CallEvent.Incoming("incoming", 8, video = true))
+        runCurrent()
+        assertEquals("reject incoming", backend.log.last())
+        calls.setCamera(key, true)
+        calls.setCamera(groupKey, true)
+        calls.setPeerVideo(groupKey, true)
+        assertFalse(calls.state.value!!.showingVideo)
+        assertFalse(ongoingCall(calls.state.value, inFront = false)!!.video)
+        assertTrue(media.running)
+    }
+
+    @Test
+    fun aGroupStartsWithoutRingingAndKeepsEarlyRosterUpdatesOnlyForItsConversation() = runTest {
+        val calls = controller()
+        val device = CallDevice("USER", "7", 0)
+        val person = GroupParticipant(device, 7L, false, false, "ACTIVE")
+        val tablet = person.copy(device = device.copy(index = 1))
+        assertTrue(calls.group(GroupTarget.Start(-42), "Team"))
+        assertFalse(calls.call(9))
+        assertFalse(calls.group(GroupTarget.Join("another"), null))
+        assertEquals(CallPhase.Connecting, calls.state.value?.phase)
+        calls.onEvent(CallEvent.Incoming("incoming", 8L, false))
+        calls.onEvent(GroupEvent.Roster("room", listOf(person)))
+        calls.onEvent(GroupEvent.Roster("room", listOf(person, tablet, tablet)))
+        calls.onEvent(GroupEvent.Roster("other", emptyList()))
+        calls.onEvent(CallEvent.Ended("other", "HUNGUP"))
+        backend.streams.single().started.complete("room")
+        runCurrent()
+        assertEquals(listOf("start -42", "reject incoming"), backend.log)
+        assertEquals(CallPhase.Active, calls.state.value?.phase)
+        assertTrue(media.running)
+        assertEquals(listOf(person, tablet), calls.state.value?.group?.participants)
+        calls.onEvent(GroupEvent.Speakers("room", setOf(device), device))
+        calls.onEvent(GroupEvent.Network("room", mapOf(device to ParticipantNetwork(0.1, true, false))))
+        assertTrue(calls.state.value?.group?.network?.get(device)?.bad == true)
+        assertEquals(setOf(device), calls.state.value?.group?.speaking)
+        calls.onEvent(GroupEvent.Roster("room", listOf(tablet.copy(muted = true))))
+        assertTrue(calls.state.value!!.group!!.network.isEmpty())
+        assertTrue(calls.state.value!!.group!!.speaking.isEmpty())
+        assertNull(calls.state.value?.group?.dominant)
+        assertTrue(calls.state.value!!.group!!.participants.single().muted == true)
+        calls.onEvent(GroupEvent.Roster("room", emptyList()))
+        assertTrue(media.running)
+        calls.setMuted(true)
+        assertTrue(backend.streams.single().silenced)
+        assertNull(ongoingCall(calls.state.value, inFront = true))
+        val bar = ongoingCall(calls.state.value, inFront = false)
+        assertEquals("Team", bar?.title)
+        assertEquals(1_000L, bar?.connectedAt)
+        assertTrue(bar?.muted == true)
+        calls.hangUp()
+        runCurrent()
+        assertFalse(media.running)
+        assertEquals("hangUp room", backend.log.last())
+        assertTrue(backend.streams.single().closed)
+        assertNull(ongoingCall(calls.state.value, inFront = false))
+    }
+
+    @Test
+    fun aLinkJoinsAnExistingRoomAndAFailedOrCancelledEntryNeverStartsAudio() = runTest {
+        val calls = controller()
+        val target = GroupTarget.Join("https://max.ru/joincall/token")
+        calls.call(42)
+        assertFalse(calls.group(target, null))
+        assertEquals(42L, ongoingCall(calls.state.value, false)?.peerId)
+        calls.hangUp()
+        assertTrue(calls.group(target, null))
+        backend.streams.last().started.completeExceptionally(IllegalStateException())
+        runCurrent()
+        assertFalse(media.running)
+        assertEquals(CallEnd.Failed, calls.state.value?.end)
+        assertTrue(backend.streams.last().closed)
+        assertTrue(calls.group(target, null))
+        calls.onEvent(CallEvent.Ended("room", "HUNGUP"))
+        backend.streams.last().started.complete("room")
+        runCurrent()
+        assertFalse(media.running)
+        assertEquals(CallEnd.HungUp, calls.state.value?.end)
+        assertTrue(calls.group(target, null))
+        val cancelled = backend.streams.last()
+        val beforeCancel = backend.log.toList()
+        calls.hangUp()
+        cancelled.started.complete("late")
+        runCurrent()
+        assertEquals(beforeCancel, backend.log)
+        assertFalse(media.running)
+        assertTrue(cancelled.closed)
+        assertTrue(calls.group(target, null))
+        assertEquals("join https://max.ru/joincall/token", backend.log.last())
+        backend.streams.last().started.complete("room")
+        runCurrent()
+        assertTrue(media.running)
+        calls.onEvent(CallEvent.Ended("room", "HUNGUP"))
+        assertFalse(media.running)
+        assertEquals(CallEnd.HungUp, calls.state.value?.end)
     }
 
     @Test

@@ -21,6 +21,7 @@ import pw.komet.app.backend.session.SessionManager
 import pw.komet.app.backend.session.SessionPhase
 import pw.komet.app.core.coroutines.AppScope
 import pw.komet.app.core.push.AppVisibility
+import pw.komet.app.data.links.MaxLink
 
 /**
  * The process's one call ([CallController]) and everything around it on Android: the SDK's
@@ -36,6 +37,9 @@ object CallManager {
         private set
     private var proximity: PowerManager.WakeLock? = null
     private val pending = MutableStateFlow<CallState?>(null)
+    private val inFront = MutableStateFlow(false)
+    private val _ongoing = MutableStateFlow<OngoingCall?>(null)
+    val ongoing: StateFlow<OngoingCall?> = _ongoing.asStateFlow()
 
     val state: StateFlow<CallState?> get() = if (::controller.isInitialized) controller.state else pending.asStateFlow()
 
@@ -60,6 +64,9 @@ object CallManager {
             SdkRuntime.signals.collect { signal -> if (signal is SdkSignal.Call) controller.onEvent(signal.event) }
         }
         AppScope.launch {
+            combine(controller.state, inFront, ::ongoingCall).collect { _ongoing.value = it }
+        }
+        AppScope.launch {
             var previous: CallState? = null
             controller.state.collect { now ->
                 react(previous, now)
@@ -81,6 +88,25 @@ object CallManager {
         return true
     }
 
+    fun screenInFront(visible: Boolean) {
+        inFront.value = visible
+    }
+
+    fun group(context: Context, target: GroupTarget, title: String?): Boolean {
+        if (!supported || !controller.group(target, title)) return false
+        if (state.value?.live == true) {
+            router.engage(speaker = true)
+            CallService.start(context)
+        }
+        openScreen(context)
+        return true
+    }
+
+    suspend fun invite(conversationId: String): String? {
+        val result = SdkRuntime.calls.run { callsLinkOf(conversationId) }
+        return MaxLink.callUrl(result.takeIf { it.conversationId == conversationId }?.joinLink)
+    }
+
     fun answer(context: Context) {
         if (state.value?.phase != CallPhase.Incoming) return
         ringer.stop()
@@ -100,6 +126,8 @@ object CallManager {
 
     fun setCamera(key: Long, enabled: Boolean) = controller.setCamera(key, enabled)
 
+    fun flipCamera(key: Long) = controller.flipCamera(key)
+
     fun setPeerVideo(key: Long, visible: Boolean) = controller.setPeerVideo(key, visible)
 
     fun openScreen(context: Context) {
@@ -111,7 +139,9 @@ object CallManager {
     }
 
     fun peerName(context: Context): String {
-        val peer = state.value?.peerId ?: return context.getString(R.string.call_unknown_name)
+        val current = state.value ?: return context.getString(R.string.call_unknown_name)
+        current.group?.let { return it.title ?: context.getString(R.string.call_link_group_call) }
+        val peer = current.peerId
         val account = (SessionManager.phase.value as? SessionPhase.SignedIn)?.account
         return account?.contacts?.get(peer)?.name?.takeIf { it.isNotBlank() } ?: context.getString(R.string.call_unknown_name)
     }
@@ -129,8 +159,10 @@ object CallManager {
         }
         ringer.ringback(now?.phase == CallPhase.Ringing)
         if (now != null && now.live && now.phase != CallPhase.Incoming) {
-            if (before?.videoRoute != now.videoRoute) router.videoChanged(now.videoRoute)
-            CallNotifications.updateOngoing(app, now, peerName(app))
+            if (now.group == null && before?.videoRoute != now.videoRoute) router.videoChanged(now.videoRoute)
+            if (now.group == null || before?.key != now.key || before.phase != now.phase) {
+                CallNotifications.updateOngoing(app, now, peerName(app))
+            }
         }
         if (now?.phase == CallPhase.Ended && before?.phase != CallPhase.Ended) {
             ringer.stop()

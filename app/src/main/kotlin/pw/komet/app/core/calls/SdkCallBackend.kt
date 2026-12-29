@@ -20,6 +20,13 @@ class SdkCallBackend(
     override fun answer(conversationId: String): CallStream =
         SdkCallStream(active().callsAnswerFrames(conversationId))
 
+    override fun group(target: GroupTarget): CallStream = SdkCallStream(
+        when (target) {
+            is GroupTarget.Start -> active().callsGroupStartFrames(target.chatId)
+            is GroupTarget.Join -> active().callsGroupJoinFrames(target.link)
+        },
+    )
+
     override suspend fun reject(conversationId: String) {
         calls.run { callsReject(conversationId) }
     }
@@ -44,7 +51,7 @@ private class SdkCallStream(private val sdk: CallAudio) : CallStream {
     }
 
     override val audio: Flow<ShortArray> = sdk.blocks.map { it.samples }
-    override val video = CallVideo(sdk)
+    override val video by lazy { CallVideo(sdk) }
 
     override fun write(samples: ShortArray): Boolean = sdk.write(samples, timeoutMs = 20)
 

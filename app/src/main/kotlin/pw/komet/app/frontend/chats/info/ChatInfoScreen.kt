@@ -1,6 +1,7 @@
 package pw.komet.app.frontend.chats.info
 
 import pw.komet.app.frontend.calls.call.rememberCallsReachable
+import pw.komet.app.frontend.calls.call.rememberChatCall
 import pw.komet.app.frontend.calls.call.rememberStartCall
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.DropdownMenu
@@ -136,7 +137,8 @@ fun ChatInfoScreen(
     val scope = rememberCoroutineScope()
     val infoService = remember(account) { ChatInfoService(account) }
     val viewerSource = remember(account) { AccountMediaViewerSource(account) }
-    val fallback = remember(chatId, account) { account.chats.meta(chatId) }
+    val fallback by remember(chatId, account) { account.chats.metaFlow(chatId) }
+        .collectAsStateWithLifecycle(initialValue = remember(chatId, account) { account.chats.meta(chatId) })
     val notPorted = stringResource(R.string.feature_not_ported)
     val unknownChatTitle = stringResource(
         if (fallback?.isSavedMessages == true) R.string.chat_title_saved_messages else R.string.chat_title_unknown,
@@ -177,18 +179,20 @@ fun ChatInfoScreen(
     val botInfo = rememberBotInfo(botId)
     val botAbout = botInfo?.about ?: peer?.bio
     val sendFailed = stringResource(R.string.chat_list_share_send_failed)
-    val storyOwnerId = (peer?.id ?: fallback?.otherId)?.takeIf {
-        type == "DIALOG" && chatId != 0L && it != account.accountId && peer?.deleted != true &&
+    val dialogPeerId = (peer?.id ?: fallback?.otherId)?.takeIf {
+        type == "DIALOG" && chatId != 0L && fallback?.isSavedMessages != true && it != 0L && it != account.accountId && peer?.deleted != true &&
             peer?.bot != true && account.contacts.knownBot(it) != true
     }
-    LaunchedEffect(account, storyOwnerId) {
-        storyOwnerId?.let { account.stories.loadPeers(listOf(it)) }
+    LaunchedEffect(account, dialogPeerId) {
+        dialogPeerId?.let { account.stories.loadPeers(listOf(it)) }
     }
-    val storyRing = rememberStoryRing(storyOwnerId)
+    val storyRing = rememberStoryRing(dialogPeerId)
     val title = details?.title ?: fallback?.title ?: unknownChatTitle
     val listed by account.chats.chats.collectAsStateWithLifecycle()
     val archived by account.chats.archivedChats.collectAsStateWithLifecycle()
-    val muted = (listed.firstOrNull { it.id == chatId } ?: archived.firstOrNull { it.id == chatId })?.isMuted == true
+    val chat = listed.firstOrNull { it.id == chatId } ?: archived.firstOrNull { it.id == chatId }
+    val muted = chat?.isMuted == true
+    val groupCall = rememberChatCall(fallback?.takeIf { chat != null })
     val resources = LocalContext.current.resources
     var menuOpen by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf<ChatInfoConfirm?>(null) }
@@ -478,8 +482,6 @@ fun ChatInfoScreen(
                 row = row,
                 wide = wide,
                 type = type,
-                bot = peer?.bot == true,
-                callable = fallback?.isSavedMessages != true && chatId != 0L && startCall != null,
                 callEnabled = rememberCallsReachable(),
                 canAddContact = peer != null &&
                     !peer.saved && !peer.bot && !peer.deleted &&
@@ -489,8 +491,8 @@ fun ChatInfoScreen(
                 onChat = ::openChat,
                 muted = muted,
                 onSound = toggleMute,
-                onCall = { details?.peer?.id?.let { startCall?.invoke(it) } },
-                onVideoCall = { details?.peer?.id?.let { startVideo?.invoke(it) } },
+                onCall = groupCall ?: if (dialogPeerId != null && startCall != null) ({ startCall(dialogPeerId) }) else null,
+                onVideoCall = if (dialogPeerId != null && startVideo != null) ({ startVideo(dialogPeerId) }) else null,
                 onLeave = { confirming = ChatInfoConfirm.Leave },
                 onAddContact = addContact@{
                     val profile = details?.peer ?: return@addContact
@@ -728,7 +730,7 @@ fun ChatInfoScreen(
                 ),
                 avatarUrl = avatarUrl,
                 rawAvatarUrl = details?.rawAvatarUrl,
-                photos = rememberProfilePhotos(storyOwnerId, avatarUrl, peer?.rawAvatarUrl, peer?.photoId, pullState),
+                photos = rememberProfilePhotos(dialogPeerId, avatarUrl, peer?.rawAvatarUrl, peer?.photoId, pullState),
                 verticalScroll = listState,
                 verified = verified,
                 width = profileWidth,
@@ -807,9 +809,9 @@ fun ChatInfoScreen(
                             editingContact = true
                         }
                     }
-                    if (storyOwnerId != null) {
+                    if (dialogPeerId != null) {
                         val stories by account.stories.state.collectAsStateWithLifecycle()
-                        val hidden = storyOwnerId in stories.hidden
+                        val hidden = dialogPeerId in stories.hidden
                         ChatInfoMenuItem(
                             if (hidden) Symbols.visibility else Symbols.visibility_off,
                             stringResource(if (hidden) R.string.story_menu_show else R.string.story_menu_hide),
@@ -817,7 +819,7 @@ fun ChatInfoScreen(
                         ) {
                             menuOpen = false
                             scope.launch {
-                                val changed = account.stories.setAuthorHidden(storyOwnerId, !hidden)
+                                val changed = account.stories.setAuthorHidden(dialogPeerId, !hidden)
                                 val notice = when {
                                     !changed -> R.string.story_action_failed
                                     hidden -> R.string.story_author_unhidden
@@ -1048,21 +1050,17 @@ internal fun Modifier.profileHero(
 private fun ProfileActions(
     modifier: Modifier = Modifier,
     type: String,
-    bot: Boolean,
-    /** Saved messages is the account itself: there is nobody to call. */
-    callable: Boolean = true,
     callEnabled: Boolean = true,
     canAddContact: Boolean,
     addingContact: Boolean,
     expandedStyle: Boolean = false,
-    /** The row of three over the photo and in the list; "Add contact" stays below it. */
     row: Boolean = true,
     wide: Boolean = true,
     muted: Boolean = false,
     onChat: () -> Unit,
     onSound: () -> Unit,
-    onCall: () -> Unit,
-    onVideoCall: () -> Unit,
+    onCall: (() -> Unit)?,
+    onVideoCall: (() -> Unit)?,
     onLeave: () -> Unit,
     onAddContact: () -> Unit,
 ) {
@@ -1096,7 +1094,7 @@ private fun ProfileActions(
                 contentColor,
                 labelColor,
             )
-            if (type == "DIALOG" && !bot && callable) {
+            if (onCall != null) {
                 ProfileAction(
                     Symbols.call,
                     stringResource(R.string.contact_profile_action_call),
@@ -1106,6 +1104,8 @@ private fun ProfileActions(
                     contentColor,
                     labelColor,
                 )
+            }
+            if (onVideoCall != null) {
                 ProfileAction(
                     Symbols.videocam,
                     stringResource(R.string.call_video_label),
@@ -1115,7 +1115,8 @@ private fun ProfileActions(
                     contentColor,
                     labelColor,
                 )
-            } else if (type != "DIALOG") {
+            }
+            if (type != "DIALOG") {
                 ProfileAction(
                     Symbols.exit_to_app,
                     stringResource(R.string.chat_info_action_leave),
