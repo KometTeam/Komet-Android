@@ -44,6 +44,7 @@ private class SdkCallStream(private val sdk: CallAudio) : CallStream {
     }
 
     override val audio: Flow<ShortArray> = sdk.blocks.map { it.samples }
+    override val video = CallVideo(sdk)
 
     override fun write(samples: ShortArray): Boolean = sdk.write(samples, timeoutMs = 20)
 

@@ -152,6 +152,7 @@ class CallAudioRouter(context: Context) {
     private var focus: Any? = null
     private var engaged = false
     private var chosen = false
+    private var video = false
 
     private val devices = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = refresh(pick = true)
@@ -163,6 +164,7 @@ class CallAudioRouter(context: Context) {
         if (engaged) return
         engaged = true
         chosen = false
+        video = speaker
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
         if (Build.VERSION.SDK_INT >= 26) {
             val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
@@ -234,6 +236,13 @@ class CallAudioRouter(context: Context) {
         }
     }
 
+    fun videoChanged(enabled: Boolean) {
+        if (!engaged) return
+        video = enabled
+        if (enabled && route.value == AudioRoute.Earpiece) chosen = false
+        if (!chosen) select(preferred(enabled), byUser = false)
+    }
+
     private fun refresh(pick: Boolean) {
         val found = if (Build.VERSION.SDK_INT >= 31) {
             audio.availableCommunicationDevices.mapNotNull { routeOf(it.type) }
@@ -244,7 +253,7 @@ class CallAudioRouter(context: Context) {
             .let { list -> if (AudioRoute.Headset in list) list - AudioRoute.Earpiece else list }
         _available.value = routes
         if (!engaged || !pick) return
-        if (_route.value !in routes || !chosen) select(preferred(_route.value == AudioRoute.Speaker), byUser = false)
+        if (_route.value !in routes || !chosen) select(preferred(video || _route.value == AudioRoute.Speaker), byUser = false)
     }
 
     private fun preferred(speaker: Boolean): AudioRoute {

@@ -18,7 +18,8 @@ import androidx.core.content.ContextCompat
 class CallService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private var foreground = false
+    @Volatile private var foreground = false
+    private var camera = false
 
     override fun onCreate() {
         super.onCreate()
@@ -31,6 +32,7 @@ class CallService : Service() {
     }
 
     private fun finish() {
+        foreground = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -41,19 +43,29 @@ class CallService : Service() {
      * the server refused at once ended before the service's first command ran.
      */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        foreground = promote(camera)
+        if (!foreground) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_STOP || CallManager.state.value?.live != true) finish()
+        return START_NOT_STICKY
+    }
+
+    private fun promote(withCamera: Boolean): Boolean {
         val notification = CallNotifications.ongoing(this, CallManager.state.value, CallManager.peerName(this))
         val types = if (Build.VERSION.SDK_INT >= 30) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                (if (withCamera) ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA else 0)
         } else if (Build.VERSION.SDK_INT >= 29) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
         } else {
             0
         }
-        runCatching { ServiceCompat.startForeground(this, CallNotifications.ONGOING_ID, notification, types) }
+        return runCatching { ServiceCompat.startForeground(this, CallNotifications.ONGOING_ID, notification, types) }
+            .onSuccess { camera = withCamera }
             .onFailure { Log.w(TAG, "startForeground failed: ${it.message}") }
-        foreground = true
-        if (intent?.action == ACTION_STOP || CallManager.state.value?.live != true) finish()
-        return START_NOT_STICKY
+            .isSuccess
     }
 
     companion object {
@@ -62,6 +74,13 @@ class CallService : Service() {
 
         @Volatile
         private var running: CallService? = null
+
+        internal fun setCamera(enabled: Boolean): Boolean {
+            if (Build.VERSION.SDK_INT < 30) return true
+            val service = running?.takeIf { it.foreground } ?: return false
+            if (CallManager.state.value?.live != true) return false
+            return service.camera == enabled || service.promote(enabled)
+        }
 
         fun start(context: Context) {
             runCatching { ContextCompat.startForegroundService(context, Intent(context, CallService::class.java)) }

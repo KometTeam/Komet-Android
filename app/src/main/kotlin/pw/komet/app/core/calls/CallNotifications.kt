@@ -30,7 +30,7 @@ object CallNotifications {
         val notification = NotificationCompat.Builder(context, INCOMING_CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(name)
-            .setContentText(context.getString(R.string.call_incoming))
+            .setContentText(context.getString(if (state.video) R.string.call_incoming_video else R.string.call_incoming))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setOngoing(true)
@@ -38,7 +38,7 @@ object CallNotifications {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(screen(context, answer = false))
             .setFullScreenIntent(screen(context, answer = false), true)
-            .setStyle(NotificationCompat.CallStyle.forIncomingCall(person(name), action(context, ACTION_DECLINE), screen(context, answer = true)))
+            .setStyle(NotificationCompat.CallStyle.forIncomingCall(person(name), action(context, ACTION_DECLINE), screen(context, answer = true)).setIsVideo(state.video))
             .build()
         runCatching { NotificationManagerCompat.from(context).notify(INCOMING_ID, notification) }
     }
@@ -61,7 +61,7 @@ object CallNotifications {
             .setSilent(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(screen(context, answer = false))
-            .setStyle(NotificationCompat.CallStyle.forOngoingCall(person(name), action(context, ACTION_HANG_UP)))
+            .setStyle(NotificationCompat.CallStyle.forOngoingCall(person(name), action(context, ACTION_HANG_UP)).setIsVideo(state?.videoRoute == true))
         if (text != null) builder.setContentText(text)
         state?.connectedAt?.let { connected ->
             builder.setUsesChronometer(true).setShowWhen(true)

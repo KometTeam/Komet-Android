@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,6 +76,7 @@ fun CallsScreen(bottomContentPadding: Dp, onBack: (() -> Unit)? = null) {
     val account = LocalAccountSession.current
     val showNotification = LocalShowNotification.current
     val startCall = rememberStartCall()
+    val startVideo = rememberStartCall(video = true)
     val reachable = rememberCallsReachable()
     val viewModel = viewModel { CallsViewModel(account) }
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -159,6 +161,7 @@ fun CallsScreen(bottomContentPadding: Dp, onBack: (() -> Unit)? = null) {
                         ),
                         onDelete = { editHistory(deleteFailed) { account.calls.delete(item.entry) } },
                         onCallBack = { startCall?.invoke(item.entry.peerId) ?: showNotification(notPorted) },
+                        onVideoCall = startVideo?.let { start -> { start(item.entry.peerId) } },
                         callEnabled = reachable,
                     )
                 }
@@ -249,6 +252,7 @@ private fun CallItem(
     modifier: Modifier = Modifier,
     onDelete: () -> Unit,
     onCallBack: () -> Unit,
+    onVideoCall: (() -> Unit)?,
     callEnabled: Boolean = true,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -346,6 +350,12 @@ private fun CallItem(
                         text = { Text(stringResource(R.string.calls_call_back), color = cs.onSurface) },
                         leadingIcon = { SymbolIcon(Symbols.call, color = cs.onSurface, size = 20.dp) },
                         onClick = { menuOpen = false; onCallBack() },
+                        enabled = callEnabled,
+                    )
+                    if (onVideoCall != null) DropdownMenuItem(
+                        text = { Text(stringResource(R.string.preview_call_video)) },
+                        leadingIcon = { SymbolIcon(Symbols.videocam, color = LocalContentColor.current, size = 20.dp) },
+                        onClick = { menuOpen = false; onVideoCall() },
                         enabled = callEnabled,
                     )
                 }

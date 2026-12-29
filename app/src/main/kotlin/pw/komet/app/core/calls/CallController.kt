@@ -17,6 +17,7 @@ interface CallStream {
     suspend fun started(): String
 
     val audio: Flow<ShortArray>
+    val video: CallVideo? get() = null
 
     fun write(samples: ShortArray): Boolean
 
@@ -63,9 +64,13 @@ data class CallState(
     val end: CallEnd? = null,
     val country: String? = null,
     val inContacts: Boolean? = null,
+    val cameraOn: Boolean = false,
+    val peerVideo: Boolean = false,
 ) {
     val live: Boolean get() = phase != CallPhase.Ended
     val quality: CallQuality? get() = stats?.quality
+    val showingVideo: Boolean get() = cameraOn || peerVideo
+    val videoRoute: Boolean get() = showingVideo || (video && phase != CallPhase.Active && live)
 }
 
 /**
@@ -83,14 +88,14 @@ class CallController(
     private val _state = MutableStateFlow<CallState?>(null)
     val state: StateFlow<CallState?> = _state.asStateFlow()
 
-    private var stream: CallStream? = null
+    @Volatile private var stream: CallStream? = null
     private var starting: Job? = null
     private var clearing: Job? = null
     private var keys = 0L
 
     fun call(peerId: Long, video: Boolean = false): Boolean {
         if (_state.value?.live == true) return false
-        val key = begin(CallState(++keys, peerId, outgoing = true, video = video, phase = CallPhase.Requesting))
+        val key = begin(CallState(++keys, peerId, outgoing = true, video = video, phase = CallPhase.Requesting, cameraOn = video))
         val opened = runCatching { backend.call(peerId, video) }.getOrElse { return end(key, CallEnd.Failed).let { true } }
         stream = opened
         starting = scope.launch {
@@ -148,6 +153,20 @@ class CallController(
         update(current.key) { it.copy(muted = muted) }
     }
 
+    fun videoFor(key: Long): CallVideo? {
+        val video = stream?.video
+        val current = state.value
+        return video.takeIf { current?.key == key && current.phase == CallPhase.Active }
+    }
+
+    fun setCamera(key: Long, enabled: Boolean) = update(key) {
+        if (it.live && it.phase != CallPhase.Incoming) it.copy(cameraOn = enabled) else it
+    }
+
+    fun setPeerVideo(key: Long, visible: Boolean) = update(key) {
+        if (it.phase == CallPhase.Active) it.copy(peerVideo = visible) else it
+    }
+
     fun onEvent(event: CallEvent) {
         val current = _state.value
         if (event is CallEvent.Incoming) {
@@ -195,9 +214,10 @@ class CallController(
         if (_state.value?.key != key || _state.value?.live != true) return
         starting?.cancel()
         media.stop()
-        stream?.let { runCatching { it.close() } }
+        val closing = stream
         stream = null
-        update(key) { it.copy(phase = CallPhase.Ended, end = reason) }
+        update(key) { it.copy(phase = CallPhase.Ended, end = reason, cameraOn = false, peerVideo = false) }
+        if (closing != null) scope.launch { runCatching { closing.close() } }
         clearing = scope.launch {
             delay(if (reason == CallEnd.Restricted) lingerMillis * RESTRICTED_LINGER_FACTOR else lingerMillis)
             _state.update { if (it?.key == key) null else it }

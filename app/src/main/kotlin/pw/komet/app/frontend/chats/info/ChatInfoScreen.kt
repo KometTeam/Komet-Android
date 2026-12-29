@@ -132,6 +132,7 @@ fun ChatInfoScreen(
     val navigator = LocalScreenNavigator.current
     val showNotification = LocalShowNotification.current
     val startCall = rememberStartCall()
+    val startVideo = rememberStartCall(video = true)
     val scope = rememberCoroutineScope()
     val infoService = remember(account) { ChatInfoService(account) }
     val viewerSource = remember(account) { AccountMediaViewerSource(account) }
@@ -489,6 +490,7 @@ fun ChatInfoScreen(
                 muted = muted,
                 onSound = toggleMute,
                 onCall = { details?.peer?.id?.let { startCall?.invoke(it) } },
+                onVideoCall = { details?.peer?.id?.let { startVideo?.invoke(it) } },
                 onLeave = { confirming = ChatInfoConfirm.Leave },
                 onAddContact = addContact@{
                     val profile = details?.peer ?: return@addContact
@@ -1060,6 +1062,7 @@ private fun ProfileActions(
     onChat: () -> Unit,
     onSound: () -> Unit,
     onCall: () -> Unit,
+    onVideoCall: () -> Unit,
     onLeave: () -> Unit,
     onAddContact: () -> Unit,
 ) {
@@ -1098,6 +1101,15 @@ private fun ProfileActions(
                     Symbols.call,
                     stringResource(R.string.contact_profile_action_call),
                     { if (callEnabled) onCall() },
+                    Modifier.weight(1f).graphicsLayer { alpha = if (callEnabled) 1f else 0.38f },
+                    containerColor,
+                    contentColor,
+                    labelColor,
+                )
+                ProfileAction(
+                    Symbols.videocam,
+                    stringResource(R.string.call_video_label),
+                    { if (callEnabled) onVideoCall() },
                     Modifier.weight(1f).graphicsLayer { alpha = if (callEnabled) 1f else 0.38f },
                     containerColor,
                     contentColor,

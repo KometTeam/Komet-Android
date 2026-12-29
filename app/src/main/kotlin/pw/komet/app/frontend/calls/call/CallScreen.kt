@@ -1,6 +1,7 @@
 package pw.komet.app.frontend.calls.call
 
 import android.os.SystemClock
+import androidx.camera.core.SurfaceRequest
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -35,12 +36,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,6 +106,7 @@ import pw.komet.app.core.calls.CallState
 import pw.komet.app.frontend.contacts.ContactAvatar
 import pw.komet.app.frontend.widgets.SymbolIcon
 import pw.komet.app.frontend.widgets.Symbols
+import pw.komet.app.frontend.widgets.safeBarsPadding
 import pw.komet.app.ui.theme.AccentScheme
 import pw.komet.app.ui.theme.AvatarFill
 import pw.komet.app.ui.theme.UnboundedFontFamily
@@ -126,48 +129,74 @@ fun CallScreen(
     onMute: (Boolean) -> Unit,
     onRoute: (AudioRoute) -> Unit,
     onMinimize: () -> Unit,
+    onCamera: () -> Unit,
+    onFlip: (() -> Unit)? = null,
+    preview: SurfaceRequest? = null,
+    peerVideo: @Composable () -> Unit = {},
 ) {
     PeerTheme(name) {
         val cs = MaterialTheme.colorScheme
+        val active = state.phase == CallPhase.Active
+        val video = active && state.showingVideo
+        var controls by rememberSaveable(video) { mutableStateOf(true) }
+        var swapped by rememberSaveable(state.cameraOn) { mutableStateOf(false) }
         Box(Modifier.fillMaxSize().background(cs.surface)) {
-            Column(
-                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                TopRow(state, onMinimize)
-                Spacer(Modifier.weight(0.5f))
-                PeerPortrait(state, name, avatarUrl)
-                Spacer(Modifier.height(24.dp))
-                Text(
-                    text = name,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp),
-                    color = cs.onSurface,
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.W600,
-                    fontFamily = UnboundedFontFamily,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+            if (active) {
+                CallPictures(
+                    name = name,
+                    avatarUrl = avatarUrl,
+                    camera = state.cameraOn,
+                    peerVideo = state.peerVideo,
+                    preview = preview,
+                    swapped = swapped && state.cameraOn,
+                    onSwap = { swapped = !swapped },
+                    onToggleControls = { controls = !controls },
+                    peer = peerVideo,
                 )
-                Spacer(Modifier.height(8.dp))
-                StatusLine(state)
-                Spacer(Modifier.height(16.dp))
-                PeerMutedChip(visible = state.phase == CallPhase.Active && state.peerMuted)
-                Spacer(Modifier.weight(1f))
-                AnimatedContent(
-                    targetState = state.phase == CallPhase.Incoming,
-                    transitionSpec = {
-                        fadeIn(tween(220)) togetherWith fadeOut(tween(150))
-                    },
-                    label = "controls",
-                ) { incoming ->
-                    if (incoming) {
-                        IncomingControls(onAnswer, onDecline)
-                    } else {
-                        ActiveControls(state, route, routes, onHangUp, onMute, onRoute)
+            }
+            AnimatedVisibility(visible = !video || controls, enter = fadeIn(), exit = fadeOut()) {
+                Column(
+                    Modifier.fillMaxSize().safeBarsPadding(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    TopRow(state, onMinimize, if (video) name else null, onFlip)
+                    if (video) Spacer(Modifier.weight(1f))
+                    else Column(
+                        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        PeerPortrait(state, name, avatarUrl)
+                        Spacer(Modifier.height(24.dp))
+                        Text(
+                            text = name,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp),
+                            color = cs.onSurface,
+                            style = MaterialTheme.typography.headlineLarge,
+                            fontWeight = FontWeight.W600,
+                            fontFamily = UnboundedFontFamily,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        StatusLine(state)
+                        Spacer(Modifier.height(16.dp))
+                        PeerMutedChip(visible = active && state.peerMuted)
                     }
+                    AnimatedContent(
+                        targetState = state.phase == CallPhase.Incoming,
+                        transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) },
+                        label = "controls",
+                    ) { incoming ->
+                        if (incoming) {
+                            IncomingControls(onAnswer, onDecline)
+                        } else {
+                            ActiveControls(state, route, routes, onHangUp, onMute, onRoute, onCamera)
+                        }
+                    }
+                    Spacer(Modifier.height(24.dp))
                 }
-                Spacer(Modifier.height(24.dp))
             }
         }
     }
@@ -184,15 +213,39 @@ private fun PeerTheme(name: String, content: @Composable () -> Unit) {
 
 
 @Composable
-private fun TopRow(state: CallState, onMinimize: () -> Unit) {
+private fun TopRow(state: CallState, onMinimize: () -> Unit, videoName: String?, onFlip: (() -> Unit)?) {
     val cs = MaterialTheme.colorScheme
     var details by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    val background = if (videoName != null) Modifier.background(cs.surface.copy(alpha = 0.9f)) else Modifier
+    Row(Modifier.fillMaxWidth().height(64.dp).then(background).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         val minimize = stringResource(R.string.call_tooltip_minimize)
         IconButton(onClick = onMinimize, modifier = Modifier.semantics { contentDescription = minimize }) {
             SymbolIcon(Symbols.keyboard_arrow_down, color = cs.onSurfaceVariant, size = 24.dp)
         }
-        Spacer(Modifier.weight(1f))
+        if (videoName == null) Spacer(Modifier.weight(1f))
+        else {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    videoName,
+                    fontFamily = UnboundedFontFamily,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = cs.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(elapsed(state.connectedAt), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            }
+            if (state.peerMuted) {
+                val muted = stringResource(R.string.call_peer_mic_off)
+                SymbolIcon(Symbols.mic_off, color = cs.onSurfaceVariant, modifier = Modifier.semantics { contentDescription = muted })
+            }
+            if (onFlip != null && state.cameraOn) {
+                val flip = stringResource(R.string.call_camera_switch)
+                IconButton(onClick = onFlip, modifier = Modifier.semantics { contentDescription = flip }) {
+                    SymbolIcon(Symbols.flip_camera_ios, color = cs.onSurface)
+                }
+            }
+        }
         AnimatedVisibility(
             visible = state.phase == CallPhase.Active || state.phase == CallPhase.Connecting,
             enter = fadeIn(),
@@ -370,16 +423,17 @@ private fun ActiveControls(
     onHangUp: () -> Unit,
     onMute: (Boolean) -> Unit,
     onRoute: (AudioRoute) -> Unit,
+    onCamera: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val enabled = state.phase != CallPhase.Ended
     var menu by remember { mutableStateOf(false) }
     val choosable = routes.any { it == AudioRoute.Bluetooth || it == AudioRoute.Headset }
-    Row(
-        Modifier.fillMaxWidth().widthIn(max = 480.dp).padding(horizontal = 32.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Box {
+    val background = if (state.phase == CallPhase.Active && state.showingVideo) {
+        Modifier.background(cs.surface.copy(alpha = 0.9f), MaterialTheme.shapes.extraLarge).padding(top = 12.dp, bottom = 8.dp)
+    } else Modifier
+    Row(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 8.dp).then(background)) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
             ToggleCallButton(
                 label = stringResource(routeLabel(route)),
                 checked = route != AudioRoute.Earpiece,
@@ -407,14 +461,27 @@ private fun ActiveControls(
                 }
             }
         }
-        ToggleCallButton(
-            label = stringResource(if (state.muted) R.string.call_unmute else R.string.call_mute),
-            checked = state.muted,
-            icon = { container, tint -> MicGlyph(state.muted, tint, container) },
-            enabled = enabled,
-            onClick = { onMute(!state.muted) },
-        )
-        CallButton(Symbols.call_end, stringResource(R.string.call_end_button), cs.error, cs.onError, enabled = enabled, onClick = onHangUp)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+            ToggleCallButton(
+                label = stringResource(R.string.call_video_label),
+                checked = state.cameraOn,
+                icon = { _, tint -> SymbolIcon(Symbols.videocam, color = tint, size = 28.dp, fill = state.cameraOn) },
+                enabled = enabled,
+                onClick = onCamera,
+            )
+        }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+            ToggleCallButton(
+                label = stringResource(if (state.muted) R.string.call_unmute else R.string.call_mute),
+                checked = state.muted,
+                icon = { container, tint -> MicGlyph(state.muted, tint, container) },
+                enabled = enabled,
+                onClick = { onMute(!state.muted) },
+            )
+        }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+            CallButton(Symbols.call_end, stringResource(R.string.call_end_button), cs.error, cs.onError, enabled = enabled, onClick = onHangUp)
+        }
     }
 }
 
@@ -577,6 +644,7 @@ private fun CallScreenPreview(phase: CallPhase, dark: Boolean) {
             onMute = {},
             onRoute = {},
             onMinimize = {},
+            onCamera = {},
         )
     }
 }

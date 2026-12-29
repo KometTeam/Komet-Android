@@ -622,6 +622,11 @@
     <string name="call_end_failed">Не удалось соединиться</string>
     <string name="call_end_restricted">Принимает звонки только от контактов</string>
     <string name="call_incoming_video">Входящий видеозвонок</string>
+    <string name="call_camera_needed">Разрешите доступ к камере, чтобы включить видео</string>
+    <string name="call_camera_switch">Сменить камеру</string>
+    <string name="call_video_swap">Поменять окна местами</string>
+    <string name="call_video_controls">Показать или скрыть кнопки звонка</string>
+    <string name="call_video_failed">Не удалось загрузить видео собеседника</string>
     <string name="call_channel_incoming">Входящие звонки</string>
     <string name="call_channel_ongoing">Текущий звонок</string>
     <string name="call_microphone_needed">Без микрофона собеседник вас не услышит</string>

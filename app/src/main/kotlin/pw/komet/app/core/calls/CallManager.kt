@@ -96,6 +96,12 @@ object CallManager {
 
     fun setMuted(muted: Boolean) = controller.setMuted(muted)
 
+    fun videoFor(key: Long) = controller.videoFor(key)
+
+    fun setCamera(key: Long, enabled: Boolean) = controller.setCamera(key, enabled)
+
+    fun setPeerVideo(key: Long, visible: Boolean) = controller.setPeerVideo(key, visible)
+
     fun openScreen(context: Context) {
         context.startActivity(
             Intent(context, CallActivity::class.java)
@@ -123,6 +129,7 @@ object CallManager {
         }
         ringer.ringback(now?.phase == CallPhase.Ringing)
         if (now != null && now.live && now.phase != CallPhase.Incoming) {
+            if (before?.videoRoute != now.videoRoute) router.videoChanged(now.videoRoute)
             CallNotifications.updateOngoing(app, now, peerName(app))
         }
         if (now?.phase == CallPhase.Ended && before?.phase != CallPhase.Ended) {
@@ -148,12 +155,12 @@ object CallManager {
 
     @SuppressLint("WakelockTimeout")
     private fun holdProximity(call: CallState?, route: AudioRoute) {
-        val wanted = call != null && call.live && call.phase != CallPhase.Incoming && !call.video && route == AudioRoute.Earpiece
+        val wanted = call != null && call.live && call.phase != CallPhase.Incoming && !call.videoRoute && route == AudioRoute.Earpiece
         val power = app.getSystemService(PowerManager::class.java)
         if (wanted && proximity == null && power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
             proximity = power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "komet:call").apply { acquire() }
         } else if (!wanted) {
-            proximity?.let { if (it.isHeld) it.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY) }
+            proximity?.let { if (it.isHeld) it.release(if (call?.videoRoute == true) 0 else PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY) }
             proximity = null
         }
     }

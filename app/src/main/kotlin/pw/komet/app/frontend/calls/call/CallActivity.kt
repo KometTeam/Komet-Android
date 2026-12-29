@@ -8,20 +8,34 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.SurfaceRequest
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CancellationException
 import pw.komet.app.R
 import pw.komet.app.backend.session.SessionManager
 import pw.komet.app.backend.session.SessionPhase
 import pw.komet.app.core.calls.CallManager
 import pw.komet.app.core.calls.CallPhase
 import pw.komet.app.core.calls.CallState
+import pw.komet.app.frontend.widgets.LocalShowNotification
+import pw.komet.app.frontend.widgets.NotificationHost
 import pw.komet.app.ui.theme.KometTheme
 
 /**
@@ -55,7 +69,9 @@ class CallActivity : ComponentActivity() {
             KometTheme {
                 val state by CallManager.state.collectAsState()
                 LaunchedEffect(state == null) { if (state == null) finishAndRemoveTask() }
-                state?.let { Content(it) }
+                NotificationHost(bottomPadding = 132.dp) {
+                    state?.let { key(it.key) { Content(it) } }
+                }
             }
         }
     }
@@ -63,6 +79,11 @@ class CallActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) CallManager.state.value?.let { CallManager.setCamera(it.key, false) }
+        super.onStop()
     }
 
     private fun handle(intent: Intent?) {
@@ -84,8 +105,39 @@ class CallActivity : ComponentActivity() {
         val account = (SessionManager.phase.collectAsState().value as? SessionPhase.SignedIn)?.account
         val revision = account?.contacts?.revision?.collectAsState()?.value
         val contact = remember(state.peerId, revision, account) { account?.contacts?.get(state.peerId) }
-        val route by CallManager.router.route.collectAsState()
-        val routes by CallManager.router.available.collectAsState()
+        val route by CallManager.router.route.collectAsStateWithLifecycle()
+        val routes by CallManager.router.available.collectAsStateWithLifecycle()
+        val notify = LocalShowNotification.current
+        val video = remember(state.phase) { CallManager.videoFor(state.key) }
+        var front by rememberSaveable { mutableStateOf(true) }
+        var preview by remember { mutableStateOf<SurfaceRequest?>(null) }
+        var canFlip by remember { mutableStateOf(false) }
+        var waiting by rememberSaveable { mutableLongStateOf(0L) }
+        val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (waiting == state.key && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                if (granted) CallManager.setCamera(state.key, true) else notify(getString(R.string.call_camera_needed))
+            }
+            waiting = 0L
+        }
+        LaunchedEffect(video, state.cameraOn, front) {
+            if (video == null || !state.cameraOn) return@LaunchedEffect
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                if (CallManager.state.value?.cameraOn != true) return@repeatOnLifecycle
+                try {
+                    video.capture(this@CallActivity, this@CallActivity, window.decorView.display, front) { request, both ->
+                        preview = request
+                        canFlip = both
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    if (CallManager.videoFor(state.key) === video) {
+                        CallManager.setCamera(state.key, false)
+                        notify(getString(R.string.note_camera_unavailable))
+                    }
+                }
+            }
+        }
         CallScreen(
             state = state,
             name = contact?.name?.takeIf { it.isNotBlank() } ?: getString(R.string.call_unknown_name),
@@ -98,6 +150,17 @@ class CallActivity : ComponentActivity() {
             onMute = CallManager::setMuted,
             onRoute = { CallManager.router.select(it) },
             onMinimize = ::finish,
+            onCamera = {
+                if (state.cameraOn || ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                    CallManager.setCamera(state.key, !state.cameraOn)
+                } else {
+                    waiting = state.key
+                    camera.launch(Manifest.permission.CAMERA)
+                }
+            },
+            onFlip = if (canFlip) ({ front = !front }) else null,
+            preview = preview,
+            peerVideo = { if (video != null) PeerVideo(video, state.key, state.peerVideo) },
         )
     }
 

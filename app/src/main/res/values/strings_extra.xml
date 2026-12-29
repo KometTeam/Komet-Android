@@ -612,6 +612,11 @@
     <string name="call_end_failed">Couldn\'t connect the call</string>
     <string name="call_end_restricted">Takes calls from contacts only</string>
     <string name="call_incoming_video">Incoming video call</string>
+    <string name="call_camera_needed">Allow camera access to share your video</string>
+    <string name="call_camera_switch">Switch camera</string>
+    <string name="call_video_swap">Swap views</string>
+    <string name="call_video_controls">Show or hide call controls</string>
+    <string name="call_video_failed">Couldn’t load the other person’s video</string>
     <string name="call_channel_incoming">Incoming calls</string>
     <string name="call_channel_ongoing">Ongoing call</string>
     <string name="call_microphone_needed">Without the microphone the other side won\'t hear you</string>

@@ -10,6 +10,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +34,7 @@ import pw.komet.app.R
 import pw.komet.app.frontend.webapp.WebAppEntryPoint
 import pw.komet.app.frontend.webapp.openMiniApp
 import pw.komet.app.frontend.LocalAccountSession
+import pw.komet.app.frontend.calls.call.rememberCallsReachable
 import pw.komet.app.frontend.chats.info.ChatDanger
 import pw.komet.app.frontend.chats.info.ChatDangerConfirm
 import pw.komet.app.frontend.chats.info.canDeleteChat
@@ -49,7 +51,7 @@ import pw.komet.app.frontend.chats.chat.wallpaper.ChatWallpaperScreen
  * profile offers it.
  */
 @Composable
-internal fun ChatOverflowMenu(controller: ChatController, onSearch: () -> Unit) {
+internal fun ChatOverflowMenu(controller: ChatController, onSearch: () -> Unit, onVideoCall: (() -> Unit)?) {
     val cs = MaterialTheme.colorScheme
     val account = LocalAccountSession.current
     val navigator = LocalScreenNavigator.current
@@ -109,6 +111,14 @@ internal fun ChatOverflowMenu(controller: ChatController, onSearch: () -> Unit) 
             HorizontalDivider(Modifier.padding(vertical = 4.dp), color = cs.outlineVariant.copy(alpha = 0.5f))
             ChatMenuRow(Symbols.search, stringResource(R.string.chat_info_members_search_hint), cs.onSurface) {
                 close(onSearch)
+            }
+            if (onVideoCall != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.preview_call_video)) },
+                    leadingIcon = { SymbolIcon(Symbols.videocam, color = LocalContentColor.current, size = 20.dp) },
+                    enabled = rememberCallsReachable(),
+                    onClick = { close(onVideoCall) },
+                )
             }
             if (moneyBotId > 0L) {
                 ChatMenuRow(Symbols.currency_ruble, moneyTitle, cs.onSurface) {

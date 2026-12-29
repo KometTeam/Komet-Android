@@ -28,9 +28,14 @@ class CallControllerTest {
     }
 
     private class FakeBackend : CallBackend {
+        var videoInvitation = false
         val streams = ArrayList<FakeStream>()
         val log = ArrayList<String>()
-        override fun call(userId: Long, video: Boolean) = FakeStream().also { streams += it; log += "call $userId" }
+        override fun call(userId: Long, video: Boolean) = FakeStream().also {
+            videoInvitation = video
+            streams += it
+            log += "call $userId"
+        }
         override fun answer(conversationId: String) = FakeStream().also { streams += it; log += "answer $conversationId" }
         override suspend fun reject(conversationId: String) { log += "reject $conversationId" }
         override suspend fun hangUp(conversationId: String?) { log += "hangUp $conversationId" }
@@ -46,6 +51,74 @@ class CallControllerTest {
     private val media = FakeMedia()
 
     private fun TestScope.controller() = CallController(backgroundScope, backend, media, clock = { 1_000L })
+
+    @Test
+    fun anAudioCallCanShowEitherCameraWithoutRestartingTheStream() = runTest {
+        val calls = controller()
+        calls.call(42)
+        assertFalse(backend.videoInvitation)
+        val stream = backend.streams.single()
+        stream.started.complete("voice")
+        runCurrent()
+        calls.onEvent(CallEvent.Accepted("voice"))
+        val key = calls.state.value!!.key
+        assertFalse(calls.state.value!!.videoRoute)
+        calls.setPeerVideo(key, true)
+        assertTrue(calls.state.value!!.videoRoute)
+        assertFalse(calls.state.value!!.cameraOn)
+        calls.setCamera(key, true)
+        calls.setPeerVideo(key, false)
+        assertTrue(calls.state.value!!.videoRoute)
+        calls.setCamera(key, false)
+        assertFalse(calls.state.value!!.videoRoute)
+        assertTrue(media.running)
+        assertFalse(stream.closed)
+        assertEquals(1, backend.streams.size)
+        calls.setCamera(key, true)
+        calls.hangUp()
+        assertFalse(calls.state.value!!.showingVideo)
+        calls.call(7)
+        runCurrent()
+        assertTrue(stream.closed)
+        assertFalse(backend.streams.last().closed)
+        assertFalse(calls.state.value!!.showingVideo)
+    }
+
+    @Test
+    fun videoInvitationsDoNotEnableAnIncomingCameraOrLeakAcrossCalls() = runTest {
+        val calls = controller()
+        calls.call(42, video = true)
+        assertTrue(backend.videoInvitation)
+        val first = calls.state.value!!
+        assertTrue(first.cameraOn)
+        calls.setCamera(first.key, false)
+        backend.streams.single().started.complete("out")
+        runCurrent()
+        calls.onEvent(CallEvent.Accepted("out"))
+        assertFalse(calls.state.value!!.showingVideo)
+        calls.setPeerVideo(first.key, true)
+        assertTrue(calls.state.value!!.videoRoute)
+        calls.hangUp()
+        calls.setCamera(first.key, true)
+        assertFalse(calls.state.value!!.showingVideo)
+        calls.onEvent(CallEvent.Incoming("in", 77, video = true))
+        val second = calls.state.value!!
+        assertTrue(second.video)
+        assertFalse(second.cameraOn)
+        calls.answer()
+        backend.streams.last().started.complete("in")
+        runCurrent()
+        calls.setCamera(first.key, true)
+        calls.setPeerVideo(first.key, true)
+        assertFalse(calls.state.value!!.showingVideo)
+        calls.setCamera(second.key, true)
+        calls.setPeerVideo(second.key, true)
+        calls.setCamera(second.key, false)
+        assertTrue(calls.state.value!!.videoRoute)
+        calls.setPeerVideo(second.key, false)
+        assertFalse(calls.state.value!!.videoRoute)
+        assertTrue(media.running)
+    }
 
     @Test
     fun anOutgoingCallRingsThenTalksOnceAcceptedAndEndsWhenThePeerHangsUp() = runTest {
@@ -65,6 +138,7 @@ class CallControllerTest {
         calls.onEvent(CallEvent.Ended("c1", "HUNGUP"))
         assertEquals(CallEnd.HungUp, calls.state.value?.end)
         assertFalse(media.running)
+        runCurrent()
         assertTrue(backend.streams.single().closed)
         advanceTimeBy(2_000)
         assertNull(calls.state.value)

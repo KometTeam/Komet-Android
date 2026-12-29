@@ -280,6 +280,7 @@ fun ChatScreen(
     val account = LocalAccountSession.current
     val showNotification = LocalShowNotification.current
     val startCall = rememberStartCall()
+    val startVideo = rememberStartCall(video = true)
     val connectionError = stringResource(R.string.error_generic)
     val scope = rememberCoroutineScope()
     val notPorted = stringResource(R.string.feature_not_ported)
@@ -943,6 +944,7 @@ fun ChatScreen(
                 sessionState = sessionState,
                 onBack = onBack,
                 onCall = startCall?.let { start -> { controller.meta?.otherId?.let(start) } },
+                onVideoCall = startVideo,
                 onSearch = controller.search::open,
                 onScheduled = ::openScheduled,
                 onInfo = ::openInfo,
@@ -1919,6 +1921,7 @@ private fun ChatHeaderBar(
     sessionState: SessionState,
     onBack: () -> Unit,
     onCall: (() -> Unit)?,
+    onVideoCall: ((Long) -> Unit)?,
     onSearch: () -> Unit,
     onScheduled: () -> Unit,
     onInfo: (ProfileTransitionOrigin?) -> Unit,
@@ -1935,9 +1938,9 @@ private fun ChatHeaderBar(
         .collectAsStateWithLifecycle()
     var avatarBounds by remember { mutableStateOf<Rect?>(null) }
     var nameBounds by remember { mutableStateOf<Rect?>(null) }
-    val storyOwner = if (meta?.type == "DIALOG" && meta.isSavedMessages != true) controller.chatId xor session.accountId else null
-    LaunchedEffect(storyOwner) { storyOwner?.let { session.stories.loadPeers(listOf(it)) } }
-    val storyRing = rememberStoryRing(storyOwner)
+    val dialogPeerId = if (meta?.type == "DIALOG" && !meta.isSavedMessages) controller.chatId xor session.accountId else null
+    LaunchedEffect(dialogPeerId) { dialogPeerId?.let { session.stories.loadPeers(listOf(it)) } }
+    val storyRing = rememberStoryRing(dialogPeerId)
     val navigator = LocalScreenNavigator.current
     fun origin(): ProfileTransitionOrigin? = avatarBounds?.let {
         ProfileTransitionOrigin(avatar = it, name = nameBounds)
@@ -1951,6 +1954,9 @@ private fun ChatHeaderBar(
          */
         var headerWidth by remember { mutableIntStateOf(0) }
         val narrow = headerWidth > 0 && with(LocalDensity.current) { headerWidth.toDp() } < NarrowHeader
+        val videoCall = if (dialogPeerId != null && dialogPeerId != 0L && session.contacts.knownBot(dialogPeerId) != true) {
+            onVideoCall?.let { start -> { start(dialogPeerId) } }
+        } else null
         Row(
             modifier = Modifier.fillMaxWidth().height(56.dp).onSizeChanged { headerWidth = it.width },
             verticalAlignment = Alignment.CenterVertically,
@@ -2069,7 +2075,17 @@ private fun ChatHeaderBar(
                     SymbolIcon(Symbols.schedule, color = cs.onSurface, weight = 500)
                 }
             }
-            if (!narrow) {
+            if (!narrow && videoCall != null) {
+                val label = stringResource(R.string.preview_call_video)
+                val reachable = rememberCallsReachable()
+                IconButton(
+                    onClick = videoCall,
+                    enabled = reachable,
+                    modifier = Modifier.semantics { contentDescription = label },
+                ) {
+                    SymbolIcon(Symbols.videocam, color = if (reachable) cs.onSurface else cs.onSurface.copy(alpha = DisabledAlpha))
+                }
+            } else if (!narrow) {
                 IconButton(onClick = onSearch) {
                     SymbolIcon(Symbols.search, color = cs.onSurface)
                 }
@@ -2080,7 +2096,7 @@ private fun ChatHeaderBar(
                     SymbolIcon(Symbols.call, color = if (reachable) cs.onSurface else cs.onSurface.copy(alpha = DisabledAlpha))
                 }
             }
-            ChatOverflowMenu(controller, onSearch)
+            ChatOverflowMenu(controller, onSearch, if (narrow) videoCall else null)
         }
     }
 }
