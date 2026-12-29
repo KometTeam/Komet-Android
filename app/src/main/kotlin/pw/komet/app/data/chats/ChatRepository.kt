@@ -63,6 +63,7 @@ class ChatRepository(
     private val database: KometDatabase,
     private val source: ChatSource,
     private val readMarks: ReadMarkSource,
+    private val outbox: () -> OutboxRepository? = { null },
 ) {
     /** Sends the read mark only; the stored row is marked by [markChatReadLocal]. Throws on failure. */
     /** CHAT_INFO for the chat's profile; throws on failure. */
@@ -716,9 +717,10 @@ class ChatRepository(
         return result
     }
 
-    private suspend fun onMessagePush(push: ServerPush.Message) {
+    internal suspend fun onMessagePush(push: ServerPush.Message) {
         if (push.chatId == openChatId) return
         val message = push.message
+        outbox()?.settleEcho(push.chatId, message)
         when (message.status) {
             "EDITED" -> return messageEdited(push.chatId, message)
             "REMOVED" -> {
@@ -834,6 +836,7 @@ class ChatRepository(
         if (entities.isEmpty()) return
         val participants = chats.flatMap { ChatEntityMapper.toParticipants(it, accountId) }
         dao.upsertWithParticipants(accountId, entities, participants)
+        outbox()?.settleLastMessages(chats)
     }
 
     private suspend fun paginate(startMarker: Long) {

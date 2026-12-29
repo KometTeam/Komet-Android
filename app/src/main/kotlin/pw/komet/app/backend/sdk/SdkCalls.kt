@@ -44,7 +44,7 @@ class SdkCalls(private val client: () -> KolibriClient?) {
             started.await()
         } catch (e: KolibriException) {
             if (e.code == "cancelled" && e.delivery == "not_sent") throw CancellationException(e.message)
-            throw ApiException(if (e.code == "cancelled") ApiError.Rejected(e.code) else sdkError(e), e.delivery == "unknown")
+            throw sdkFailure(e)
         } catch (_: KolibriSdkException) {
             throw ApiException(ApiError.NotConnected)
         } finally {
@@ -82,6 +82,11 @@ class SdkCalls(private val client: () -> KolibriClient?) {
         }
     }
 }
+
+internal fun sdkFailure(e: KolibriException): ApiException = ApiException(
+    if (e.code == "cancelled") ApiError.Rejected(e.code) else sdkError(e),
+    unknownDelivery = e.delivery == "unknown" || (e.code == "protocol" && e.delivery != "not_sent"),
+)
 
 /** Why a question was asked again: the server's refusal when it named one, else the SDK's reason. */
 fun rejectionOf(challenge: EventAuthChallenge): ApiError? {

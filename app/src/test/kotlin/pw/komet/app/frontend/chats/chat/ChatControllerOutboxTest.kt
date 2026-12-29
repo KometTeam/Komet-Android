@@ -39,10 +39,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import pw.komet.app.backend.Api
 import pw.komet.app.backend.protocol.ChatPayload
 import pw.komet.app.backend.protocol.ContentMessagePayload
 import pw.komet.app.backend.protocol.LoginConfigPayload
 import pw.komet.app.backend.protocol.LoginResponse
+import pw.komet.app.backend.protocol.ServerPush
 import pw.komet.app.backend.session.AccountSession
 import pw.komet.app.core.database.KometDatabase
 import pw.komet.app.data.chats.ChatEntityMapper
@@ -142,6 +144,32 @@ class ChatControllerOutboxTest {
         } finally {
             collector.cancel()
             model.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun anOpenChatsPushReplacesTheFailedRowWithTheSameListKey() = runTest {
+        seedChat()
+        val controller = ChatController(session, CHAT)
+        try {
+            controller.start()
+            controller.type("outgoing")
+            val pending = await { controller.messages.singleOrNull()?.takeIf { it.sending } }
+            val cid = requireNotNull(pendingCid(pending))
+            database.outbox().recordAttempt(ACCOUNT, cid, failed = true)
+            val echo = ContentMessagePayload(
+                id = JsonPrimitive("received"),
+                cid = JsonPrimitive(-cid),
+                sender = JsonPrimitive(ACCOUNT),
+                time = JsonPrimitive(500L),
+                text = "outgoing",
+            )
+            Api.deliver(ServerPush.Message(CHAT, echo))
+            val stored = await { controller.messages.singleOrNull()?.takeIf { it.id == "received" } }
+            assertEquals(controller.identityOf(pending), controller.identityOf(stored))
+            assertTrue(database.outbox().pending(ACCOUNT).isEmpty())
+        } finally {
+            controller.viewModelScope.cancel()
         }
     }
 

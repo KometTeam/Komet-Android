@@ -230,6 +230,9 @@ interface OutboxDao {
     @Query("SELECT * FROM outbox WHERE accountId = :accountId AND cid = :cid")
     suspend fun entry(accountId: Long, cid: Long): OutboxEntity?
 
+    @Query("SELECT * FROM outbox WHERE accountId = :accountId AND cid IN (:cids)")
+    suspend fun entries(accountId: Long, cids: List<Long>): List<OutboxEntity>
+
     @Query("SELECT COUNT(*) FROM outbox WHERE accountId = :accountId AND failed = 0")
     fun observeWaiting(accountId: Long): Flow<Int>
 
@@ -246,7 +249,7 @@ interface OutboxDao {
     suspend fun requeue(accountId: Long, cid: Long)
 
     @Query("DELETE FROM outbox WHERE accountId = :accountId AND cid = :cid")
-    suspend fun delete(accountId: Long, cid: Long)
+    suspend fun delete(accountId: Long, cid: Long): Int
 
     @Query("DELETE FROM outbox WHERE accountId = :accountId")
     suspend fun clear(accountId: Long)

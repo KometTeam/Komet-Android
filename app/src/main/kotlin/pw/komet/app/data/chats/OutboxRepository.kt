@@ -2,9 +2,11 @@ package pw.komet.app.data.chats
 
 import pw.komet.app.core.coroutines.surviving
 import android.util.Log
+import androidx.room.withTransaction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -16,15 +18,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import pw.komet.app.backend.Api
 import pw.komet.app.backend.ApiError
 import pw.komet.app.backend.ApiException
 import pw.komet.app.backend.asApiError
+import pw.komet.app.backend.protocol.ChatPayload
 import pw.komet.app.backend.protocol.ContentMessagePayload
 import pw.komet.app.backend.protocol.MessageElementPayload
 import pw.komet.app.backend.protocol.ProtocolJson
+import pw.komet.app.backend.protocol.longValue
 import pw.komet.app.core.database.KometDatabase
 import pw.komet.app.core.database.OutboxEntity
+import pw.komet.app.core.database.SyncKeys
+import pw.komet.app.core.database.put
 import pw.komet.app.data.media.PendingAttachment
 import pw.komet.app.data.media.PickedMediaStore
 import pw.komet.app.data.media.UploadProgressStore
@@ -150,6 +157,83 @@ class OutboxRepository(
 
     fun wasAnswered(cid: Long): Boolean = answeredAt(cid) != null
 
+    private fun rememberAnswer(cid: Long, sent: ContentMessagePayload) {
+        val id = sent.resolvedId ?: return
+        synchronized(answered) { answered[id] = Answer(cid, sent.resolvedTime) }
+    }
+
+    private data class Echo(val chatId: Long, val cid: Long, val message: ContentMessagePayload)
+
+    private fun echo(chatId: Long, message: ContentMessagePayload): Echo? {
+        if (message.resolvedSender != accountId || message.resolvedId.isNullOrBlank()) return null
+        val wire = message.cid.longValue() ?: return null
+        if (wire == 0L || wire == Long.MIN_VALUE) return null
+        return Echo(chatId, if (wire > 0) -wire else wire, message)
+    }
+
+    internal suspend fun settleEcho(chatId: Long, message: ContentMessagePayload) {
+        val candidate = echo(chatId, message) ?: return
+        withEchoes(listOf(candidate)) { matches -> storeMissing(matches, snapshot = false) }
+    }
+
+    internal suspend fun settleLastMessages(chats: List<ChatPayload>) {
+        val candidates = chats.mapNotNull { chat ->
+            val id = chat.resolvedIdOrNull ?: return@mapNotNull null
+            chat.lastMessage?.let { echo(id, it) }
+        }
+        withEchoes(candidates) { matches -> storeMissing(matches, snapshot = true) }
+    }
+
+    internal suspend fun storeHistory(chatId: Long, rows: List<ContentMessagePayload>, store: suspend () -> Boolean): Boolean =
+        withEchoes(rows.mapNotNull { echo(chatId, it) }) { store() }
+
+    private suspend fun storeMissing(matches: List<Echo>, snapshot: Boolean): Boolean {
+        if (matches.isEmpty()) return true
+        val rows = matches.mapNotNull { ChatEntityMapper.toMessageEntity(it.message, accountId, it.chatId) }
+        if (snapshot) {
+            for (row in rows) {
+                val newest = messages.newestTime(accountId, row.chatId) ?: continue
+                if (newest >= row.time || row.deleted) continue
+                val key = SyncKeys.historyCursor(row.chatId)
+                val sync = database.syncState()
+                if (sync.value(accountId, key) == null) {
+                    sync.put(accountId, key, HistoryCursor(newest, row.time).encode())
+                }
+                HistoryGapStore(accountId, database).change(row.chatId) { it + HistoryGap(newest, row.time) }
+            }
+        }
+        messages.insertMissing(rows)
+        return true
+    }
+
+    private suspend fun withEchoes(candidates: List<Echo>, store: suspend (List<Echo>) -> Boolean): Boolean {
+        if (candidates.isEmpty()) return store(emptyList())
+        val entries = candidates.map { it.cid }.distinct().chunked(500).flatMap { dao.entries(accountId, it) }
+        if (entries.isEmpty()) return store(emptyList())
+        val byCid = entries.associateBy { it.cid }
+        val matches = candidates.filter { byCid[it.cid]?.chatId == it.chatId }.distinctBy { it.cid }
+        if (matches.isEmpty()) return store(emptyList())
+        val settled = mutableListOf<OutboxEntity>()
+        val result = database.withTransaction {
+            if (!store(matches)) return@withTransaction false
+            for (match in matches) {
+                if (dao.delete(accountId, match.cid) == 0) continue
+                rememberAnswer(match.cid, match.message)
+                settled += byCid.getValue(match.cid)
+            }
+            true
+        }
+        withContext(NonCancellable) {
+            for (entry in settled) {
+                val current = running.get()?.takeIf { it.cid == entry.cid }
+                if (current != null && current.gate.cancel()) current.job.cancel()
+                progress.clear(entry.cid)
+                PickedMediaStore.release(decodeAttachments(entry.attachments))
+            }
+        }
+        return result
+    }
+
     fun observeLatestByChat(): Flow<List<OutboxEntity>> = dao.observeLatestByChat(accountId)
 
     fun observeChat(chatId: Long): Flow<List<OutboxEntity>> = dao.observeChat(accountId, chatId)
@@ -271,7 +355,7 @@ class OutboxRepository(
                 val job = async(start = CoroutineStart.LAZY) { send(entry, gate) }
                 val current = Running(entry.cid, job, gate)
                 running.set(current)
-                if (isCancelled(entry.cid)) {
+                if (isCancelled(entry.cid) || wasAnswered(entry.cid)) {
                     running.compareAndSet(current, null)
                     job.cancel()
                     return@coroutineScope true
@@ -291,14 +375,14 @@ class OutboxRepository(
 
     /** False when the connection went away, so the rest of the queue waits for it too. */
     private suspend fun stored(entry: OutboxEntity, sent: ContentMessagePayload, attachments: List<PendingAttachment>) {
-        sent.resolvedId?.let { id -> synchronized(answered) { answered[id] = Answer(entry.cid, sent.resolvedTime) } }
+        rememberAnswer(entry.cid, sent)
         surviving("sent message store") {
             ChatEntityMapper.toMessageEntity(sent, accountId, entry.chatId)
                 ?.let { messages.upsert(listOf(it)) }
         }
-        dao.delete(accountId, entry.cid)
+        val removed = dao.delete(accountId, entry.cid) != 0
         progress.clear(entry.cid)
-        PickedMediaStore.release(attachments)
+        if (removed) PickedMediaStore.release(attachments)
         surviving("sent message in the list") {
             chats.applyIncomingMessage(entry.chatId, sent, incrementUnread = false)
             chats.markChatReadLocal(entry.chatId, sent.resolvedTime)
@@ -328,6 +412,7 @@ class OutboxRepository(
         val failure = result.exceptionOrNull()
         if (failure is CancellationException) throw failure
         progress.clear(entry.cid)
+        if (wasAnswered(entry.cid)) return true
         val unknown = (failure as? ApiException)?.unknownDelivery == true
         if (!unknown && (failure?.asApiError() == ApiError.NotConnected || !authorized.value || !network.value)) return false
         Log.w(LOG_TAG, "message ${entry.cid} was not delivered", failure)

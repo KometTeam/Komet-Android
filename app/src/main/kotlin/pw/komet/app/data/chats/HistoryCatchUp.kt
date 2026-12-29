@@ -86,6 +86,7 @@ internal class HistoryCatchUp(
     private val database: KometDatabase,
     private val gaps: HistoryGapStore,
     private val source: CatchUpSource,
+    private val outbox: OutboxRepository? = null,
     private val openChat: () -> Long?,
 ) {
     private val messages = database.messages()
@@ -140,7 +141,7 @@ internal class HistoryCatchUp(
                 check(message.resolvedTime in cursor.from..page.next)
                 checkNotNull(ChatEntityMapper.toMessageEntity(message, accountId, chatId))
             }
-            val committed = database.withTransaction {
+            suspend fun commitPage() = database.withTransaction {
                 if (chatId == openChat() || sync.value(accountId, key) != cursor.encode()) return@withTransaction false
                 if (messages.idsAt(accountId, chatId, cursor.from).isEmpty()) return@withTransaction false
                 val covered = next?.from ?: cursor.through
@@ -157,6 +158,7 @@ internal class HistoryCatchUp(
                 if (next == null) sync.remove(accountId, key) else sync.put(accountId, key, next.encode())
                 true
             }
+            val committed = outbox?.storeHistory(chatId, page.rows, ::commitPage) ?: commitPage()
             if (!committed) return
             cursor = when {
                 next != null && page.status == "page_limit" && next.from > cursor.from -> next

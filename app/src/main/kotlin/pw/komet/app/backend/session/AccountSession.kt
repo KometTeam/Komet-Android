@@ -125,6 +125,7 @@ class AccountSession(
         database,
         source = SdkChatSource(sdk),
         readMarks = SdkReadMarks(sdk),
+        outbox = this::outbox,
     )
     val members = ChatMembersRepository(contacts, source = SdkChatMembers(sdk))
     val botInfo = BotInfoRepository(SdkBotInfoSource(sdk))
@@ -132,7 +133,7 @@ class AccountSession(
     val scheduled = ScheduledRepository(SdkScheduledSource(sdk))
     val comments = CommentRepository(scope, SdkComments(sdk, context))
     val drafts = DraftRepository(scope, accountId, database)
-    val outbox = OutboxRepository(
+    val outbox: OutboxRepository = OutboxRepository(
         scope,
         accountId,
         database,
@@ -161,7 +162,7 @@ class AccountSession(
     val activity = ChatActivityRepository(scope, accountId, send = SdkActivitySender(sdk))
     val messageSearch = MessageSearchRepository(SdkMessageSearch(sdk)) { chatId -> sdk.run { messagesSearchTouch(chatId) } }
     val historyGaps = HistoryGapStore(accountId, database)
-    private val historyCatchUp = HistoryCatchUp(accountId, database, historyGaps, SdkCatchUp(sdk)) { chats.openChatId }
+    private val historyCatchUp = HistoryCatchUp(accountId, database, historyGaps, SdkCatchUp(sdk), outbox) { chats.openChatId }
     val animoji = AnimojiRepository(RecentAnimojiStore(context), source = SdkAnimoji(sdk))
     val stickers = StickerRepository(scope, source = SdkStickers(sdk))
     val links = LinkResolver(chats, source = SdkLinkSource(sdk))

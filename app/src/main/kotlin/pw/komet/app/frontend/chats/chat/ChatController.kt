@@ -1175,13 +1175,17 @@ class ChatController(
     ) {
         val saved = withContext(Dispatchers.Default) {
             val entities = rows.mapNotNull { ChatEntityMapper.toMessageEntity(it, myId, chatId) }
-            if (updateGaps == null) {
-                if (entities.isNotEmpty()) messageDao.upsert(entities)
-                null
-            } else account.database.withTransaction {
-                if (entities.isNotEmpty()) messageDao.upsert(entities)
-                account.historyGaps.change(chatId, updateGaps)
+            var updated: List<HistoryGap>? = null
+            outbox.storeHistory(chatId, rows) {
+                if (updateGaps == null) {
+                    if (entities.isNotEmpty()) messageDao.upsert(entities)
+                } else account.database.withTransaction {
+                    if (entities.isNotEmpty()) messageDao.upsert(entities)
+                    updated = account.historyGaps.change(chatId, updateGaps)
+                }
+                true
             }
+            updated
         }
         if (saved != null) gaps = saved
     }
@@ -1207,6 +1211,7 @@ class ChatController(
         val id = message.resolvedId ?: return
         when (message.status) {
             "REMOVED" -> {
+                outbox.settleEcho(chatId, message)
                 messageDao.markDeleted(myId, listOf(id))
                 account.chats.messagesDeleted(chatId, listOf(id))
             }
