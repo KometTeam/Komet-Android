@@ -53,6 +53,7 @@ data class ChatPayload(
     val owner: JsonElement? = null,
     val admins: List<JsonElement> = emptyList(),
     val adminParticipants: Map<String, JsonElement> = emptyMap(),
+    val videoConversation: JsonElement? = null,
 ) {
     val resolvedIdOrNull: Long? get() = id.longValue()
 

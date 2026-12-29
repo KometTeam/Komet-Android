@@ -20,6 +20,7 @@ import pw.komet.app.data.links.LinkJoin
 import pw.komet.app.data.links.MaxLink
 import pw.komet.app.data.links.ResolvedLink
 import pw.komet.app.frontend.LocalAccountSession
+import pw.komet.app.frontend.calls.call.rememberJoinCall
 import pw.komet.app.frontend.chats.chat.ChatScreen
 import pw.komet.app.frontend.chats.chat.MessageTarget
 import pw.komet.app.frontend.chats.info.ChatInfoScreen
@@ -57,6 +58,8 @@ fun rememberMaxLinkOpener(navigator: ScreenNavigator? = LocalScreenNavigator.cur
     val scope = rememberCoroutineScope()
     var prompt by remember { mutableStateOf<LinkInvitation?>(null) }
     var start by remember { mutableStateOf<StartPrompt?>(null) }
+    var call by remember { mutableStateOf<MaxLink.Call?>(null) }
+    val joinCall = rememberJoinCall()
     val openFailed = stringResource(R.string.max_link_open_chat_failed)
     val chatNotFound = stringResource(R.string.max_link_nav_chat_not_found)
     val botStartFailed = stringResource(R.string.chat_screen_bot_start_failed)
@@ -196,6 +199,22 @@ fun rememberMaxLinkOpener(navigator: ScreenNavigator? = LocalScreenNavigator.cur
         )
     }
 
+    call?.let { asked ->
+        ConfirmCard(
+            title = stringResource(R.string.call_link_join_prompt),
+            message = asked.url,
+            confirmLabel = stringResource(R.string.chat_call_join),
+            cancelLabel = stringResource(R.string.chat_info_action_cancel),
+            destructive = false,
+            onConfirm = {
+                if (call !== asked) return@ConfirmCard
+                call = null
+                joinCall(asked.url)
+            },
+            onDismiss = { call = null },
+        )
+    }
+
     val handle by rememberUpdatedState { url: String ->
         val link = MaxLink.parse(url)
         if (link != null) {
@@ -205,6 +224,7 @@ fun rememberMaxLinkOpener(navigator: ScreenNavigator? = LocalScreenNavigator.cur
                     is MaxLink.ChatId ->
                         if (account.chats.meta(link.chatId) != null) openChat(link.chatId, null) else showNotification(chatNotFound)
                     is MaxLink.Content -> openContent(link)
+                    is MaxLink.Call -> call = link
                     is MaxLink.Auth -> webQr.ask(link.qrLink, fromLink = true)
                     MaxLink.QrScanner -> openScanner()
                     is MaxLink.WebApp -> openWebApp(link)

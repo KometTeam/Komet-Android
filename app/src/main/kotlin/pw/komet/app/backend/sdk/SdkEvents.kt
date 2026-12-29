@@ -47,7 +47,9 @@ class SdkEvents {
             "auth.request_rejected" ->
                 return SdkSignal.Expired.takeIf { data?.get("login_token_invalid")?.jsonPrimitive?.booleanOrNull == true }
         }
-        if (event.kind.startsWith("call.") && data != null) CallEvent.of(event.kind, data)?.let { return SdkSignal.Call(it) }
+        if (event.kind.startsWith("call.") && data != null) {
+            return (event.groupEvent() ?: CallEvent.of(event.kind, data))?.let(SdkSignal::Call)
+        }
         val packet = data?.get("packet") as? JsonObject
         if (packet != null) {
             val key = listOf(data.text("generation"), packet.text("sequence"), packet.text("opcode")).joinToString(":")

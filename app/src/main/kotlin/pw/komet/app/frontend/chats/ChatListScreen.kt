@@ -31,6 +31,7 @@ import androidx.compose.animation.AnimatedVisibility
 import pw.komet.app.frontend.widgets.Haptics
 import androidx.compose.foundation.background
 import pw.komet.app.frontend.chats.chat.note.NotePlaybackPill
+import pw.komet.app.frontend.calls.call.CallBar
 import pw.komet.app.frontend.chats.chat.note.openNote
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -455,6 +456,7 @@ fun ChatListScreen(
                 }
             }
         }
+        CallBar()
         NotePlaybackPill(
             onOpen = { track -> navigator?.openNote(track) },
             margin = PaddingValues(start = 20.dp, end = 20.dp, bottom = 6.dp),

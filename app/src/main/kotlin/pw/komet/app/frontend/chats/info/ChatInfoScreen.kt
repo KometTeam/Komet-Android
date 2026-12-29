@@ -1,6 +1,7 @@
 package pw.komet.app.frontend.chats.info
 
 import pw.komet.app.frontend.calls.call.rememberCallsReachable
+import pw.komet.app.frontend.calls.call.rememberChatCall
 import pw.komet.app.frontend.calls.call.rememberStartCall
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.DropdownMenu
@@ -135,7 +136,8 @@ fun ChatInfoScreen(
     val scope = rememberCoroutineScope()
     val infoService = remember(account) { ChatInfoService(account) }
     val viewerSource = remember(account) { AccountMediaViewerSource(account) }
-    val fallback = remember(chatId, account) { account.chats.meta(chatId) }
+    val fallback by remember(chatId, account) { account.chats.metaFlow(chatId) }
+        .collectAsStateWithLifecycle(initialValue = remember(chatId, account) { account.chats.meta(chatId) })
     val notPorted = stringResource(R.string.feature_not_ported)
     val unknownChatTitle = stringResource(
         if (fallback?.isSavedMessages == true) R.string.chat_title_saved_messages else R.string.chat_title_unknown,
@@ -187,7 +189,9 @@ fun ChatInfoScreen(
     val title = details?.title ?: fallback?.title ?: unknownChatTitle
     val listed by account.chats.chats.collectAsStateWithLifecycle()
     val archived by account.chats.archivedChats.collectAsStateWithLifecycle()
-    val muted = (listed.firstOrNull { it.id == chatId } ?: archived.firstOrNull { it.id == chatId })?.isMuted == true
+    val chat = listed.firstOrNull { it.id == chatId } ?: archived.firstOrNull { it.id == chatId }
+    val muted = chat?.isMuted == true
+    val groupCall = rememberChatCall(fallback?.takeIf { chat != null })
     val resources = LocalContext.current.resources
     var menuOpen by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf<ChatInfoConfirm?>(null) }
@@ -478,7 +482,7 @@ fun ChatInfoScreen(
                 wide = wide,
                 type = type,
                 bot = peer?.bot == true,
-                callable = fallback?.isSavedMessages != true && chatId != 0L && startCall != null,
+                callable = groupCall != null || (type == "DIALOG" && fallback?.isSavedMessages != true && chatId != 0L && startCall != null),
                 callEnabled = rememberCallsReachable(),
                 canAddContact = peer != null &&
                     !peer.saved && !peer.bot && !peer.deleted &&
@@ -488,7 +492,10 @@ fun ChatInfoScreen(
                 onChat = ::openChat,
                 muted = muted,
                 onSound = toggleMute,
-                onCall = { details?.peer?.id?.let { startCall?.invoke(it) } },
+                onCall = {
+                    if (groupCall != null) groupCall()
+                    else details?.peer?.id?.let { startCall?.invoke(it) }
+                },
                 onLeave = { confirming = ChatInfoConfirm.Leave },
                 onAddContact = addContact@{
                     val profile = details?.peer ?: return@addContact
@@ -1093,7 +1100,7 @@ private fun ProfileActions(
                 contentColor,
                 labelColor,
             )
-            if (type == "DIALOG" && !bot && callable) {
+            if (!bot && callable) {
                 ProfileAction(
                     Symbols.call,
                     stringResource(R.string.contact_profile_action_call),
@@ -1103,7 +1110,8 @@ private fun ProfileActions(
                     contentColor,
                     labelColor,
                 )
-            } else if (type != "DIALOG") {
+            }
+            if (type != "DIALOG") {
                 ProfileAction(
                     Symbols.exit_to_app,
                     stringResource(R.string.chat_info_action_leave),

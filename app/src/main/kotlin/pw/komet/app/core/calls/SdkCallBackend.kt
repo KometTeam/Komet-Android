@@ -20,6 +20,13 @@ class SdkCallBackend(
     override fun answer(conversationId: String): CallStream =
         SdkCallStream(active().callsAnswerFrames(conversationId))
 
+    override fun group(target: GroupTarget): CallStream = SdkCallStream(
+        when (target) {
+            is GroupTarget.Start -> active().callsGroupStartFrames(target.chatId)
+            is GroupTarget.Join -> active().callsGroupJoinFrames(target.link)
+        },
+    )
+
     override suspend fun reject(conversationId: String) {
         calls.run { callsReject(conversationId) }
     }

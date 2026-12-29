@@ -9,6 +9,8 @@ import androidx.compose.animation.core.Animatable
 import android.os.Build
 
 import pw.komet.app.frontend.calls.call.rememberCallsReachable
+import pw.komet.app.frontend.calls.call.CallBar
+import pw.komet.app.frontend.calls.call.rememberChatCall
 import pw.komet.app.frontend.calls.call.rememberStartCall
 import pw.komet.app.backend.sdk.SdkRuntime
 import pw.komet.app.data.chats.ButtonPress
@@ -456,6 +458,12 @@ fun ChatScreen(
     }
 
     val meta = controller.meta
+    val listed by account.chats.chats.collectAsStateWithLifecycle()
+    val archivedChats by account.chats.archivedChats.collectAsStateWithLifecycle()
+    val member by remember(account, chatId) {
+        derivedStateOf { listed.any { it.id == chatId } || archivedChats.any { it.id == chatId } }
+    }
+    val groupCall = rememberChatCall(meta?.takeIf { member && !preview })
     val chatType = meta?.type ?: "DIALOG"
     val peerId = chatId xor account.accountId
     val checkBot = !preview && meta?.type == "DIALOG" && chatId != 0L
@@ -942,7 +950,8 @@ fun ChatScreen(
                 controller = controller,
                 sessionState = sessionState,
                 onBack = onBack,
-                onCall = startCall?.let { start -> { controller.meta?.otherId?.let(start) } },
+                onCall = groupCall ?: startCall?.takeIf { meta?.type == "DIALOG" && !meta.isSavedMessages }
+                    ?.let { start -> { controller.meta?.otherId?.let(start) } },
                 onSearch = controller.search::open,
                 onScheduled = ::openScheduled,
                 onInfo = ::openInfo,
@@ -950,6 +959,7 @@ fun ChatScreen(
             )
         }
 
+        if (!preview) CallBar(meta?.groupCall, groupCall)
         val pinned by controller.pinned.collectAsStateWithLifecycle()
         if (!controller.search.active && !controller.selecting) {
             pinned?.let { target ->
@@ -1328,9 +1338,6 @@ fun ChatScreen(
         ) {
 
         if (!preview) {
-        val listed by account.chats.chats.collectAsStateWithLifecycle()
-        val archivedChats by account.chats.archivedChats.collectAsStateWithLifecycle()
-        val member = listed.any { it.id == chatId } || archivedChats.any { it.id == chatId }
         val joinable = joinLink != null && !member
         val readOnlyChannel = controller.meta?.type == "CHANNEL" && !account.chats.isAdmin(chatId)
         if (controller.search.active) {
@@ -2074,9 +2081,10 @@ private fun ChatHeaderBar(
                     SymbolIcon(Symbols.search, color = cs.onSurface)
                 }
             }
-            if (meta?.type == "DIALOG" && !meta.isSavedMessages && onCall != null) {
+            if (onCall != null) {
                 val reachable = rememberCallsReachable()
-                IconButton(onClick = onCall, enabled = reachable) {
+                val label = stringResource(if (meta?.groupCall != null) R.string.chat_call_join else R.string.contact_profile_action_call)
+                IconButton(onClick = onCall, enabled = reachable, modifier = Modifier.semantics { contentDescription = label }) {
                     SymbolIcon(Symbols.call, color = if (reachable) cs.onSurface else cs.onSurface.copy(alpha = DisabledAlpha))
                 }
             }

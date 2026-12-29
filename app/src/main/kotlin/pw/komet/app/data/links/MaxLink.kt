@@ -12,7 +12,7 @@ import kotlin.io.encoding.ExperimentalEncodingApi
  * `?cid=` forms, a web or desktop sign-in's QR (`max.ru/:auth/…`) and the scanner for one
  * (`:qr-scanner`), a bot's mini app (`max.ru/name?startapp=…`, `:webapp:root?bot_id=…`,
  * `:settings/webapp?bot_id=…`). `komet://` and `max://` stand for the same paths, as the
- * original's `DeepLinkService` reads them. Sticker sets, calls and the other `:route` addresses
+ * original's `DeepLinkService` reads them. Sticker sets and the other `:route` addresses
  * are not ported and stay with the browser.
  */
 sealed interface MaxLink {
@@ -36,6 +36,8 @@ sealed interface MaxLink {
 
     data class ChatId(val chatId: Long) : MaxLink
 
+    data class Call(val url: String) : MaxLink
+
     /** What a web or desktop sign-in's QR holds; AUTH_QR_APPROVE is sent it as it came. */
     data class Auth(val qrLink: String) : MaxLink
 
@@ -50,7 +52,18 @@ sealed interface MaxLink {
     companion object {
         private val segment = Regex("^[A-Za-z0-9_]+$")
         private val inviteToken = Regex("[A-Za-z0-9_-]{1,2048}")
+        private val callToken = Regex("[A-Za-z0-9_.-]{1,256}")
         private val reserved = setOf("login", "ps", "tos", "privacy", "about", "help")
+
+        internal fun callUrl(joinLink: String?): String? {
+            val link = joinLink?.trim() ?: return null
+            val address = when {
+                callToken.matches(link) -> "https://max.ru/joincall/$link"
+                link.startsWith("joincall/") -> "https://max.ru/$link"
+                else -> link
+            }
+            return (parse(address) as? Call)?.url
+        }
 
         fun parse(input: String): MaxLink? {
             val uri = canonical(input) ?: return null
@@ -65,6 +78,12 @@ sealed interface MaxLink {
             }
             val first = segments.first()
             val lower = first.lowercase()
+            if (lower == "joincall") {
+                if (!uri.scheme.equals("https", ignoreCase = true) || !uri.rawAuthority.equals(uri.host, ignoreCase = true)) return null
+                val id = segments.getOrNull(1) ?: return null
+                if (uri.rawPath.removeSuffix("/") != "/$first/$id" || !callToken.matches(id) || id == "." || id == "..") return null
+                return Call("https://max.ru/joincall/$id")
+            }
             if (lower == ":auth") return Auth(qrLink(input, url))
             if (lower == ":qr-scanner" && segments.size == 1) return QrScanner
             if (lower == ":webapp:root" && segments.size == 1) {
@@ -91,7 +110,7 @@ sealed interface MaxLink {
                     Content(Kind.Invite, invite, invite)
                 }
                 segments.size == 2 && lower == "u" -> Content(Kind.User, url, url)
-                segments.size == 2 && (lower == "stickerset" || lower == "joincall") -> null
+                segments.size == 2 && lower == "stickerset" -> null
                 segments.size == 2 -> {
                     val name = publicName(first) ?: return null
                     val messageId = messageId(segments[1]) ?: return null
@@ -132,6 +151,7 @@ sealed interface MaxLink {
                     val head = uri.rawAuthority?.takeIf { it.isNotEmpty() && it.lowercase() != "max.ru" }
                     val path = listOfNotNull(head).plus(uri.rawPath.orEmpty().split('/').filter { it.isNotEmpty() })
                     if (path.isEmpty()) return null
+                    if (path.first().equals("joincall", ignoreCase = true) && "//" in uri.rawPath.orEmpty()) return null
                     runCatching {
                         URI("https://max.ru/" + path.joinToString("/") + (uri.rawQuery?.let { "?$it" } ?: ""))
                     }.getOrNull()

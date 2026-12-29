@@ -22,6 +22,7 @@ import pw.komet.app.backend.session.SessionPhase
 import pw.komet.app.core.calls.CallManager
 import pw.komet.app.core.calls.CallPhase
 import pw.komet.app.core.calls.CallState
+import pw.komet.app.frontend.widgets.NotificationHost
 import pw.komet.app.ui.theme.KometTheme
 
 /**
@@ -60,6 +61,16 @@ class CallActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        CallManager.screenInFront(true)
+    }
+
+    override fun onPause() {
+        CallManager.screenInFront(false)
+        super.onPause()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)
@@ -82,6 +93,12 @@ class CallActivity : ComponentActivity() {
     @Composable
     private fun Content(state: CallState) {
         val account = (SessionManager.phase.collectAsState().value as? SessionPhase.SignedIn)?.account
+        if (state.group != null) {
+            NotificationHost {
+                GroupCallScreen(state, state.group, account, onMinimize = ::finish)
+            }
+            return
+        }
         val revision = account?.contacts?.revision?.collectAsState()?.value
         val contact = remember(state.peerId, revision, account) { account?.contacts?.get(state.peerId) }
         val route by CallManager.router.route.collectAsState()

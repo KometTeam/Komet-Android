@@ -5,7 +5,6 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
-/** What the SDK says about a one-to-one call (`call.*` events), matched by conversation id. */
 sealed interface CallEvent {
     val conversationId: String
 

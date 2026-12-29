@@ -69,7 +69,7 @@ fun CallInfoSheet(state: CallState, onDismiss: () -> Unit) {
                 stats.availableSendKbps?.let { InfoRow(stringResource(R.string.call_info_available), stringResource(R.string.call_info_kbps, it)) }
                 stats.limitedBy?.let { InfoRow(stringResource(R.string.call_info_limited_by), it) }
             }
-            if (state.phase == CallPhase.Active) {
+            if (state.phase == CallPhase.Active && state.group == null) {
                 InfoRow(stringResource(R.string.call_info_peer_mic), stringResource(if (state.peerMuted) R.string.call_mic_value_off else R.string.call_mic_value_on))
             }
             state.country?.let { InfoRow(stringResource(R.string.call_info_country), Locale("", it).displayCountry.ifBlank { it }) }

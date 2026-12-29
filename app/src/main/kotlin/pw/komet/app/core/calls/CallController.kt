@@ -2,6 +2,7 @@ package pw.komet.app.core.calls
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -27,6 +28,8 @@ interface CallStream {
 
 interface CallBackend {
     fun call(userId: Long, video: Boolean): CallStream
+
+    fun group(target: GroupTarget): CallStream
 
     fun answer(conversationId: String): CallStream
 
@@ -63,6 +66,7 @@ data class CallState(
     val end: CallEnd? = null,
     val country: String? = null,
     val inContacts: Boolean? = null,
+    val group: GroupCall? = null,
 ) {
     val live: Boolean get() = phase != CallPhase.Ended
     val quality: CallQuality? get() = stats?.quality
@@ -87,7 +91,47 @@ class CallController(
     private var starting: Job? = null
     private var clearing: Job? = null
     private var keys = 0L
+    private val earlyEvents = LinkedHashMap<Pair<String, Class<out CallEvent>>, CallEvent>()
 
+    @Synchronized
+    fun group(target: GroupTarget, title: String?): Boolean {
+        if (_state.value?.live == true) return false
+        val key = begin(CallState(++keys, 0, true, false, CallPhase.Connecting, group = GroupCall(title)))
+        val opened = runCatching { backend.group(target) }.getOrElse { return end(key, CallEnd.Failed).let { true } }
+        stream = opened
+        starting = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val id = try {
+                opened.started()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                end(key, CallEnd.Failed)
+                return@launch
+            }
+            entered(key, id, opened)
+        }
+        return true
+    }
+
+    @Synchronized
+    private fun entered(key: Long, id: String, opened: CallStream) {
+        val current = _state.value
+        if (current?.key != key || !current.live) {
+            if (current?.live != true || current.conversationId != id) {
+                scope.launch { runCatching { backend.hangUp(id) } }
+            }
+            return
+        }
+        val waiting = earlyEvents.values.filter { it.conversationId == id }
+        earlyEvents.clear()
+        val ended = waiting.filterIsInstance<CallEvent.Ended>().firstOrNull()
+        if (ended != null) return end(key, endOf(current, ended.reason))
+        update(key) { connected(it.copy(conversationId = id)) }
+        waiting.forEach(::onEvent)
+        media.start(opened)
+    }
+
+    @Synchronized
     fun call(peerId: Long, video: Boolean = false): Boolean {
         if (_state.value?.live == true) return false
         val key = begin(CallState(++keys, peerId, outgoing = true, video = video, phase = CallPhase.Requesting))
@@ -107,6 +151,7 @@ class CallController(
         return true
     }
 
+    @Synchronized
     fun answer() {
         val current = _state.value?.takeIf { it.phase == CallPhase.Incoming } ?: return
         val id = current.conversationId ?: return
@@ -127,6 +172,7 @@ class CallController(
         }
     }
 
+    @Synchronized
     fun decline() {
         val current = _state.value?.takeIf { it.phase == CallPhase.Incoming } ?: return
         val id = current.conversationId
@@ -134,20 +180,24 @@ class CallController(
         if (id != null) scope.launch { runCatching { backend.reject(id) } }
     }
 
+    @Synchronized
     fun hangUp() {
         val current = _state.value?.takeIf { it.live } ?: return
         if (current.phase == CallPhase.Incoming) return decline()
         val id = current.conversationId
         end(current.key, CallEnd.HungUp)
-        scope.launch { runCatching { backend.hangUp(id) } }
+        if (id != null || current.group == null) scope.launch { runCatching { backend.hangUp(id) } }
     }
 
+    @Synchronized
     fun setMuted(muted: Boolean) {
         val current = _state.value?.takeIf { it.live } ?: return
-        runCatching { stream?.setMuted(muted) }
+        val opened = stream ?: return
+        if (runCatching { opened.setMuted(muted) }.isFailure) return
         update(current.key) { it.copy(muted = muted) }
     }
 
+    @Synchronized
     fun onEvent(event: CallEvent) {
         val current = _state.value
         if (event is CallEvent.Incoming) {
@@ -170,8 +220,15 @@ class CallController(
             )
             return
         }
-        if (current == null || !current.live || current.conversationId != event.conversationId) return
+        if (current == null || !current.live) return
+        if (current.group != null && current.conversationId == null) {
+            earlyEvents[event.conversationId to event.javaClass] = event
+            if (earlyEvents.size > 24) earlyEvents.remove(earlyEvents.keys.first())
+            return
+        }
+        if (current.conversationId != event.conversationId) return
         when (event) {
+            is GroupEvent -> update(current.key) { it.copy(group = it.group?.apply(event)) }
             is CallEvent.Accepted -> if (current.outgoing && current.phase in RINGING) {
                 stream?.let(media::start)
                 update(current.key) { connected(it) }
@@ -191,8 +248,10 @@ class CallController(
         return state.key
     }
 
+    @Synchronized
     private fun end(key: Long, reason: CallEnd) {
         if (_state.value?.key != key || _state.value?.live != true) return
+        earlyEvents.clear()
         starting?.cancel()
         media.stop()
         stream?.let { runCatching { it.close() } }

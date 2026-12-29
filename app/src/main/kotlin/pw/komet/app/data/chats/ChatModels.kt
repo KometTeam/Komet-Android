@@ -89,9 +89,21 @@ data class ChatMeta(
     val lastMentionId: Long = 0L,
     val commentsEnabled: Boolean = false,
     val hidePinnedMessage: Boolean = false,
+    val groupCall: ChatGroupCall? = null,
+    val canStartGroupCall: Boolean = false,
 ) {
     val visiblePin: PinnedMessage? get() = if (hidePinnedMessage) null else pinned
+    val canEnterGroupCall: Boolean get() = canStartGroupCall || groupCall != null
 }
+
+data class ChatGroupCall(
+    val conversationId: String,
+    val joinLink: String?,
+    val participants: Int?,
+    val previewIds: List<Long>,
+    val startedAt: Long?,
+    val callType: String?,
+)
 
 const val ALL_CHATS_FOLDER_ID = "all.chat.folder"
 

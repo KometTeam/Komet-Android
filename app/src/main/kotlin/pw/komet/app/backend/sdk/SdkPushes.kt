@@ -22,6 +22,10 @@ import pw.komet.app.backend.protocol.ServerPushDecoder
  */
 object SdkPushes {
     fun of(event: KolibriEvent): ServerPush? {
+        if (event.kind == "chat.changed") {
+            val packet = (event.data as? JsonObject)?.get("packet") as? JsonObject
+            if (packet?.get("payload_hex")?.jsonPrimitive?.contentOrNull == null) return event.chatCallChange()
+        }
         if (event.kind == "comment.received") {
             val comment = runCatching { event.decodeData(EventCommentReceived.serializer()) }.getOrNull()
             if (comment != null) {

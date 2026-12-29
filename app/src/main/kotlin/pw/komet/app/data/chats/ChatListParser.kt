@@ -1,5 +1,9 @@
 package pw.komet.app.data.chats
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import pw.komet.app.backend.protocol.intValue
+import pw.komet.app.backend.protocol.textValue
 import pw.komet.app.backend.protocol.longValue
 import pw.komet.app.backend.protocol.ChatConfigPayload
 import pw.komet.app.backend.protocol.ChatFolderPayload
@@ -82,6 +86,8 @@ object ChatListParser {
         val participants = chat.participantMarks()
         val otherId = if (isDialog) otherParticipant(participants, myId) else null
         val peer = otherId?.let(contact)
+        val group = (type == "CHAT" || type == "GROUP_CHAT") && chatId != 0L &&
+            (chat.status == null || chat.status == "ACTIVE")
         return ChatMeta(
             id = chatId,
             type = type,
@@ -106,6 +112,22 @@ object ChatListParser {
             canPin = canPinMessages(type, chat, myId),
             lastMentionId = chat.lastMentionMessageId.longValue()?.takeIf { it > 0 } ?: 0L,
             commentsEnabled = type == "CHANNEL" && "COMMENTS" in chat.enabledOptions(),
+            groupCall = if (group) groupCall(chat) else null,
+            canStartGroupCall = group && ("ONLY_ADMIN_CAN_CALL" !in chat.enabledOptions() ||
+                chat.resolvedOwner == myId || myId in chat.adminIds()),
+        )
+    }
+
+    private fun groupCall(chat: ChatPayload): ChatGroupCall? {
+        val room = chat.videoConversation as? JsonObject ?: return null
+        return ChatGroupCall(
+            conversationId = room["conversationId"].textValue()?.takeIf { it.isNotBlank() } ?: return null,
+            joinLink = room["joinLink"].textValue()?.takeIf { it.isNotBlank() },
+            participants = room["approxParticipantsCount"].intValue()?.takeIf { it >= 0 },
+            previewIds = (room["previewParticipantIds"] as? JsonArray).orEmpty()
+                .mapNotNull { it.longValue()?.takeIf { id -> id > 0L } }.distinct(),
+            startedAt = room["startedAt"].longValue(),
+            callType = room["callType"].textValue(),
         )
     }
 

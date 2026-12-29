@@ -769,4 +769,15 @@
     <string name="group_invites_load_failed">Не удалось загрузить пригласительные ссылки</string>
     <string name="group_invites_unconfirmed">Не удалось подтвердить изменение. Перед повторной попыткой проверьте список.</string>
     <string name="channel_live_badge">ЭФИР</string>
+    <string name="call_link_create">Создать ссылку на звонок</string>
+    <string name="call_link_title">Ссылка на звонок</string>
+    <string name="call_link_hint">К звонку может присоединиться любой, у кого есть ссылка.</string>
+    <string name="call_link_join_prompt">Присоединиться к звонку?</string>
+    <string name="call_link_qr_hint">Отсканируйте код, чтобы присоединиться к звонку.</string>
+    <string name="call_link_copy_failed">Не удалось скопировать ссылку на звонок</string>
+    <string name="group_calls_unsupported">На этом устройстве звонки не поддерживаются</string>
+    <string name="group_call_leave">Выйти из звонка</string>
+    <string name="group_call_speaking">Говорит</string>
+    <string name="group_call_invite_failed">Не удалось получить ссылку на звонок</string>
+    <string name="group_call_return">Вернуться к звонку</string>
 </resources>

@@ -67,6 +67,48 @@ class MaxLinkTest {
     }
 
     @Test
+    fun callLinksKeepTheCaseOfTheIdAndDiscardTracking() {
+        val url = "https://max.ru/joincall/AbC-12_x.9"
+        for (link in listOf(
+            url, "max.ru/joincall/AbC-12_x.9", "https://www.max.ru/joincall/AbC-12_x.9/?ref=1#here",
+            "komet://joincall/AbC-12_x.9", "max://joincall/AbC-12_x.9?startapp=foo",
+            "komet://max.ru/joincall/AbC-12_x.9", "max://max.ru/joincall/AbC-12_x.9",
+        )) {
+            assertEquals(link, MaxLink.Call(url), MaxLink.parse(link))
+        }
+        assertEquals(MaxLink.Call("https://max.ru/joincall/123"), MaxLink.parse("max.ru/joincall/123"))
+        val longest = "https://max.ru/joincall/" + "a".repeat(256)
+        assertEquals(MaxLink.Call(longest), MaxLink.parse(longest))
+    }
+
+    @Test
+    fun malformedCallLinksNeverFallThroughToPublicNamesOrPosts() {
+        for (link in listOf(
+            "https://example.com/joincall/abc", "https://max.ru.example.com/joincall/abc",
+            "http://max.ru/joincall/abc", "https://user@max.ru/joincall/abc", "https://max.ru:123/joincall/abc",
+            "max.ru/joincall", "max.ru/joincall/?start=1", "komet://joincall", "max://joincall/",
+            "max.ru/joincall//abc", "komet://joincall//abc", "max://joincall/abc/123",
+            "max.ru/joincall/abc/extra", "max.ru/joincall/a%2Fb", "max.ru/joincall/a+b",
+            "max.ru/joincall/.", "max.ru/joincall/..", "max.ru/joincall/" + "a".repeat(257),
+        )) {
+            assertNull(link, MaxLink.parse(link))
+        }
+    }
+
+    @Test
+    fun sdkCallLinkMayBeAnAddressOrJustAnId() {
+        val url = "https://max.ru/joincall/Zz9"
+        assertEquals(url, MaxLink.callUrl(url))
+        assertEquals(url, MaxLink.callUrl("Zz9"))
+        assertEquals(url, MaxLink.callUrl("joincall/Zz9"))
+        assertNull(MaxLink.parse("Zz9"))
+        assertNull(MaxLink.callUrl(null))
+        assertNull(MaxLink.callUrl(""))
+        assertNull(MaxLink.callUrl("https://example.org/joincall/abc"))
+        assertNull(MaxLink.callUrl("https://max.ru/join/abc"))
+    }
+
+    @Test
     fun notOurs() {
         assertNull(MaxLink.parse("https://example.com/join/abc"))
         assertNull(MaxLink.parse("https://max.ru/privacy"))

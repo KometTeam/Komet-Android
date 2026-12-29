@@ -175,7 +175,7 @@ fun CallScreen(
 
 /** Material You from the peer: their avatar colour seeds the scheme, light or dark as the app is. */
 @Composable
-private fun PeerTheme(name: String, content: @Composable () -> Unit) {
+internal fun PeerTheme(name: String, content: @Composable () -> Unit) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val seed = remember(name) { Color(AvatarFill.argb(name).second) }
     val scheme = remember(seed, dark) { AccentScheme.of(seed, dark) }
@@ -184,7 +184,7 @@ private fun PeerTheme(name: String, content: @Composable () -> Unit) {
 
 
 @Composable
-private fun TopRow(state: CallState, onMinimize: () -> Unit) {
+internal fun TopRow(state: CallState, onMinimize: () -> Unit, actions: @Composable () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     var details by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -193,6 +193,7 @@ private fun TopRow(state: CallState, onMinimize: () -> Unit) {
             SymbolIcon(Symbols.keyboard_arrow_down, color = cs.onSurfaceVariant, size = 24.dp)
         }
         Spacer(Modifier.weight(1f))
+        actions()
         AnimatedVisibility(
             visible = state.phase == CallPhase.Active || state.phase == CallPhase.Connecting,
             enter = fadeIn(),
@@ -262,7 +263,7 @@ private fun PeerPortrait(state: CallState, name: String, avatarUrl: String?) {
 }
 
 @Composable
-private fun StatusLine(state: CallState) {
+internal fun StatusLine(state: CallState) {
     val text = when (state.phase) {
         CallPhase.Incoming -> stringResource(if (state.video) R.string.call_incoming_video else R.string.call_incoming)
         CallPhase.Requesting, CallPhase.Ringing -> stringResource(R.string.call_status_ringing) + dots()
@@ -303,7 +304,7 @@ private fun dots(): String {
 }
 
 @Composable
-private fun elapsed(since: Long?): String {
+internal fun elapsed(since: Long?): String {
     val seconds by produceState(0L, since) {
         while (since != null) {
             value = (SystemClock.elapsedRealtime() - since) / 1_000
@@ -363,7 +364,7 @@ private fun IncomingControls(onAnswer: () -> Unit, onDecline: () -> Unit) {
 }
 
 @Composable
-private fun ActiveControls(
+internal fun ActiveControls(
     state: CallState,
     route: AudioRoute,
     routes: List<AudioRoute>,
@@ -414,7 +415,8 @@ private fun ActiveControls(
             enabled = enabled,
             onClick = { onMute(!state.muted) },
         )
-        CallButton(Symbols.call_end, stringResource(R.string.call_end_button), cs.error, cs.onError, enabled = enabled, onClick = onHangUp)
+        val end = stringResource(if (state.group == null) R.string.call_end_button else R.string.group_call_leave)
+        CallButton(Symbols.call_end, end, cs.error, cs.onError, enabled = enabled, onClick = onHangUp)
     }
 }
 
