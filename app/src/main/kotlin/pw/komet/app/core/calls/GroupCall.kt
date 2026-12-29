@@ -67,11 +67,12 @@ data class OngoingCall(
     val connectedAt: Long?,
     val muted: Boolean,
     val video: Boolean,
+    val held: Boolean = false,
 )
 
 internal fun ongoingCall(state: CallState?, inFront: Boolean): OngoingCall? {
-    if (state == null || !state.live || inFront) return null
+    if (state == null || !state.live || !state.admitted || inFront) return null
     return OngoingCall(
-        state.key, state.peerId, state.group != null, state.group?.title, state.phase, state.connectedAt, state.muted, state.videoRoute,
+        state.key, state.peerId, state.group != null, state.group?.title, state.phase, state.connectedAt, state.muted, state.videoRoute, state.held,
     )
 }

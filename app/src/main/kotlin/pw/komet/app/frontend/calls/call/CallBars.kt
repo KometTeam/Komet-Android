@@ -49,7 +49,10 @@ internal fun CallBar(room: ChatGroupCall? = null, onJoin: (() -> Unit)? = null) 
         OngoingBar(
             call, name,
             onOpen = { CallManager.openScreen(context) },
-            onMute = { if (CallManager.state.value?.key == call.key) CallManager.setMuted(!call.muted) },
+            onMute = {
+                val current = CallManager.state.value
+                if (current?.key == call.key && !current.held) CallManager.setMuted(!call.muted)
+            },
             onEnd = { if (CallManager.state.value?.key == call.key) CallManager.hangUp() },
         )
     } else if (room != null && onJoin != null) {
@@ -74,7 +77,7 @@ private fun OngoingBar(call: OngoingCall, name: String, onOpen: () -> Unit, onMu
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SymbolIcon(if (call.video) Symbols.videocam else Symbols.phone_in_talk, cs.onPrimaryContainer, modifier = Modifier.padding(horizontal = 8.dp))
-        val status = when (call.phase) {
+        val status = if (call.held) stringResource(R.string.call_status_on_hold) else when (call.phase) {
             CallPhase.Active -> elapsed(call.connectedAt)
             CallPhase.Incoming -> stringResource(if (call.video) R.string.call_incoming_video else R.string.call_incoming)
             CallPhase.Requesting, CallPhase.Ringing -> stringResource(R.string.call_status_ringing)
@@ -92,7 +95,7 @@ private fun OngoingBar(call: OngoingCall, name: String, onOpen: () -> Unit, onMu
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        if (!incoming) {
+        if (!incoming && !call.held) {
             val muteLabel = stringResource(if (call.muted) R.string.call_unmute else R.string.call_mute)
             IconButton(onClick = onMute, modifier = Modifier.semantics { contentDescription = muteLabel }) {
                 SymbolIcon(if (call.muted) Symbols.mic_off else Symbols.mic, cs.onPrimaryContainer)

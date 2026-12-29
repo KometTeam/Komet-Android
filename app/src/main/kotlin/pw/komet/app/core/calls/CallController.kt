@@ -44,6 +44,8 @@ interface CallMedia {
     fun start(stream: CallStream)
 
     fun stop()
+
+    val stopping: Job? get() = null
 }
 
 enum class CallPhase { Incoming, Requesting, Ringing, Connecting, Active, Ended }
@@ -72,6 +74,10 @@ data class CallState(
     val peerMedia: PeerMedia? = null,
     val peerFrame: Boolean = false,
     val group: GroupCall? = null,
+    val admitted: Boolean = true,
+    val managed: Boolean = false,
+    val mediaEnabled: Boolean = phase == CallPhase.Active,
+    val held: Boolean = false,
 ) {
     val live: Boolean get() = phase != CallPhase.Ended
     val quality: CallQuality? get() = stats?.quality
@@ -85,12 +91,15 @@ data class CallState(
  * notification and the service follow. A call that ends stays [CallPhase.Ended] for
  * [lingerMillis], so its screen can say so, then the state clears.
  */
-class CallController(
+class CallController internal constructor(
     private val scope: CoroutineScope,
     private val backend: CallBackend,
     private val media: CallMedia,
     private val clock: () -> Long,
     private val lingerMillis: Long = 1_500,
+    private val telecom: TelecomAdapter? = null,
+    private val prepareAnswer: () -> Boolean = { true },
+    private val prepareLegacy: (CallState) -> Boolean = { true },
 ) {
     private val _state = MutableStateFlow<CallState?>(null)
     val state: StateFlow<CallState?> = _state.asStateFlow()
@@ -98,31 +107,53 @@ class CallController(
     @Volatile private var stream: CallStream? = null
     private var starting: Job? = null
     private var clearing: Job? = null
+    private var session: TelecomSession? = null
     private var keys = 0L
     private val earlyEvents = LinkedHashMap<Pair<String, Class<out CallEvent>>, CallEvent>()
 
     @Synchronized
     fun group(target: GroupTarget, title: String?): Boolean {
         if (_state.value?.live == true) return false
-        val key = begin(CallState(++keys, 0, true, false, CallPhase.Connecting, group = GroupCall(title)))
-        val opened = runCatching { backend.group(target) }.getOrElse { return end(key, CallEnd.Failed).let { true } }
+        begin(CallState(++keys, 0, true, false, CallPhase.Connecting, group = GroupCall(title))) {
+            backend.group(target)
+        }
+        return true
+    }
+
+    @Synchronized
+    fun call(peerId: Long, video: Boolean = false): Boolean {
+        if (_state.value?.live == true) return false
+        begin(CallState(++keys, peerId, outgoing = true, video = video, phase = CallPhase.Requesting, cameraOn = video)) {
+            backend.call(peerId, video)
+        }
+        return true
+    }
+
+    @Synchronized
+    internal fun telecomReady(key: Long, dial: (() -> CallStream)?, managed: Boolean) {
+        val now = _state.value?.takeIf { it.key == key && it.live } ?: return
+        if (!managed) session = null
+        val admitted = now.copy(admitted = true, managed = managed)
+        _state.value = admitted
+        if (dial == null) return
+        if (!managed && !prepareLegacy(admitted)) return end(key, CallEnd.Failed)
+        val opened = runCatching(dial).getOrElse { return end(key, CallEnd.Failed) }
         stream = opened
         starting = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val id = try {
                 opened.started()
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                end(key, CallEnd.Failed)
+            } catch (failure: Exception) {
+                end(key, if (failure is CallRestricted) CallEnd.Restricted else CallEnd.Failed)
                 return@launch
             }
-            started(key, id, opened)
+            started(key, id)
         }
-        return true
     }
 
     @Synchronized
-    private fun started(key: Long, id: String, opened: CallStream) {
+    private fun started(key: Long, id: String) {
         val current = _state.value
         if (current?.key != key || !current.live) {
             if (current?.live != true || current.conversationId != id) {
@@ -133,42 +164,30 @@ class CallController(
         val waiting = earlyEvents.values.filter { it.conversationId == id }
         earlyEvents.clear()
         val ended = waiting.filterIsInstance<CallEvent.Ended>().firstOrNull()
-        if (ended != null) return end(key, endOf(current, ended.reason))
+        if (ended != null) return end(key, endOf(current, ended.reason), remote = true)
         update(key) {
             if (it.group != null) connected(it.copy(conversationId = id))
             else it.copy(conversationId = id, phase = CallPhase.Ringing)
         }
         waiting.forEach(::onEvent)
-        if (current.group != null) media.start(opened)
-    }
-
-    @Synchronized
-    fun call(peerId: Long, video: Boolean = false): Boolean {
-        if (_state.value?.live == true) return false
-        val key = begin(CallState(++keys, peerId, outgoing = true, video = video, phase = CallPhase.Requesting, cameraOn = video))
-        val opened = runCatching { backend.call(peerId, video) }.getOrElse { return end(key, CallEnd.Failed).let { true } }
-        stream = opened
-        starting = scope.launch {
-            val id = try {
-                opened.started()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (failure: Throwable) {
-                end(key, if (failure is CallRestricted) CallEnd.Restricted else CallEnd.Failed)
-                return@launch
-            }
-            started(key, id, opened)
-        }
-        return true
+        if (current.group != null) activate(key)
     }
 
     @Synchronized
     fun answer() {
         val current = _state.value?.takeIf { it.phase == CallPhase.Incoming } ?: return
+        session?.requestAnswer() ?: telecomAnswer(current.key, current.video)
+    }
+
+    @Synchronized
+    internal fun telecomAnswer(key: Long, video: Boolean) {
+        val current = _state.value?.takeIf { it.key == key && it.phase == CallPhase.Incoming } ?: return
         val id = current.conversationId ?: return
+        if ((!current.managed && !prepareLegacy(current)) || !prepareAnswer()) return decline()
         val opened = runCatching { backend.answer(id) }.getOrElse { return end(current.key, CallEnd.Failed) }
         stream = opened
-        update(current.key) { it.copy(phase = CallPhase.Connecting) }
+        if (current.muted) runCatching { opened.setMuted(true) }.getOrElse { return telecomFailed(key) }
+        _state.value = current.copy(phase = CallPhase.Connecting, mediaEnabled = true, video = video)
         media.start(opened)
         starting = scope.launch {
             try {
@@ -186,8 +205,12 @@ class CallController(
     @Synchronized
     fun decline() {
         val current = _state.value?.takeIf { it.phase == CallPhase.Incoming } ?: return
+        reject(current, CallEnd.Declined)
+    }
+
+    private fun reject(current: CallState, reason: CallEnd) {
         val id = current.conversationId
-        end(current.key, CallEnd.Declined)
+        end(current.key, reason)
         if (id != null) scope.launch { runCatching { backend.reject(id) } }
     }
 
@@ -195,28 +218,85 @@ class CallController(
     fun hangUp() {
         val current = _state.value?.takeIf { it.live } ?: return
         if (current.phase == CallPhase.Incoming) return decline()
+        leave(current, CallEnd.HungUp)
+    }
+
+    private fun leave(current: CallState, reason: CallEnd) {
         val id = current.conversationId
-        end(current.key, CallEnd.HungUp)
-        if (id != null || current.group == null) scope.launch { runCatching { backend.hangUp(id) } }
+        val started = stream != null
+        end(current.key, reason)
+        if (started && (id != null || current.group == null)) scope.launch { runCatching { backend.hangUp(id) } }
+    }
+
+    @Synchronized
+    internal fun telecomDisconnect(key: Long, reason: CallEnd? = null) {
+        val now = _state.value?.takeIf { it.key == key && it.live } ?: return
+        if (now.phase == CallPhase.Incoming) reject(now, reason ?: CallEnd.Declined)
+        else leave(now, reason ?: CallEnd.HungUp)
+    }
+
+    @Synchronized
+    internal fun telecomFailed(key: Long) {
+        val now = _state.value?.takeIf { it.key == key && it.live } ?: return
+        if (now.phase == CallPhase.Incoming) decline() else leave(now, CallEnd.Failed)
+    }
+
+    @Synchronized
+    fun resume() {
+        if (_state.value?.held == true) session?.resume()
+    }
+
+    @Synchronized
+    internal fun telecomHold(key: Long): Job? {
+        val now = _state.value?.takeIf { it.key == key && it.live } ?: return null
+        if (now.held) return media.stopping
+        if (now.phase != CallPhase.Active && !(now.phase == CallPhase.Connecting && !now.outgoing)) {
+            hangUp()
+            return media.stopping
+        }
+        update(key) { it.copy(held = true, mediaEnabled = false, peerFrame = false) }
+        media.stop()
+        runCatching { stream?.setMuted(true) }
+        return media.stopping
+    }
+
+    private fun activate(key: Long) {
+        session?.activate() ?: telecomActive(key, resume = false)
+    }
+
+    @Synchronized
+    internal fun telecomActive(key: Long, resume: Boolean) {
+        val now = _state.value?.takeIf { it.key == key && it.live && it.held == resume && !it.mediaEnabled } ?: return
+        val opened = stream ?: return
+        if (resume || now.muted) runCatching { opened.setMuted(now.muted) }.getOrElse { return telecomFailed(key) }
+        media.start(opened)
+        update(key) { it.copy(held = false, mediaEnabled = true) }
+    }
+
+    @Synchronized
+    internal fun telecomMute(key: Long, muted: Boolean) {
+        val now = _state.value?.takeIf { it.key == key && it.live && !it.held && it.muted != muted } ?: return
+        if (stream == null) update(now.key) { it.copy(muted = muted) } else setMuted(muted)
     }
 
     @Synchronized
     fun setMuted(muted: Boolean) {
-        val current = _state.value?.takeIf { it.live } ?: return
+        val current = _state.value?.takeIf { it.live && !it.held && it.muted != muted } ?: return
         val opened = stream ?: return
         if (runCatching { opened.setMuted(muted) }.isFailure) return
         update(current.key) { it.copy(muted = muted) }
+        session?.mute(muted)
     }
 
     @Synchronized
     fun videoFor(key: Long): CallVideo? {
         val current = state.value
-        if (current?.key != key || current.group != null || current.phase != CallPhase.Active) return null
+        if (current?.key != key || current.group != null || current.phase != CallPhase.Active || !current.mediaEnabled) return null
         return stream?.video
     }
 
     fun setCamera(key: Long, enabled: Boolean) = update(key) {
-        if (it.group == null && it.live && it.phase != CallPhase.Incoming) it.copy(cameraOn = enabled) else it
+        if (it.group == null && it.live && !it.held && it.phase != CallPhase.Incoming) it.copy(cameraOn = enabled) else it
     }
 
     fun flipCamera(key: Long) = update(key) {
@@ -224,7 +304,7 @@ class CallController(
     }
 
     fun setPeerFrame(key: Long, visible: Boolean) = update(key) {
-        if (it.group == null && it.phase == CallPhase.Active && it.peerMedia?.enabled != false) it.copy(peerFrame = visible) else it
+        if (it.group == null && it.phase == CallPhase.Active && it.mediaEnabled && it.peerMedia?.enabled != false) it.copy(peerFrame = visible) else it
     }
 
     @Synchronized
@@ -260,10 +340,10 @@ class CallController(
         when (event) {
             is GroupEvent -> update(current.key) { it.copy(group = it.group?.apply(event)) }
             is CallEvent.Accepted -> if (current.outgoing && current.phase in RINGING) {
-                stream?.let(media::start)
                 update(current.key) { connected(it) }
+                activate(current.key)
             }
-            is CallEvent.Ended -> end(current.key, endOf(current, event.reason))
+            is CallEvent.Ended -> end(current.key, endOf(current, event.reason), remote = true)
             is CallEvent.PeerMuted -> update(current.key) { it.copy(peerMuted = event.muted) }
             is CallEvent.MediaChanged -> if (current.group == null && current.phase != CallPhase.Incoming) {
                 update(current.key) { it.copy(peerMedia = event.media, peerFrame = it.peerFrame && event.media.enabled) }
@@ -275,21 +355,31 @@ class CallController(
 
     private fun connected(state: CallState) = state.copy(phase = CallPhase.Active, connectedAt = state.connectedAt ?: clock())
 
-    private fun begin(state: CallState): Long {
+    private fun begin(state: CallState, dial: (() -> CallStream)? = null) {
         clearing?.cancel()
-        _state.value = state
-        return state.key
+        _state.value = state.copy(admitted = telecom == null, managed = telecom != null)
+        if (telecom == null) {
+            telecomReady(state.key, dial, managed = false)
+        } else {
+            val call = TelecomSession(state, this)
+            session = call
+            scope.launch { call.run(telecom, dial) }
+        }
     }
 
     @Synchronized
-    private fun end(key: Long, reason: CallEnd) {
+    private fun end(key: Long, reason: CallEnd, remote: Boolean = false) {
         if (_state.value?.key != key || _state.value?.live != true) return
         earlyEvents.clear()
         starting?.cancel()
         media.stop()
         val closing = stream
         stream = null
-        update(key) { it.copy(phase = CallPhase.Ended, end = reason, cameraOn = false, peerMedia = null, peerFrame = false) }
+        update(key) {
+            it.copy(phase = CallPhase.Ended, end = reason, cameraOn = false, peerMedia = null, peerFrame = false, held = false, mediaEnabled = false)
+        }
+        session?.end(reason, remote)
+        session = null
         if (closing != null) scope.launch { runCatching { closing.close() } }
         clearing = scope.launch {
             delay(if (reason == CallEnd.Restricted) lingerMillis * RESTRICTED_LINGER_FACTOR else lingerMillis)
@@ -297,8 +387,12 @@ class CallController(
         }
     }
 
-    private inline fun update(key: Long, crossinline change: (CallState) -> CallState) {
-        _state.update { if (it?.key == key) change(it) else it }
+    @Synchronized
+    private fun update(key: Long, change: (CallState) -> CallState) {
+        val before = _state.value?.takeIf { it.key == key } ?: return
+        val after = change(before)
+        _state.value = after
+        if (after.live && before.videoRoute != after.videoRoute) session?.video(after.videoRoute)
     }
 
     private companion object {

@@ -49,7 +49,7 @@ class CallActivity : ComponentActivity() {
     private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (answerOnGrant) {
             answerOnGrant = false
-            if (granted) CallManager.answer(this) else CallManager.decline()
+            if (granted) CallManager.answer() else CallManager.decline()
         }
     }
 
@@ -98,7 +98,7 @@ class CallActivity : ComponentActivity() {
     private fun answer() {
         if (CallManager.state.value?.phase != CallPhase.Incoming) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            CallManager.answer(this)
+            CallManager.answer()
         } else {
             answerOnGrant = true
             microphone.launch(Manifest.permission.RECORD_AUDIO)
@@ -117,12 +117,17 @@ class CallActivity : ComponentActivity() {
         val route by CallManager.router.route.collectAsStateWithLifecycle()
         val routes by CallManager.router.available.collectAsStateWithLifecycle()
         val notify = LocalShowNotification.current
-        val video = remember(state.phase) { CallManager.videoFor(state.key) }
-        var preview by remember { mutableStateOf<SurfaceRequest?>(null) }
-        var canFlip by remember { mutableStateOf(false) }
+        val video = remember(state.phase, state.mediaEnabled) {
+            if (state.mediaEnabled) CallManager.videoFor(state.key) else null
+        }
+        var preview by remember(video) { mutableStateOf<SurfaceRequest?>(null) }
+        var canFlip by remember(video) { mutableStateOf(false) }
         var waiting by rememberSaveable { mutableLongStateOf(0L) }
         val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (waiting == state.key && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            val current = CallManager.state.value
+            if (waiting == state.key && current?.key == state.key && current.live && !current.held &&
+                lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            ) {
                 if (granted) CallManager.setCamera(state.key, true) else notify(getString(R.string.call_camera_needed))
             }
             waiting = 0L
@@ -155,6 +160,7 @@ class CallActivity : ComponentActivity() {
             onAnswer = ::answer,
             onDecline = CallManager::decline,
             onHangUp = CallManager::hangUp,
+            onResume = CallManager::resume,
             onMute = CallManager::setMuted,
             onRoute = { CallManager.router.select(it) },
             onMinimize = ::finish,

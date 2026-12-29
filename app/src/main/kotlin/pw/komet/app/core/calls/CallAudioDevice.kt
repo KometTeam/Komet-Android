@@ -16,14 +16,21 @@ import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.RequiresApi
+import androidx.core.telecom.CallControlScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import pw.komet.app.core.coroutines.LoggedFailures
 import kotlin.math.sqrt
@@ -38,6 +45,8 @@ enum class AudioRoute { Earpiece, Speaker, Bluetooth, Headset }
 class AndroidCallMedia(context: Context) : CallMedia {
     private val app = context.applicationContext
     private var scope: CoroutineScope? = null
+    override var stopping: Job? = null
+        private set
     private val _peerLevel = MutableStateFlow(0f)
     val peerLevel: StateFlow<Float> = _peerLevel.asStateFlow()
 
@@ -51,6 +60,7 @@ class AndroidCallMedia(context: Context) : CallMedia {
     }
 
     override fun stop() {
+        stopping = scope?.coroutineContext?.get(Job) ?: stopping
         scope?.cancel()
         scope = null
         _peerLevel.value = 0f
@@ -153,6 +163,7 @@ class CallAudioRouter(context: Context) {
     private var engaged = false
     private var chosen = false
     private var video = false
+    private var telecom: TelecomRoutes? = null
 
     private val devices = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = refresh(pick = true)
@@ -160,14 +171,49 @@ class CallAudioRouter(context: Context) {
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = refresh(pick = true)
     }
 
-    fun engage(speaker: Boolean) {
-        if (engaged) return
-        engaged = true
-        chosen = false
-        video = speaker
-        audio.mode = AudioManager.MODE_IN_COMMUNICATION
-        if (Build.VERSION.SDK_INT >= 26) {
+    @RequiresApi(26)
+    internal suspend fun followTelecom(scope: CallControlScope, speaker: Boolean, enabled: Flow<Boolean>) = coroutineScope {
+        val session = TelecomRoutes(speaker, coroutineContext.job)
+        synchronized(this@CallAudioRouter) {
+            ensureActive()
+            if (engaged) return@coroutineScope
+            telecom?.job?.cancel()
+            telecom = session
+        }
+        try {
+            session.follow(scope, enabled) { current, routes ->
+                synchronized(this@CallAudioRouter) {
+                    if (telecom === session) {
+                        _available.value = routes
+                        if (current != null) _route.value = current
+                    }
+                }
+            }
+        } finally {
+            synchronized(this@CallAudioRouter) {
+                if (telecom === session) {
+                    telecom = null
+                    _route.value = AudioRoute.Earpiece
+                    _available.value = listOf(AudioRoute.Earpiece, AudioRoute.Speaker)
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    fun engage(speaker: Boolean, interrupted: () -> Unit): Boolean {
+        if (engaged) release()
+        if (audio.mode == AudioManager.MODE_IN_CALL) return false
+        telecom?.job?.cancel()
+        telecom = null
+        val listener = AudioManager.OnAudioFocusChangeListener { change ->
+            if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                interrupted()
+            }
+        }
+        val result = if (Build.VERSION.SDK_INT >= 26) {
             val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setOnAudioFocusChangeListener(listener, main)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
@@ -178,14 +224,25 @@ class CallAudioRouter(context: Context) {
             focus = request
             audio.requestAudioFocus(request)
         } else {
+            focus = listener
             @Suppress("DEPRECATION")
-            audio.requestAudioFocus(null, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            audio.requestAudioFocus(listener, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         }
+        if (result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            focus = null
+            return false
+        }
+        engaged = true
+        chosen = false
+        video = speaker
+        audio.mode = AudioManager.MODE_IN_COMMUNICATION
         audio.registerAudioDeviceCallback(devices, main)
         refresh(pick = false)
         select(preferred(speaker), byUser = false)
+        return true
     }
 
+    @Synchronized
     fun release() {
         if (!engaged) return
         engaged = false
@@ -202,14 +259,16 @@ class CallAudioRouter(context: Context) {
             (focus as? AudioFocusRequest)?.let(audio::abandonAudioFocusRequest)
         } else {
             @Suppress("DEPRECATION")
-            audio.abandonAudioFocus(null)
+            audio.abandonAudioFocus(focus as? AudioManager.OnAudioFocusChangeListener)
         }
         focus = null
-        audio.mode = AudioManager.MODE_NORMAL
+        if (audio.mode == AudioManager.MODE_IN_COMMUNICATION) audio.mode = AudioManager.MODE_NORMAL
         _route.value = AudioRoute.Earpiece
     }
 
+    @Synchronized
     fun select(route: AudioRoute, byUser: Boolean = true) {
+        telecom?.let { return it.select(route, byUser) }
         if (!engaged) return
         if (byUser) chosen = true
         if (Build.VERSION.SDK_INT >= 31) {
@@ -236,14 +295,18 @@ class CallAudioRouter(context: Context) {
         }
     }
 
+    @Synchronized
     fun videoChanged(enabled: Boolean) {
+        telecom?.let { return it.videoChanged(enabled) }
         if (!engaged) return
         video = enabled
         if (enabled && route.value == AudioRoute.Earpiece) chosen = false
         if (!chosen) select(preferred(enabled), byUser = false)
     }
 
+    @Synchronized
     private fun refresh(pick: Boolean) {
+        if (!engaged) return
         val found = if (Build.VERSION.SDK_INT >= 31) {
             audio.availableCommunicationDevices.mapNotNull { routeOf(it.type) }
         } else {
@@ -252,7 +315,7 @@ class CallAudioRouter(context: Context) {
         val routes = AudioRoute.entries.filter { it in found || it == AudioRoute.Speaker }
             .let { list -> if (AudioRoute.Headset in list) list - AudioRoute.Earpiece else list }
         _available.value = routes
-        if (!engaged || !pick) return
+        if (!pick) return
         if (_route.value !in routes || !chosen) select(preferred(video || _route.value == AudioRoute.Speaker), byUser = false)
     }
 

@@ -140,7 +140,13 @@ internal fun GroupCallScreen(state: CallState, group: GroupCall, account: Accoun
                 }
             }
             Box(Modifier.widthIn(max = 480.dp)) {
-                ActiveControls(state, route, routes, CallManager::hangUp, CallManager::setMuted, CallManager.router::select)
+                ActiveControls(
+                    state, route, routes,
+                    onHangUp = CallManager::hangUp,
+                    onResume = CallManager::resume,
+                    onMute = CallManager::setMuted,
+                    onRoute = CallManager.router::select,
+                )
             }
             Spacer(Modifier.height(ParticipantGap))
         }

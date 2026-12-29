@@ -43,8 +43,10 @@ class CallService : Service() {
      * the server refused at once ended before the service's first command ran.
      */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val key = CallManager.state.value?.key
         foreground = promote(camera)
         if (!foreground) {
+            if (key != null && intent?.action != ACTION_STOP) CallManager.serviceFailed(key)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -82,10 +84,10 @@ class CallService : Service() {
             return service.camera == enabled || service.promote(enabled)
         }
 
-        fun start(context: Context) {
+        fun start(context: Context): Boolean =
             runCatching { ContextCompat.startForegroundService(context, Intent(context, CallService::class.java)) }
                 .onFailure { Log.w(TAG, "start failed: ${it.message}") }
-        }
+                .isSuccess
 
         fun stop(context: Context) {
             running?.takeIf { it.foreground }?.let { return it.finish() }

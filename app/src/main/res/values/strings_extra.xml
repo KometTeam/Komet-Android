@@ -611,6 +611,8 @@
     <string name="call_end_missed">Missed call</string>
     <string name="call_end_failed">Couldn\'t connect the call</string>
     <string name="call_end_restricted">Takes calls from contacts only</string>
+    <string name="call_status_on_hold">On hold</string>
+    <string name="call_resume">Resume</string>
     <string name="call_incoming_video">Incoming video call</string>
     <string name="call_camera_needed">Allow camera access to share your video</string>
     <string name="call_camera_switch">Switch camera</string>
@@ -620,6 +622,7 @@
     <string name="call_screen_elapsed">Screen · %1$s</string>
     <string name="call_info_peer_screen">Peer screen sharing</string>
     <string name="call_channel_incoming">Incoming calls</string>
+    <string name="call_channel_incoming_telecom">Incoming calls (Android Telecom)</string>
     <string name="call_channel_ongoing">Ongoing call</string>
     <string name="call_microphone_needed">Without the microphone the other side won\'t hear you</string>
     <string name="call_quality_poor">Poor connection</string>

@@ -1,11 +1,15 @@
 package pw.komet.app.core.calls
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
-import kolibri.sdk.KolibriLibrary
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
+import android.telecom.TelecomManager
+import kolibri.sdk.KolibriLibrary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,11 +58,21 @@ object CallManager {
         media = AndroidCallMedia(app)
         ringer = CallRinger(app)
         router = CallAudioRouter(app)
+        val telecom = if (Build.VERSION.SDK_INT >= 26 && app.getSystemService(TelecomManager::class.java) != null &&
+            (Build.VERSION.SDK_INT < 33 || app.packageManager.hasSystemFeature(PackageManager.FEATURE_TELECOM))
+        ) {
+            AndroidTelecom(app, router) { peerName(app, it) }
+        } else null
         controller = CallController(
             scope = AppScope,
             backend = SdkCallBackend(SdkRuntime::currentClient, SdkRuntime.calls),
             media = media,
             clock = SystemClock::elapsedRealtime,
+            telecom = telecom,
+            prepareAnswer = ::prepareAnswer,
+            prepareLegacy = { call ->
+                router.engage(speaker = call.group != null || call.video) { controller.telecomDisconnect(call.key) }
+            },
         )
         AppScope.launch {
             SdkRuntime.signals.collect { signal -> if (signal is SdkSignal.Call) controller.onEvent(signal.event) }
@@ -82,8 +96,7 @@ object CallManager {
 
     fun call(context: Context, peerId: Long, video: Boolean = false): Boolean {
         if (!supported || !controller.call(peerId, video)) return false
-        router.engage(speaker = video)
-        CallService.start(context)
+        startOutgoing(context)
         openScreen(context)
         return true
     }
@@ -94,10 +107,7 @@ object CallManager {
 
     fun group(context: Context, target: GroupTarget, title: String?): Boolean {
         if (!supported || !controller.group(target, title)) return false
-        if (state.value?.live == true) {
-            router.engage(speaker = true)
-            CallService.start(context)
-        }
+        startOutgoing(context)
         openScreen(context)
         return true
     }
@@ -107,14 +117,23 @@ object CallManager {
         return MaxLink.callUrl(result.takeIf { it.conversationId == conversationId }?.joinLink)
     }
 
-    fun answer(context: Context) {
-        if (state.value?.phase != CallPhase.Incoming) return
+    private fun startOutgoing(context: Context) {
+        val call = state.value?.takeIf { it.live && it.outgoing } ?: return
+        if (!CallService.start(context)) controller.telecomFailed(call.key)
+    }
+
+    fun answer() = controller.answer()
+
+    private fun prepareAnswer(): Boolean {
+        if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
         ringer.stop()
         CallNotifications.cancelIncoming(app)
-        router.engage(speaker = state.value?.video == true)
-        CallService.start(context)
-        controller.answer()
+        return CallService.start(app)
     }
+
+    fun resume() = controller.resume()
+
+    internal fun serviceFailed(key: Long) = controller.telecomFailed(key)
 
     fun decline() = controller.decline()
 
@@ -138,8 +157,9 @@ object CallManager {
         )
     }
 
-    fun peerName(context: Context): String {
-        val current = state.value ?: return context.getString(R.string.call_unknown_name)
+    fun peerName(context: Context): String = state.value?.let { peerName(context, it) } ?: context.getString(R.string.call_unknown_name)
+
+    private fun peerName(context: Context, current: CallState): String {
         current.group?.let { return it.title ?: context.getString(R.string.call_link_group_call) }
         val peer = current.peerId
         val account = (SessionManager.phase.value as? SessionPhase.SignedIn)?.account
@@ -147,9 +167,9 @@ object CallManager {
     }
 
     private fun react(before: CallState?, now: CallState?) {
-        if (now?.phase == CallPhase.Incoming && before?.key != now.key) {
-            ringer.ring()
-            CallNotifications.showIncoming(app, now, peerName(app))
+        if (now?.phase == CallPhase.Incoming && now.admitted && (before?.key != now.key || !before.admitted)) {
+            if (!now.managed) ringer.ring()
+            CallNotifications.showIncoming(app, now, peerName(app), telecom = now.managed)
             if (AppVisibility.visible.value) runCatching { openScreen(app) }
             AppScope.launch { resolvePeer(now.peerId) }
         }
@@ -158,9 +178,11 @@ object CallManager {
             CallNotifications.cancelIncoming(app)
         }
         ringer.ringback(now?.phase == CallPhase.Ringing)
-        if (now != null && now.live && now.phase != CallPhase.Incoming) {
+        if (now != null && now.live && now.admitted && now.phase != CallPhase.Incoming) {
             if (now.group == null && before?.videoRoute != now.videoRoute) router.videoChanged(now.videoRoute)
-            if (now.group == null || before?.key != now.key || before.phase != now.phase) {
+            if (before?.key != now.key || !before.admitted || before.phase != now.phase ||
+                before.held != now.held || before.videoRoute != now.videoRoute
+            ) {
                 CallNotifications.updateOngoing(app, now, peerName(app))
             }
         }
@@ -182,12 +204,15 @@ object CallManager {
         if (account.contacts.get(peerId) != null) return
         runCatching { account.contacts.resolve(setOf(peerId)) }
         val now = state.value ?: return
-        if (now.peerId == peerId && now.phase == CallPhase.Incoming) CallNotifications.showIncoming(app, now, peerName(app))
+        if (now.peerId == peerId && now.phase == CallPhase.Incoming && now.admitted) {
+            CallNotifications.showIncoming(app, now, peerName(app), telecom = now.managed)
+        }
     }
 
     @SuppressLint("WakelockTimeout")
     private fun holdProximity(call: CallState?, route: AudioRoute) {
-        val wanted = call != null && call.live && call.phase != CallPhase.Incoming && !call.videoRoute && route == AudioRoute.Earpiece
+        val wanted = call != null && call.admitted && call.live && !call.held &&
+            call.phase != CallPhase.Incoming && !call.videoRoute && route == AudioRoute.Earpiece
         val power = app.getSystemService(PowerManager::class.java)
         if (wanted && proximity == null && power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
             proximity = power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "komet:call").apply { acquire() }

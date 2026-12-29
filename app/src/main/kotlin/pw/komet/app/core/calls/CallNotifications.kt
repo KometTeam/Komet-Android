@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
@@ -23,32 +25,41 @@ object CallNotifications {
     const val INCOMING_ID = 7_301
     const val ONGOING_ID = 7_302
     private const val INCOMING_CHANNEL = "calls_incoming"
+    private const val TELECOM_INCOMING_CHANNEL = "calls_incoming_telecom"
     private const val ONGOING_CHANNEL = "calls_ongoing"
+    private var lastTelecomIncomingKey: Long? = null
 
-    fun showIncoming(context: Context, state: CallState, name: String) {
-        ensureChannels(context)
-        val notification = NotificationCompat.Builder(context, INCOMING_CHANNEL)
+    @Synchronized
+    fun showIncoming(context: Context, state: CallState, name: String, telecom: Boolean = false) {
+        if (state.phase != CallPhase.Incoming || state.key == lastTelecomIncomingKey) return
+        val channel = if (telecom) TELECOM_INCOMING_CHANNEL else INCOMING_CHANNEL
+        ensureIncomingChannel(context, channel)
+        val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(name)
             .setContentText(context.getString(if (state.video) R.string.call_incoming_video else R.string.call_incoming))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setOngoing(true)
+            .setOnlyAlertOnce(telecom)
             .setAutoCancel(false)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(screen(context, answer = false))
             .setFullScreenIntent(screen(context, answer = false), true)
             .setStyle(NotificationCompat.CallStyle.forIncomingCall(person(name), action(context, ACTION_DECLINE), screen(context, answer = true)).setIsVideo(state.video))
             .build()
+        if (telecom) notification.flags = notification.flags or Notification.FLAG_INSISTENT
         runCatching { NotificationManagerCompat.from(context).notify(INCOMING_ID, notification) }
+            .onSuccess { if (telecom) lastTelecomIncomingKey = state.key }
     }
 
+    @Synchronized
     fun cancelIncoming(context: Context) = NotificationManagerCompat.from(context).cancel(INCOMING_ID)
 
     fun ongoing(context: Context, state: CallState?, name: String): Notification {
-        ensureChannels(context)
+        ensureOngoingChannel(context)
         val text = when (state?.phase) {
-            CallPhase.Active -> null
+            CallPhase.Active -> if (state.held) context.getString(R.string.call_status_on_hold) else null
             CallPhase.Ended -> context.getString(R.string.call_status_ended)
             CallPhase.Connecting -> context.getString(R.string.call_status_connecting)
             else -> context.getString(R.string.call_status_ringing)
@@ -65,7 +76,7 @@ object CallNotifications {
             builder.setStyle(NotificationCompat.CallStyle.forOngoingCall(person(name), action(context, ACTION_HANG_UP)).setIsVideo(state.videoRoute))
         }
         if (text != null) builder.setContentText(text)
-        state?.connectedAt?.let { connected ->
+        state?.connectedAt?.takeUnless { state.held }?.let { connected ->
             builder.setUsesChronometer(true).setShowWhen(true)
                 .setWhen(System.currentTimeMillis() - (SystemClock.elapsedRealtime() - connected))
         }
@@ -95,18 +106,32 @@ object CallNotifications {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    private fun ensureChannels(context: Context) {
+    private fun ensureIncomingChannel(context: Context, channel: String) {
         if (Build.VERSION.SDK_INT < 26) return
         val manager = context.getSystemService(NotificationManager::class.java)
-        if (manager.getNotificationChannel(INCOMING_CHANNEL) == null) {
-            manager.createNotificationChannel(
-                NotificationChannel(INCOMING_CHANNEL, context.getString(R.string.call_channel_incoming), NotificationManager.IMPORTANCE_HIGH).apply {
+        if (manager.getNotificationChannel(channel) != null) return
+        val telecom = channel == TELECOM_INCOMING_CHANNEL
+        val title = if (telecom) R.string.call_channel_incoming_telecom else R.string.call_channel_incoming
+        manager.createNotificationChannel(
+            NotificationChannel(channel, context.getString(title), NotificationManager.IMPORTANCE_HIGH).apply {
+                if (telecom) {
+                    val audio = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                    setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), audio)
+                } else {
                     setSound(null, null)
-                    enableVibration(false)
-                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                },
-            )
-        }
+                }
+                enableVibration(telecom)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            },
+        )
+    }
+
+    private fun ensureOngoingChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < 26) return
+        val manager = context.getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(ONGOING_CHANNEL) == null) {
             manager.createNotificationChannel(
                 NotificationChannel(ONGOING_CHANNEL, context.getString(R.string.call_channel_ongoing), NotificationManager.IMPORTANCE_LOW).apply {

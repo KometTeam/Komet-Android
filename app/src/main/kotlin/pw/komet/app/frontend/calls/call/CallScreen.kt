@@ -126,6 +126,7 @@ fun CallScreen(
     onAnswer: () -> Unit,
     onDecline: () -> Unit,
     onHangUp: () -> Unit,
+    onResume: () -> Unit,
     onMute: (Boolean) -> Unit,
     onRoute: (AudioRoute) -> Unit,
     onMinimize: () -> Unit,
@@ -136,7 +137,7 @@ fun CallScreen(
 ) {
     PeerTheme(name) {
         val cs = MaterialTheme.colorScheme
-        val active = state.phase == CallPhase.Active
+        val active = state.phase == CallPhase.Active && state.mediaEnabled
         val video = active && state.showingVideo
         var controls by rememberSaveable(video) { mutableStateOf(true) }
         var swapped by rememberSaveable(state.cameraOn) { mutableStateOf(false) }
@@ -193,7 +194,7 @@ fun CallScreen(
                         if (incoming) {
                             IncomingControls(onAnswer, onDecline)
                         } else {
-                            ActiveControls(state, route, routes, onHangUp, onMute, onRoute, onCamera)
+                            ActiveControls(state, route, routes, onHangUp, onResume, onMute, onRoute, onCamera)
                         }
                     }
                     Spacer(Modifier.height(24.dp))
@@ -331,7 +332,7 @@ private fun PeerPortrait(state: CallState, name: String, avatarUrl: String?) {
 
 @Composable
 internal fun StatusLine(state: CallState) {
-    val text = when (state.phase) {
+    val text = if (state.held && state.live) stringResource(R.string.call_status_on_hold) else when (state.phase) {
         CallPhase.Incoming -> stringResource(if (state.video) R.string.call_incoming_video else R.string.call_incoming)
         CallPhase.Requesting, CallPhase.Ringing -> stringResource(R.string.call_status_ringing) + dots()
         CallPhase.Connecting -> stringResource(R.string.call_status_connecting)
@@ -436,19 +437,20 @@ internal fun ActiveControls(
     route: AudioRoute,
     routes: List<AudioRoute>,
     onHangUp: () -> Unit,
+    onResume: () -> Unit,
     onMute: (Boolean) -> Unit,
     onRoute: (AudioRoute) -> Unit,
     onCamera: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val enabled = state.phase != CallPhase.Ended
-    var menu by remember { mutableStateOf(false) }
+    var menu by remember(state.held) { mutableStateOf(false) }
     val choosable = routes.any { it == AudioRoute.Bluetooth || it == AudioRoute.Headset }
-    val background = if (state.phase == CallPhase.Active && state.showingVideo) {
+    val background = if (state.phase == CallPhase.Active && state.mediaEnabled && state.showingVideo) {
         Modifier.background(cs.surface.copy(alpha = 0.9f), MaterialTheme.shapes.extraLarge).padding(top = 12.dp, bottom = 8.dp)
     } else Modifier
     Row(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 8.dp).then(background)) {
-        Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+        if (!state.held) Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
             ToggleCallButton(
                 label = stringResource(routeLabel(route)),
                 checked = route != AudioRoute.Earpiece,
@@ -476,7 +478,7 @@ internal fun ActiveControls(
                 }
             }
         }
-        if (onCamera != null) Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+        if (!state.held && onCamera != null) Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
             ToggleCallButton(
                 label = stringResource(R.string.call_video_label),
                 checked = state.cameraOn,
@@ -486,13 +488,17 @@ internal fun ActiveControls(
             )
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
-            ToggleCallButton(
-                label = stringResource(if (state.muted) R.string.call_unmute else R.string.call_mute),
-                checked = state.muted,
-                icon = { container, tint -> MicGlyph(state.muted, tint, container) },
-                enabled = enabled,
-                onClick = { onMute(!state.muted) },
-            )
+            if (state.held) {
+                CallButton(Symbols.play_arrow, stringResource(R.string.call_resume), cs.primary, cs.onPrimary, enabled, onResume)
+            } else {
+                ToggleCallButton(
+                    label = stringResource(if (state.muted) R.string.call_unmute else R.string.call_mute),
+                    checked = state.muted,
+                    icon = { container, tint -> MicGlyph(state.muted, tint, container) },
+                    enabled = enabled,
+                    onClick = { onMute(!state.muted) },
+                )
+            }
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
             val end = stringResource(if (state.group == null) R.string.call_end_button else R.string.group_call_leave)
@@ -657,6 +663,7 @@ private fun CallScreenPreview(phase: CallPhase, dark: Boolean) {
             onAnswer = {},
             onDecline = {},
             onHangUp = {},
+            onResume = {},
             onMute = {},
             onRoute = {},
             onMinimize = {},

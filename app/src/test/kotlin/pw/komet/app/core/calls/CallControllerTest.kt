@@ -1,5 +1,6 @@
 package pw.komet.app.core.calls
 
+import android.telecom.DisconnectCause
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -58,6 +59,260 @@ class CallControllerTest {
     private val media = FakeMedia()
 
     private fun TestScope.controller() = CallController(backgroundScope, backend, media, clock = { 1_000L })
+
+    private class FakeTelecom : TelecomAdapter, TelecomControl {
+        var available = true
+        val admission = CompletableDeferred<Unit>()
+        var activation = CompletableDeferred(true)
+        var answerAllowed = true
+        val log = mutableListOf<String>()
+        lateinit var callbacks: TelecomCallbacks
+
+        override fun register() = available
+
+        override suspend fun addCall(call: CallState, callbacks: TelecomCallbacks, run: suspend (TelecomControl) -> Unit) {
+            this.callbacks = callbacks
+            log += "add ${call.outgoing} ${call.video}"
+            admission.await()
+            run(this)
+        }
+
+        override suspend fun activate(): Boolean {
+            log += "active"
+            return activation.await()
+        }
+
+        override suspend fun answer(video: Boolean): Boolean {
+            log += "answer $video"
+            return answerAllowed
+        }
+
+        override suspend fun mute(muted: Boolean) { log += "mute $muted" }
+        override suspend fun video(video: Boolean) { log += "video $video" }
+        override suspend fun disconnect(reason: CallEnd, remote: Boolean) { log += "end ${disconnectCode(reason, remote)}" }
+    }
+
+    private val telecom = FakeTelecom()
+    private fun TestScope.managed() = CallController(backgroundScope, backend, media, { 1_000L }, telecom = telecom)
+
+    @Test
+    fun disconnectCausesDistinguishRemoteHangupBusyDeclineAndMissed() {
+        assertEquals(DisconnectCause.REMOTE, disconnectCode(CallEnd.HungUp, remote = true))
+        assertEquals(DisconnectCause.LOCAL, disconnectCode(CallEnd.HungUp, remote = false))
+        assertEquals(DisconnectCause.MISSED, disconnectCode(CallEnd.Missed, remote = true))
+        assertEquals(DisconnectCause.BUSY, disconnectCode(CallEnd.Busy, remote = true))
+        assertEquals(DisconnectCause.REJECTED, disconnectCode(CallEnd.Declined, remote = false))
+        assertEquals(DisconnectCause.REMOTE, disconnectCode(CallEnd.NoAnswer, remote = true))
+        assertEquals(DisconnectCause.ERROR, disconnectCode(CallEnd.Restricted, remote = false))
+        assertEquals(DisconnectCause.ERROR, disconnectCode(CallEnd.Failed, remote = false))
+        assertEquals(CallEnd.Missed, telecomEnd(DisconnectCause.MISSED))
+        assertEquals(CallEnd.Declined, telecomEnd(DisconnectCause.REJECTED))
+        assertEquals(CallEnd.Busy, telecomEnd(DisconnectCause.BUSY))
+        assertEquals(CallEnd.Failed, telecomEnd(DisconnectCause.ERROR))
+        assertNull(telecomEnd(DisconnectCause.LOCAL))
+    }
+
+    @Test
+    fun telecomAdmitsTheDialAndActivatesMediaOnlyWhenBothSidesAreReady() = runTest {
+        val calls = managed()
+        telecom.activation = CompletableDeferred()
+        calls.call(42)
+        runCurrent()
+        assertTrue(backend.log.isEmpty())
+        telecom.admission.complete(Unit)
+        runCurrent()
+        backend.streams.single().started.complete("out")
+        runCurrent()
+        assertEquals(listOf("add true false"), telecom.log)
+        calls.onEvent(CallEvent.Accepted("out"))
+        runCurrent()
+        assertFalse(media.running)
+        assertFalse(calls.state.value!!.mediaEnabled)
+        telecom.activation.complete(true)
+        runCurrent()
+        assertTrue(media.running)
+        calls.setCamera(calls.state.value!!.key, true)
+        calls.setMuted(true)
+        runCurrent()
+        assertEquals(listOf("add true false", "active", "video true", "mute true"), telecom.log)
+        telecom.callbacks.muted(false)
+        assertFalse(backend.streams.single().silenced)
+        calls.onEvent(CallEvent.Ended("out", null))
+        runCurrent()
+        assertEquals("end ${DisconnectCause.REMOTE}", telecom.log.last())
+        assertFalse(media.running)
+        assertEquals(listOf("call 42"), backend.log)
+    }
+
+    @Test
+    fun externalAnswerHoldResumeAndDisconnectDoNotEchoCallCommands() = runTest {
+        val calls = managed()
+        calls.onEvent(CallEvent.Incoming("video", 42, true))
+        assertFalse(calls.state.value!!.admitted)
+        telecom.admission.complete(Unit)
+        runCurrent()
+        assertTrue(calls.state.value!!.admitted)
+        telecom.callbacks.answer(video = true)
+        calls.answer()
+        calls.onEvent(CallEvent.MediaChanged("video", PeerMedia(camera = true, screenSharing = false)))
+        backend.streams.single().started.complete("video")
+        runCurrent()
+        assertTrue(media.running)
+        assertFalse(calls.state.value!!.cameraOn)
+        assertEquals(listOf("answer video"), backend.log)
+        calls.setMuted(true)
+        telecom.callbacks.inactive()
+        assertTrue(calls.state.value!!.held)
+        assertTrue(ongoingCall(calls.state.value, false)!!.held)
+        assertFalse(media.running)
+        telecom.callbacks.muted(false)
+        telecom.callbacks.active()
+        assertTrue(calls.state.value!!.muted)
+        assertTrue(media.running)
+        assertFalse(calls.state.value!!.held)
+        telecom.callbacks.disconnect()
+        runCurrent()
+        assertFalse(media.running)
+        assertEquals(listOf("answer video", "hangUp video"), backend.log)
+        assertEquals(listOf("add false true"), telecom.log)
+    }
+
+    @Test
+    fun groupOnHoldStaysQuietIfResumeIsDeniedAndKeepsTheSameStream() = runTest {
+        val calls = managed()
+        telecom.admission.complete(Unit)
+        calls.group(GroupTarget.Start(-42), "Team")
+        runCurrent()
+        val stream = backend.streams.single()
+        stream.started.complete("room")
+        runCurrent()
+        assertEquals(listOf("add true false", "active"), telecom.log)
+        telecom.callbacks.inactive()
+        assertTrue(stream.silenced)
+        assertFalse(media.running)
+        telecom.activation = CompletableDeferred(false)
+        calls.resume()
+        runCurrent()
+        assertTrue(calls.state.value!!.held)
+        assertFalse(media.running)
+        telecom.activation = CompletableDeferred(true)
+        calls.resume()
+        runCurrent()
+        assertFalse(stream.silenced)
+        assertTrue(media.running)
+        assertEquals(1, backend.streams.size)
+        calls.hangUp()
+        runCurrent()
+        assertEquals("end ${DisconnectCause.LOCAL}", telecom.log.last())
+        assertEquals("hangUp room", backend.log.last())
+    }
+
+    @Test
+    fun rejectedAdmissionNeverDialsOrStartsMediaAndLateAdmissionDoesNotReviveACall() = runTest {
+        val calls = managed()
+        calls.call(42)
+        telecom.admission.completeExceptionally(IllegalStateException())
+        runCurrent()
+        assertEquals(CallEnd.Failed, calls.state.value!!.end)
+        assertTrue(backend.log.isEmpty())
+        assertFalse(media.running)
+        val delayed = FakeTelecom()
+        val other = CallController(backgroundScope, backend, media, { 1_000L }, telecom = delayed)
+        other.call(45)
+        runCurrent()
+        other.hangUp()
+        delayed.admission.complete(Unit)
+        runCurrent()
+        assertTrue(backend.log.isEmpty())
+        assertEquals("end ${DisconnectCause.LOCAL}", delayed.log.last())
+    }
+
+    @Test
+    fun unavailableRegistrationUsesLegacyAudioButADeniedCallNeverFallsBack() = runTest {
+        val legacy = mutableListOf<Long>()
+        val calls = CallController(
+            backgroundScope, backend, media, { 1_000L }, telecom = telecom,
+            prepareLegacy = { legacy.add(it.peerId) },
+        )
+        telecom.available = false
+        calls.call(42)
+        runCurrent()
+        assertTrue(calls.state.value!!.admitted)
+        assertFalse(calls.state.value!!.managed)
+        assertEquals(listOf(42L), legacy)
+        assertTrue(telecom.log.isEmpty())
+        backend.streams.single().started.complete("out")
+        runCurrent()
+        calls.onEvent(CallEvent.Accepted("out"))
+        assertTrue(media.running)
+        calls.hangUp()
+        calls.onEvent(CallEvent.Incoming("in", 43, false))
+        runCurrent()
+        assertEquals(listOf(42L), legacy)
+        calls.answer()
+        assertEquals(listOf(42L, 43L), legacy)
+        assertTrue(media.running)
+        calls.hangUp()
+        telecom.available = true
+        telecom.admission.completeExceptionally(IllegalStateException())
+        calls.call(44)
+        runCurrent()
+        assertEquals(CallEnd.Failed, calls.state.value!!.end)
+        assertEquals(listOf(42L, 43L), legacy)
+        assertFalse(media.running)
+    }
+
+    @Test
+    fun legacyAudioFocusRefusalPreventsDialAndRejectsAnIncomingCall() = runTest {
+        val calls = CallController(backgroundScope, backend, media, { 1_000L }, prepareLegacy = { false })
+        calls.call(42)
+        assertEquals(CallEnd.Failed, calls.state.value!!.end)
+        calls.onEvent(CallEvent.Incoming("in", 43, false))
+        calls.answer()
+        runCurrent()
+        assertEquals(listOf("reject in"), backend.log)
+        assertFalse(media.running)
+    }
+
+    @Test
+    fun inAppAnswerGoesThroughTelecomAndAStaleHeadsetCannotControlTheNextCall() = runTest {
+        val calls = managed()
+        telecom.admission.complete(Unit)
+        calls.onEvent(CallEvent.Incoming("one", 42, false))
+        runCurrent()
+        val old = telecom.callbacks
+        calls.answer()
+        assertTrue(backend.log.isEmpty())
+        runCurrent()
+        assertEquals("answer false", telecom.log.last())
+        assertEquals(listOf("answer one"), backend.log)
+        calls.hangUp()
+        calls.onEvent(CallEvent.Incoming("two", 44, true))
+        runCurrent()
+        old.answer(video = false)
+        old.disconnect()
+        old.inactive()
+        assertEquals(CallPhase.Incoming, calls.state.value!!.phase)
+        telecom.callbacks.disconnect()
+        runCurrent()
+        assertEquals("reject two", backend.log.last())
+        assertEquals(CallEnd.Declined, calls.state.value!!.end)
+    }
+
+    @Test
+    fun failedActivationEndsTheRoomInsteadOfTakingAudioFromACellularCall() = runTest {
+        val calls = managed()
+        telecom.admission.complete(Unit)
+        telecom.activation = CompletableDeferred(false)
+        calls.group(GroupTarget.Start(-42), "Team")
+        runCurrent()
+        backend.streams.single().started.complete("room")
+        runCurrent()
+        assertEquals(CallEnd.Failed, calls.state.value!!.end)
+        assertFalse(media.running)
+        assertEquals("hangUp room", backend.log.last())
+        assertEquals("end ${DisconnectCause.ERROR}", telecom.log.last())
+    }
 
     @Test
     fun anAudioCallCanShowEitherCameraWithoutRestartingTheStream() = runTest {
