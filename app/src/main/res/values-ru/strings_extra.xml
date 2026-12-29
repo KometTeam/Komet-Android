@@ -759,4 +759,5 @@
     <string name="group_invites_empty">Дополнительных ссылок пока нет</string>
     <string name="group_invites_load_failed">Не удалось загрузить пригласительные ссылки</string>
     <string name="group_invites_unconfirmed">Не удалось подтвердить изменение. Перед повторной попыткой проверьте список.</string>
+    <string name="channel_live_badge">ЭФИР</string>
 </resources>

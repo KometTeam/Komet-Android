@@ -91,6 +91,13 @@ class ChatListParserTest {
     }
 
     @Test
+    fun onlyAChannelPreviewChecksForLiveStreams() {
+        assertTrue(parse(dialog().copy(type = "CHANNEL"))!!.preview.isChannel)
+        assertFalse(parse(dialog().copy(type = "CHAT"))!!.preview.isChannel)
+        assertFalse(parse(dialog())!!.preview.isChannel)
+    }
+
+    @Test
     fun onlyAChannelWithCommentsEnabledOffersThreads() {
         val channel = ChatPayload(type = "CHANNEL", options = mapOf("COMMENTS" to JsonPrimitive(true)))
         fun enabled(chat: ChatPayload) = ChatListParser.meta(chat, -5, MY_ID, ::contact).commentsEnabled

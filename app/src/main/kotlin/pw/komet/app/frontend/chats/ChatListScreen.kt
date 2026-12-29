@@ -1014,6 +1014,9 @@ fun ChatTile(
                     size = 18.dp,
                 )
             }
+            if (chat.isChannel && !selected && !encrypted) {
+                ChannelLiveBadge(chat.id, cs.surface, Modifier.matchParentSize())
+            }
             androidx.compose.animation.AnimatedVisibility(
                 visible = selected,
                 modifier = Modifier.align(Alignment.BottomEnd),

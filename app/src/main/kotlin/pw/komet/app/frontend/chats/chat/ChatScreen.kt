@@ -177,6 +177,7 @@ import pw.komet.app.frontend.chats.chat.note.openNote
 import pw.komet.app.data.complaints.ComplaintTarget
 import pw.komet.app.frontend.chats.ForwardMultiPickerScreen
 import pw.komet.app.frontend.chats.BotGreetingCard
+import pw.komet.app.frontend.chats.ChannelLiveBadge
 import pw.komet.app.frontend.chats.rememberBotInfo
 import pw.komet.app.frontend.chats.rememberToggleMute
 import kotlinx.coroutines.Dispatchers
@@ -2015,6 +2016,8 @@ private fun ChatHeaderBar(
                             size = 15.dp,
                             borderColor = cs.surfaceContainerHigh,
                         )
+                    } else if (meta?.type == "CHANNEL") {
+                        ChannelLiveBadge(controller.chatId, cs.surfaceContainerHigh, Modifier.matchParentSize())
                     }
                 }
                 Spacer(Modifier.width(12.dp))

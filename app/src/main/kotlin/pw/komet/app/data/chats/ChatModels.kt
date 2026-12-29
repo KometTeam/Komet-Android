@@ -53,6 +53,7 @@ data class ChatPreview(
     val markedAsUnread: Boolean = false,
     val dontDisturbUntil: Long = if (isMuted) -1L else 0L,
     val lastEventTime: Long = lastMessageTime,
+    val isChannel: Boolean = false,
 ) {
     val hasUnread: Boolean get() = unreadCount > 0 || markedAsUnread
 }

@@ -89,8 +89,26 @@ interface ChatDao {
     suspend fun clear(accountId: Long)
 }
 
+data class HistoryPosition(val chatId: Long, val newest: Long?, val newestId: String?, val cursor: String?)
+
 @Dao
 interface MessageDao {
+    @Query(
+        "SELECT c.id AS chatId, m.time AS newest, m.id AS newestId, s.value AS cursor FROM chats c " +
+            "JOIN messages m ON m.accountId = c.accountId AND m.id = " +
+            "(SELECT id FROM messages WHERE accountId = c.accountId AND chatId = c.id AND deleted = 0 " +
+            "ORDER BY time DESC, id DESC LIMIT 1) " +
+            "LEFT JOIN sync_state s ON s.accountId = c.accountId AND s.`key` = :prefix || c.id " +
+            "WHERE c.accountId = :accountId AND c.id IN (:chatIds) AND c.hidden = 0",
+    )
+    suspend fun historyPositions(accountId: Long, chatIds: List<Long>, prefix: String): List<HistoryPosition>
+
+    @Query("SELECT id FROM messages WHERE accountId = :accountId AND chatId = :chatId AND time = :time LIMIT 4096")
+    suspend fun idsAt(accountId: Long, chatId: Long, time: Long): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertMissing(messages: List<MessageEntity>)
+
     @Query(
         "SELECT * FROM messages WHERE accountId = :accountId AND chatId = :chatId " +
             "AND deleted = 0 ORDER BY time DESC, id DESC LIMIT :limit",
@@ -283,6 +301,12 @@ interface ChatSettingsDao {
 interface SyncStateDao {
     @Query("SELECT value FROM sync_state WHERE accountId = :accountId AND `key` = :key")
     suspend fun value(accountId: Long, key: String): String?
+
+    @Query("SELECT value FROM sync_state WHERE accountId = :accountId AND `key` = :key")
+    fun observeValue(accountId: Long, key: String): Flow<String?>
+
+    @Query("DELETE FROM sync_state WHERE accountId = :accountId AND `key` = :key")
+    suspend fun remove(accountId: Long, key: String)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(state: SyncStateEntity)

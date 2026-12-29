@@ -1,8 +1,13 @@
 package pw.komet.app.data.chats
 
+import androidx.room.withTransaction
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import pw.komet.app.backend.protocol.ProtocolJson
 import pw.komet.app.core.database.KometDatabase
+import pw.komet.app.core.database.SyncKeys
 import pw.komet.app.core.database.put
 
 /**
@@ -15,6 +20,12 @@ data class HistoryGap(val edgeTime: Long, val tailTime: Long) {
     val closed: Boolean get() = edgeTime >= tailTime
 
     companion object {
+        fun cover(gaps: List<HistoryGap>, from: Long, through: Long): List<HistoryGap> =
+            gaps.flatMap { gap ->
+                if (gap.edgeTime >= through || gap.tailTime <= from) listOf(gap)
+                else listOf(HistoryGap(gap.edgeTime, from), HistoryGap(through, gap.tailTime)).filterNot { it.closed }
+            }
+
         /**
          * The hole the newest page leaves behind it when it was taken after a while away: a
          * full page whose oldest message is still newer than the newest one stored before
@@ -40,20 +51,41 @@ class HistoryGapStore(
     private val accountId: Long,
     private val database: KometDatabase,
 ) {
-    suspend fun gaps(chatId: Long): List<HistoryGap> {
-        val stored = database.syncState().value(accountId, key(chatId)) ?: return emptyList()
+    fun observe(chatId: Long): Flow<List<HistoryGap>> =
+        database.syncState().observeValue(accountId, key(chatId)).distinctUntilChanged().map(::decode)
+
+    suspend fun gaps(chatId: Long): List<HistoryGap> = decode(database.syncState().value(accountId, key(chatId)))
+
+    private fun decode(stored: String?): List<HistoryGap> {
+        if (stored == null) return emptyList()
         return runCatching {
             ProtocolJson.decodeFromString(GapList.serializer(), stored).gaps
         }.getOrDefault(emptyList())
     }
 
-    suspend fun save(chatId: Long, gaps: List<HistoryGap>) {
-        val open = gaps.filterNot { it.closed }
-        database.syncState().put(
-            accountId,
-            key(chatId),
-            ProtocolJson.encodeToString(GapList.serializer(), GapList(open)),
-        )
+    suspend fun change(chatId: Long, transform: (List<HistoryGap>) -> List<HistoryGap>): List<HistoryGap> =
+        database.withTransaction {
+            val previous = gaps(chatId)
+            val open = transform(previous).filterNot { it.closed }.distinctBy { it.edgeTime }.sortedBy { it.edgeTime }
+            if (previous != open) {
+                database.syncState().put(
+                    accountId,
+                    key(chatId),
+                    ProtocolJson.encodeToString(GapList.serializer(), GapList(open)),
+                )
+            }
+            open
+        }
+
+    suspend fun clear(chatId: Long, through: Long? = null) = database.withTransaction {
+        database.syncState().remove(accountId, SyncKeys.historyCursor(chatId))
+        if (through == null) {
+            database.messages().clearChat(accountId, chatId)
+            database.syncState().remove(accountId, key(chatId))
+        } else {
+            database.messages().clearChatUpTo(accountId, chatId, through)
+            change(chatId) { previous -> previous.filter { it.edgeTime > through } }
+        }
     }
 
     @Serializable

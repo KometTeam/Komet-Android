@@ -2,6 +2,8 @@ package pw.komet.app.core.database
 
 object SyncKeys {
     const val CHAT_MARKER = "chat_marker"
+    const val HISTORY_CURSOR_PREFIX = "history_catch_up:"
+    fun historyCursor(chatId: Long) = "$HISTORY_CURSOR_PREFIX$chatId"
     const val FOLDERS = "folders"
     const val FOLDERS_ORDER = "folders_order"
     const val ADDRESS_BOOK_LOADED = "address_book_loaded"

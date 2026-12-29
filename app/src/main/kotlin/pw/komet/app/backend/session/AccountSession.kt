@@ -77,6 +77,9 @@ import pw.komet.app.data.chats.ChatMembersRepository
 import pw.komet.app.data.chats.ChatRepository
 import pw.komet.app.data.chats.DraftRepository
 import pw.komet.app.data.chats.HistoryGapStore
+import pw.komet.app.data.chats.HistoryCatchUp
+import pw.komet.app.data.chats.SdkCatchUp
+import pw.komet.app.data.chats.LiveStreamRepository
 import pw.komet.app.data.chats.MessageActionRepository
 import pw.komet.app.data.chats.MessageSearchRepository
 import pw.komet.app.data.chats.OutboxRepository
@@ -125,6 +128,7 @@ class AccountSession(
     )
     val members = ChatMembersRepository(contacts, source = SdkChatMembers(sdk))
     val botInfo = BotInfoRepository(SdkBotInfoSource(sdk))
+    internal val liveStreams = LiveStreamRepository { ids -> sdk.run { chatsLiveStreams(ids) }.items }
     val scheduled = ScheduledRepository(SdkScheduledSource(sdk))
     val comments = CommentRepository(scope, SdkComments(sdk, context))
     val drafts = DraftRepository(scope, accountId, database)
@@ -157,6 +161,7 @@ class AccountSession(
     val activity = ChatActivityRepository(scope, accountId, send = SdkActivitySender(sdk))
     val messageSearch = MessageSearchRepository(SdkMessageSearch(sdk)) { chatId -> sdk.run { messagesSearchTouch(chatId) } }
     val historyGaps = HistoryGapStore(accountId, database)
+    private val historyCatchUp = HistoryCatchUp(accountId, database, historyGaps, SdkCatchUp(sdk)) { chats.openChatId }
     val animoji = AnimojiRepository(RecentAnimojiStore(context), source = SdkAnimoji(sdk))
     val stickers = StickerRepository(scope, source = SdkStickers(sdk))
     val links = LinkResolver(chats, source = SdkLinkSource(sdk))
@@ -184,6 +189,8 @@ class AccountSession(
         stickers.observePushes()
         stories.observePushes()
         transcriptions.observePushes()
+        scope.launch { liveStreams.follow(Api.authorized) }
+        scope.launch { historyCatchUp.follow(Api.authorized, chats.historyHeads) }
         outbox.start()
         scope.launch(Dispatchers.IO) { PickedMediaStore.sweep(context, outbox.referencedFiles()) }
         notifier.start()

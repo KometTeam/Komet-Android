@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -278,7 +279,7 @@ class ChatController(
                 }
             }
         }
-        viewModelScope.launch { gaps = account.historyGaps.gaps(chatId) }
+        viewModelScope.launch { account.historyGaps.observe(chatId).collect { gaps = it } }
         viewModelScope.launch { observeStoredMessages() }
         /**
          * Every time the session is authorized again the newest page is asked for once more,
@@ -425,10 +426,14 @@ class ChatController(
         )
         if (rows != null) {
             if (initial) hasMoreHistory = rows.size >= INITIAL_PAGE
-            store(rows)
+            val times = rows.map { it.resolvedTime }
+            val hole = HistoryGap.behindLatestPage(newestStored, times, INITIAL_PAGE)
+            store(rows) { previous ->
+                val remaining = if (times.isEmpty()) previous else HistoryGap.cover(previous, times.min(), times.max())
+                if (hole == null) remaining else remaining.filterNot { it.edgeTime == hole.edgeTime } + hole
+            }
             resolveSenders(rows)
-            HistoryGap.behindLatestPage(newestStored, rows.map { it.resolvedTime }, INITIAL_PAGE)?.let(::openGap)
-            if (initial) revealFirstUnread(rows.map { it.resolvedTime })
+            if (initial) revealFirstUnread(times)
         }
         loading = false
         if (initial) {
@@ -589,18 +594,6 @@ class ChatController(
         if (depth > this.window.value) this.window.value = depth + PAGE
     }
 
-    /** A hole a fetched slice landed inside becomes the two holes on either side of it. */
-    private fun splitGapsAround(oldest: Long, newest: Long) {
-        val next = gaps.flatMap { gap ->
-            if (gap.edgeTime >= newest || gap.tailTime <= oldest) {
-                listOf(gap)
-            } else {
-                listOf(HistoryGap(gap.edgeTime, oldest), HistoryGap(newest, gap.tailTime))
-            }
-        }
-        if (next != gaps) updateGaps(next)
-    }
-
     /**
      * A slice around [time] instead of every page down to it. What it does not reach stays
      * a recorded hole, so the list can say so rather than pretend the two blocks are one; a hole
@@ -617,14 +610,15 @@ class ChatController(
             forward = JUMP_WINDOW_AFTER,
         )
         if (rows.isNullOrEmpty()) return null
-        store(rows)
-        resolveSenders(rows)
         val newest = rows.maxOf { it.resolvedTime }
         val oldest = rows.minOf { it.resolvedTime }
-        splitGapsAround(oldest, newest)
-        if (oldestBefore != null && newest < oldestBefore) {
-            openGap(HistoryGap(edgeTime = newest, tailTime = oldestBefore))
+        store(rows) { previous ->
+            val remaining = HistoryGap.cover(previous, oldest, newest)
+            if (oldestBefore != null && newest < oldestBefore) {
+                remaining + HistoryGap(edgeTime = newest, tailTime = oldestBefore)
+            } else remaining
         }
+        resolveSenders(rows)
         return oldest..newest
     }
 
@@ -647,37 +641,18 @@ class ChatController(
                     forward = 0,
                 )
                 if (rows == null) return@launch
-                store(rows)
+                val oldest = rows.minOfOrNull { it.resolvedTime }
+                store(rows) { previous ->
+                    val reached = oldest?.takeIf { it < gap.tailTime } ?: gap.edgeTime
+                    HistoryGap.cover(previous, reached, gap.tailTime)
+                }
                 resolveSenders(rows)
                 val added = messageDao.count(myId, chatId) - known
-                window.value += added
-                val oldest = rows?.minOfOrNull { it.resolvedTime }
-                replaceGap(
-                    gap,
-                    if (added == 0 || oldest == null || oldest >= gap.tailTime) {
-                        gap.copy(tailTime = gap.edgeTime)
-                    } else {
-                        gap.copy(tailTime = oldest)
-                    },
-                )
+                window.value += added.coerceAtLeast(0)
             } finally {
                 fillingGap = false
             }
         }
-    }
-
-    private fun openGap(gap: HistoryGap) {
-        if (gap.closed) return
-        updateGaps(gaps.filterNot { it.edgeTime == gap.edgeTime } + gap)
-    }
-
-    private fun replaceGap(gap: HistoryGap, next: HistoryGap) {
-        updateGaps(gaps.map { if (it == gap) next else it })
-    }
-
-    private fun updateGaps(next: List<HistoryGap>) {
-        gaps = next.filterNot { it.closed }.sortedBy { it.edgeTime }
-        viewModelScope.launch { account.historyGaps.save(chatId, gaps) }
     }
 
     private fun flash(messageId: String) {
@@ -1194,9 +1169,21 @@ class ChatController(
         pendingCid(message)?.let(outbox::cancel) ?: false
 
     /** Room replaces on (accountId, id), so history, pushes and echoes cannot duplicate. */
-    private suspend fun store(rows: List<ContentMessagePayload>) = withContext(Dispatchers.Default) {
-        val entities = rows.mapNotNull { ChatEntityMapper.toMessageEntity(it, myId, chatId) }
-        if (entities.isNotEmpty()) messageDao.upsert(entities)
+    private suspend fun store(
+        rows: List<ContentMessagePayload>,
+        updateGaps: ((List<HistoryGap>) -> List<HistoryGap>)? = null,
+    ) {
+        val saved = withContext(Dispatchers.Default) {
+            val entities = rows.mapNotNull { ChatEntityMapper.toMessageEntity(it, myId, chatId) }
+            if (updateGaps == null) {
+                if (entities.isNotEmpty()) messageDao.upsert(entities)
+                null
+            } else account.database.withTransaction {
+                if (entities.isNotEmpty()) messageDao.upsert(entities)
+                account.historyGaps.change(chatId, updateGaps)
+            }
+        }
+        if (saved != null) gaps = saved
     }
 
     private suspend fun subscribePushes() {

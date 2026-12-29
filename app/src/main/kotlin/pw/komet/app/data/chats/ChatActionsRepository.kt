@@ -149,7 +149,7 @@ class ChatActionsRepository(
     suspend fun clearHistory(chatId: Long, forAll: Boolean): Boolean {
         val ok = attempt("clear $chatId") { source.clear(target(chatId), forAll) }
         if (ok) {
-            database.messages().clearChat(accountId, chatId)
+            HistoryGapStore(accountId, database).clear(chatId)
             chats.clearLastMessage(chatId)
         }
         return ok
@@ -196,7 +196,7 @@ class ChatActionsRepository(
     }
 
     private suspend fun forget(chatId: Long) {
-        database.messages().clearChat(accountId, chatId)
+        HistoryGapStore(accountId, database).clear(chatId)
         database.drafts().delete(accountId, chatId)
         dao.delete(accountId, chatId)
     }

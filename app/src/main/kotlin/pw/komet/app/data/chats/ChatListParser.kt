@@ -61,6 +61,7 @@ object ChatListParser {
             isOnline = otherId != null && presence[otherId.toString()]?.resolvedStatus == 1,
             peerId = otherId,
             isSavedMessages = id == 0L,
+            isChannel = type == "CHANNEL",
             ownStatus = ownStatus(id, myId, lastSender, lastMessageTime, participants),
         )
         return ParsedChat(

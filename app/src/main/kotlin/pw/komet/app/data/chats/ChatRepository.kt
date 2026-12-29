@@ -102,6 +102,7 @@ class ChatRepository(
     private val writeMutex = Mutex()
     private val pinVisibilityMutex = Mutex()
     private var paginationJob: Job? = null
+    internal val historyHeads = MutableStateFlow<Map<Long, HistoryHead>>(emptyMap())
     private var membership: Map<String, Set<Long>?> = emptyMap()
     private var presence: Map<String, ContactPresencePayload> = emptyMap()
 
@@ -565,13 +566,13 @@ class ChatRepository(
             when (effect) {
                 ChatPushEffect.Ignore -> return
                 ChatPushEffect.Remove -> {
-                    database.messages().clearChat(accountId, id)
+                    HistoryGapStore(accountId, database).clear(id)
                     database.drafts().delete(accountId, id)
                     dao.delete(accountId, id)
                     return
                 }
                 is ChatPushEffect.ClearHistory -> {
-                    database.messages().clearChatUpTo(accountId, id, effect.upTo)
+                    HistoryGapStore(accountId, database).clear(id, effect.upTo)
                     val standing = database.messages().latest(accountId, id, 1).firstOrNull()
                         ?.let(ChatEntityMapper::toMessagePayload)
                     val cleared = chat.copy(lastMessage = standing, newMessages = null, markedAsUnread = false)
@@ -649,6 +650,7 @@ class ChatRepository(
             }
         }
         writeMutex.withLock { store(payload.chats, payload.config.chats) }
+        historyHeads.value = HistoryHead.from(payload.chats)
         contacts.resolve(ChatListParser.dialogPeers(payload.chats, accountId))
 
         fetchFolders(payload.config)?.let { (folders, order) ->
@@ -840,6 +842,7 @@ class ChatRepository(
             }.getOrNull() ?: return
             if (response.chats.isEmpty()) break
             writeMutex.withLock { store(response.chats, config = null) }
+            historyHeads.update { heads -> HistoryHead.append(heads, response.chats) }
             contacts.resolve(ChatListParser.dialogPeers(response.chats, accountId))
             val next = response.marker
             if (next == 0L || next == marker || response.chats.size < PAGE) break
