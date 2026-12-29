@@ -1,5 +1,6 @@
 package pw.komet.app.frontend.contacts
 
+import pw.komet.app.frontend.calls.call.CallBar
 import pw.komet.app.frontend.chats.chat.formatLastSeen
 import pw.komet.app.data.contacts.ContactPresence
 import androidx.activity.compose.BackHandler
@@ -178,6 +179,7 @@ fun ContactsScreen(bottomContentPadding: Dp, onBack: (() -> Unit)? = null, activ
         val visible = remember(state.contacts, query, searching) {
             if (searching) ContactSearch.filter(state.contacts, query) else state.contacts
         }
+        CallBar()
         when {
             state.loading -> LoadingState(Modifier.fillMaxSize())
             state.contacts.isEmpty() -> EmptyState(

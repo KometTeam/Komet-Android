@@ -131,6 +131,7 @@ internal fun GroupCallScreen(state: CallState, group: GroupCall, account: Accoun
                     ParticipantTile(
                         name = name,
                         avatar = if (member.self) profile?.avatarUrl else contact?.avatarUrl,
+                        avatarName = if (member.self) profile?.fullName?.takeIf { it.isNotBlank() } ?: name else name,
                         muted = if (member.self) state.muted else member.muted == true,
                         speaking = member.device in group.speaking,
                         dominant = group.dominant == member.device,
@@ -150,6 +151,7 @@ internal fun GroupCallScreen(state: CallState, group: GroupCall, account: Accoun
 private fun ParticipantTile(
     name: String,
     avatar: String?,
+    avatarName: String,
     muted: Boolean,
     speaking: Boolean,
     dominant: Boolean,
@@ -165,7 +167,7 @@ private fun ParticipantTile(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box {
-            ContactAvatar(name = name, size = ParticipantAvatarSize, avatarUrl = avatar)
+            ContactAvatar(name = avatarName, size = ParticipantAvatarSize, avatarUrl = avatar)
             if (muted) {
                 val label = stringResource(R.string.call_peer_mic_off)
                 SymbolIcon(

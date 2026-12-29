@@ -1,5 +1,6 @@
 package pw.komet.app.frontend.settings
 
+import pw.komet.app.frontend.calls.call.CallBar
 import pw.komet.app.frontend.auth.ProxySettingsSheet
 import pw.komet.app.ui.theme.AvatarFill
 import pw.komet.app.frontend.widgets.spoiler
@@ -147,6 +148,7 @@ fun SettingsScreen(
             onQr = { showingQr = true },
             onBack = onBack,
         )
+        CallBar()
         NotePlaybackPill(
             onOpen = { track -> navigator?.openNote(track) },
             margin = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp),

@@ -1,5 +1,6 @@
 package pw.komet.app.frontend.calls
 
+import pw.komet.app.frontend.calls.call.CallBar
 import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -118,6 +119,7 @@ fun CallsScreen(bottomContentPadding: Dp, onBack: (() -> Unit)? = null) {
                 }
             }
         }
+        CallBar()
         if (startCall != null) CreateCallLink(enabled = reachable)
         Row(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
