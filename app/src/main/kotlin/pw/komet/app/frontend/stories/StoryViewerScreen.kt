@@ -116,11 +116,11 @@ import kotlinx.coroutines.launch
 import pw.komet.app.data.complaints.ComplaintTarget
 import pw.komet.app.data.complaints.ComplaintReason
 import pw.komet.app.R
-import pw.komet.app.data.media.MediaExport
 import pw.komet.app.data.media.PendingAttachment
 import pw.komet.app.data.media.PendingAttachmentKind
 import pw.komet.app.data.media.VideoStreamCache
 import pw.komet.app.data.stories.StoriesRepository
+import pw.komet.app.data.stories.STORY_VIDEO_QUALITY
 import pw.komet.app.data.stories.Story
 import pw.komet.app.data.stories.StoryCounts
 import pw.komet.app.data.stories.StoryLinkLayer
@@ -129,6 +129,9 @@ import pw.komet.app.data.stories.StoryViewerFilter
 import pw.komet.app.data.stories.storyCounts
 import pw.komet.app.data.stories.StoryMedia
 import pw.komet.app.data.stories.StoryPreview
+import pw.komet.app.data.stories.canSave
+import pw.komet.app.data.stories.photoKey
+import pw.komet.app.data.stories.videoId
 import pw.komet.app.frontend.LocalAccountSession
 import pw.komet.app.frontend.chats.OverflowMenuItem
 import pw.komet.app.frontend.contacts.ContactAvatar
@@ -346,6 +349,7 @@ private fun OwnerStories(
     var typing by remember { mutableStateOf(false) }
     var confirmDelete by remember(story?.id) { mutableStateOf(false) }
     var deleting by remember(story?.id) { mutableStateOf(false) }
+    var saving by remember { mutableStateOf<Story?>(null) }
     var reporting by remember(story?.id) { mutableStateOf(false) }
     var statistics by remember(story?.id) { mutableStateOf<StoryViewerFilter?>(null) }
     var editingAudience by remember(story?.id) { mutableStateOf(false) }
@@ -374,7 +378,7 @@ private fun OwnerStories(
         onDispose { lifecycle.removeObserver(observer) }
     }
     val playbackAllowed = active && resumed && !pressed && !menuOpen && !typing && heldLink == null &&
-        !confirmDelete && !reporting && statistics == null && !editingAudience
+        !confirmDelete && !reporting && statistics == null && !editingAudience && saving == null
     val playing = playbackAllowed && mediaReady
 
     fun next() {
@@ -398,8 +402,8 @@ private fun OwnerStories(
             scope.launch { repository.mark(story) }
         }
     }
-    LaunchedEffect(loading, stories.isEmpty(), active) {
-        if (!loading && stories.isEmpty() && active) onNextOwner()
+    LaunchedEffect(loading, stories.isEmpty(), active, saving) {
+        if (!loading && stories.isEmpty() && active && saving == null) onNextOwner()
     }
     val photoMillis = config.photoDurationSeconds * 1000L
     if (story != null && story.media !is StoryMedia.Video) {
@@ -523,6 +527,7 @@ private fun OwnerStories(
                     onMenu = { menuOpen = it },
                     onClose = onClose,
                     routes = routes,
+                    onSave = { if (saving == null) saving = it },
                     onDelete = if (own && !fromArchive) ({ confirmDelete = true }) else null,
                     onReport = { reporting = true },
                     onEditAudience = if (own && !fromArchive) ({ editingAudience = true }) else null,
@@ -539,6 +544,7 @@ private fun OwnerStories(
         )
     }
 
+    saving?.let { StorySaveDialog(it, onDismiss = { saving = null }) }
     statistics?.let { filter ->
         if (story != null && own) {
             StoryStatisticsSheet(story, counts, initialFilter = filter, onProfile = routes.openProfile, onDismiss = { statistics = null })
@@ -639,6 +645,7 @@ private fun StoryHeader(
     onMenu: (Boolean) -> Unit,
     onClose: () -> Unit,
     routes: StoryViewerRoutes,
+    onSave: (Story) -> Unit,
     onDelete: (() -> Unit)?,
     onReport: () -> Unit,
     onEditAudience: (() -> Unit)?,
@@ -647,13 +654,10 @@ private fun StoryHeader(
     val look = rememberStoryOwnerLook(ownerId)
     val name = if (own) stringResource(R.string.story_ring_your_story) else look.name ?: stringResource(R.string.call_unknown_name)
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     val showNotification = LocalShowNotification.current
     val hiddenText = stringResource(R.string.story_author_hidden)
     val shownText = stringResource(R.string.story_author_unhidden)
     val failedText = stringResource(R.string.story_action_failed)
-    val savedText = stringResource(R.string.story_saved)
-    val saveFailedText = stringResource(R.string.story_save_failed)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -677,10 +681,11 @@ private fun StoryHeader(
             }
         }
         val supported = story != null && story.media !is StoryMedia.Unsupported
-        val authorActions = onDelete != null || onEditAudience != null || (own && supported)
+        val canSave = story?.canSave(account.accountId) == true
+        val authorActions = onDelete != null || onEditAudience != null
         val visitorActions = !own && story != null && (story.allowsProfile || story.allowsHidingAuthor ||
-            (supported && (story.allowsSaving || story.allowsComplaints)))
-        if (story != null && (authorActions || visitorActions)) Box {
+            (supported && story.allowsComplaints))
+        if (story != null && (canSave || authorActions || visitorActions)) Box {
             MediaActionButton(Symbols.more_vert, stringResource(R.string.attach_sheet_more_actions)) { onMenu(true) }
             DropdownMenu(
                 expanded = menuOpen,
@@ -707,12 +712,10 @@ private fun StoryHeader(
                         }
                     }
                 }
-                if ((own || story.allowsSaving) && story.media !is StoryMedia.Unsupported) {
+                if (canSave) {
                     OverflowMenuItem(Symbols.download, stringResource(R.string.story_menu_save)) {
                         onMenu(false)
-                        scope.launch {
-                            showNotification(if (saveStory(context, story)) savedText else saveFailedText)
-                        }
+                        onSave(story)
                     }
                 }
                 if (!own && supported && story.allowsComplaints) {
@@ -754,18 +757,6 @@ private fun StoryActionIcon(symbol: Int, label: String, filled: Boolean = false)
     SymbolIcon(symbol, LocalContentColor.current, fill = filled, modifier = Modifier.clearAndSetSemantics { contentDescription = label })
 }
 
-private suspend fun saveStory(context: Context, story: Story): Boolean {
-    val file = when (val media = story.media) {
-        is StoryMedia.Photo -> media.url?.let { MediaExport.photoFile(context, it, photoKey(story)) }
-        is StoryMedia.Video -> media.url?.let { MediaExport.videoFile(context, it, videoId(story), VIDEO_QUALITY) }
-        is StoryMedia.Unsupported -> null
-    } ?: return false
-    val video = story.media is StoryMedia.Video
-    val saved = MediaExport.saveToGallery(context, file, "story_${story.id}.${if (video) "mp4" else "jpg"}", video)
-    file.delete()
-    return saved
-}
-
 @Composable
 private fun storyAge(time: Long): String {
     val minutes = ((System.currentTimeMillis() - time) / 60_000L).coerceAtLeast(0)
@@ -776,10 +767,6 @@ private fun storyAge(time: Long): String {
         else -> stringResource(R.string.story_viewer_days_ago, (minutes / (24 * 60)).toInt())
     }
 }
-
-private fun photoKey(story: Story) = "story:${story.owner.ownerId}:${story.id}"
-private fun videoId(story: Story) = "story${story.id}"
-private const val VIDEO_QUALITY = "story"
 
 @Composable
 private fun BlurredPreview(preview: ByteArray?) {
@@ -807,7 +794,7 @@ private fun StoryPhoto(story: Story, media: StoryMedia.Photo, onReady: () -> Uni
             key(story.id, media.url, attempt) {
                 val request = remember(context, story.owner, story.id, media.url) {
                     ImageRequest.Builder(context).data(media.url)
-                        .memoryCacheKey(photoKey(story)).diskCacheKey(photoKey(story)).build()
+                        .memoryCacheKey(story.photoKey).diskCacheKey(story.photoKey).build()
                 }
                 AsyncImage(
                     model = request,
@@ -883,7 +870,7 @@ private fun StoryVideo(
                 }
             }
             player.addListener(listener)
-            player.setMediaItem(VideoStreamCache.item(url, videoId(story), VIDEO_QUALITY))
+            player.setMediaItem(VideoStreamCache.item(url, story.videoId, STORY_VIDEO_QUALITY))
             player.prepare()
             onDispose {
                 player.removeListener(listener)

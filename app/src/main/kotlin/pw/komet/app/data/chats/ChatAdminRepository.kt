@@ -44,6 +44,7 @@ data class ChatAdminRights(
     val canManageChat: Boolean get() = can(AdminRight.EditInfo)
     val canManageAdmins: Boolean get() = can(AdminRight.ManageAdmins)
     val canManageFollowers: Boolean get() = can(AdminRight.ManageFollowers)
+    val canEditChannelLink: Boolean get() = isChannel && can(AdminRight.EditLink)
     val canManageGroupInvites: Boolean
         get() = !isChannel && (can(AdminRight.ManageMembers) || can(AdminRight.EditLink))
 
@@ -185,6 +186,19 @@ class ChatAdminRepository(
     /** A new invite, the old one dead (CHAT_UPDATE 55 `{revokePrivateLink: true}`). */
     suspend fun revokeInviteLink(chatId: Long): Boolean =
         apply("revokeInviteLink") { source.revokeInviteLink(chatId) }
+
+    suspend fun publicChannelEligibility(chatId: Long): PublicChannelEligibility {
+        check(rightsOf(chatId)?.canEditChannelLink == true)
+        return source.publicChannelEligibility()
+    }
+
+    suspend fun checkChannelName(chatId: Long, name: String): ChannelNameCheck {
+        val rights = rightsOf(chatId)
+        check(rights != null && rights.canEditChannelLink)
+        val current = if (rights.isPublic) ChannelNameCheck.currentName(rights.link) else ""
+        val initial = ChannelNameCheck.initial(name, current)
+        return if (initial == ChannelNameCheck.Checking) source.checkChannelName(name) else initial
+    }
 
     suspend fun groupInvites(chatId: Long): List<GroupInviteLink> {
         check(rightsOf(chatId)?.canManageGroupInvites == true)

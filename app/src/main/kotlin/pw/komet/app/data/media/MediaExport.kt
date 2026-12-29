@@ -11,9 +11,12 @@ import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import okio.buffer
 import okio.sink
 import java.net.HttpURLConnection
@@ -31,8 +34,8 @@ object MediaExport {
 
     /** The photo as a file, from the image cache under [cacheKey] or fetched from [url]. */
     @OptIn(ExperimentalCoilApi::class)
-    suspend fun photoFile(context: Context, url: String, cacheKey: String?): File? = withContext(Dispatchers.IO) {
-        val target = exportFile(context, "photo.jpg")
+    suspend fun photoFile(context: Context, url: String, cacheKey: String?, destination: File? = null): File? = withContext(Dispatchers.IO) {
+        val target = destination ?: exportFile(context, "photo.jpg")
         val diskCache = context.imageLoader.diskCache
         if (cacheKey != null && diskCache != null) {
             val copied = try {
@@ -59,13 +62,17 @@ object MediaExport {
      * needs no permission; below it, a file in the public pictures or movies directory that the
      * scanner is told about — the caller holds WRITE_EXTERNAL_STORAGE there.
      */
-    suspend fun saveToGallery(context: Context, file: File, name: String, video: Boolean): Boolean =
+    suspend fun saveToGallery(
+        context: Context, file: File, name: String, video: Boolean,
+        mimeType: String = if (video) "video/mp4" else "image/jpeg",
+        directory: String = if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES,
+    ): Boolean =
         withContext(Dispatchers.IO) {
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    insertIntoMediaStore(context, file, name, video)
+                    insertIntoMediaStore(context, file, name, video, mimeType, directory)
                 } else {
-                    copyIntoPublicDirectory(context, file, name, video)
+                    copyIntoPublicDirectory(context, file, name, directory)
                 }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
@@ -85,25 +92,46 @@ object MediaExport {
         }
     }
 
-    private fun insertIntoMediaStore(context: Context, file: File, name: String, video: Boolean): Boolean {
+    private suspend fun copyGalleryFile(file: File, output: OutputStream) {
+        val context = currentCoroutineContext()
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                context.ensureActive()
+                val count = input.read(buffer)
+                if (count < 0) break
+                output.write(buffer, 0, count)
+            }
+        }
+    }
+
+    private suspend fun insertIntoMediaStore(
+        context: Context, file: File, name: String, video: Boolean, mimeType: String, directory: String,
+    ): Boolean {
         val resolver = context.contentResolver
         val collection = if (video) {
             MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         } else {
             MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         }
-        val root = if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-            put(MediaStore.MediaColumns.MIME_TYPE, if (video) "video/mp4" else "image/jpeg")
-            put(MediaStore.MediaColumns.RELATIVE_PATH, "$root/$ALBUM")
+            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "$directory/$ALBUM")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        val uri = resolver.insert(collection, values) ?: return false
+        val uri = try {
+            resolver.insert(collection, values)
+        } catch (rejected: IllegalArgumentException) {
+            if (!video || directory != Environment.DIRECTORY_PICTURES) throw rejected
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/$ALBUM")
+            resolver.insert(collection, values)
+        } ?: return false
         return try {
             val output = resolver.openOutputStream(uri) ?: error("no output for $uri")
-            output.use { stream -> file.inputStream().use { it.copyTo(stream) } }
-            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            output.use { copyGalleryFile(file, it) }
+            currentCoroutineContext().ensureActive()
+            check(resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) > 0)
             true
         } catch (error: Exception) {
             resolver.delete(uri, null, null)
@@ -112,21 +140,25 @@ object MediaExport {
     }
 
     @Suppress("DEPRECATION")
-    private fun copyIntoPublicDirectory(context: Context, file: File, name: String, video: Boolean): Boolean {
-        val root = Environment.getExternalStoragePublicDirectory(
-            if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES,
-        )
+    private suspend fun copyIntoPublicDirectory(context: Context, file: File, name: String, directory: String): Boolean {
+        val root = Environment.getExternalStoragePublicDirectory(directory)
         val album = File(root, ALBUM).apply { mkdirs() }
         val target = File(album, name)
-        file.copyTo(target, overwrite = true)
+        val partial = File.createTempFile(".komet-", ".part", album)
+        try {
+            partial.outputStream().use { copyGalleryFile(file, it) }
+            currentCoroutineContext().ensureActive()
+            if (!partial.renameTo(target)) return false
+        } finally {
+            partial.delete()
+        }
         MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), null, null)
         return true
     }
 
-    private fun exportFile(context: Context, name: String): File {
-        val directory = File(context.cacheDir, DIRECTORY).apply { mkdirs() }
-        return File(directory, name)
-    }
+    internal fun exportDirectory(context: Context): File = File(context.cacheDir, DIRECTORY).apply { mkdirs() }
+
+    private fun exportFile(context: Context, name: String) = File(exportDirectory(context), name)
 
     private fun download(url: String, target: File): Boolean {
         val connection = openHttp(url) ?: return false

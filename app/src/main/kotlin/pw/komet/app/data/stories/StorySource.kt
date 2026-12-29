@@ -43,6 +43,8 @@ interface StorySource {
     /** STORIES_GET_BY_STORY_ID: `stories`. */
     suspend fun byId(owner: StoryOwner, storyId: Long): JsonObject
 
+    suspend fun save(owner: StoryOwner, storyId: Long, destination: String): Long
+
     /** STORIES_LIST_BY_OWNER_ID, or with [includeStories] STORIES_GET_BY_OWNER_ID: `storiesPreviews`, `peerStories`. */
     suspend fun owners(owners: List<StoryOwner>, includeStories: Boolean): JsonObject
 
@@ -133,6 +135,11 @@ class SdkStorySource(private val sdk: SdkCalls) : StorySource {
     override suspend fun byId(owner: StoryOwner, storyId: Long): JsonObject {
         val story = sdk.run { storiesGet(kind(owner), owner.ownerId, storyId) }
         return buildJsonObject { put("stories", JsonArray(listOf(story(story)))) }
+    }
+
+    override suspend fun save(owner: StoryOwner, storyId: Long, destination: String): Long {
+        val receipt = sdk.run { storiesSave(kind(owner), owner.ownerId, storyId, destination) }
+        return receipt.bytesWritten.toLongOrNull() ?: throw ApiException(ApiError.MalformedResponse)
     }
 
     override suspend fun owners(owners: List<StoryOwner>, includeStories: Boolean): JsonObject {

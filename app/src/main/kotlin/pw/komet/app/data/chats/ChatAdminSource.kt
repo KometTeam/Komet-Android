@@ -51,6 +51,10 @@ interface ChatAdminSource {
 
     suspend fun revokeInviteLink(chatId: Long): ChatPayload?
 
+    suspend fun publicChannelEligibility(): PublicChannelEligibility
+
+    suspend fun checkChannelName(name: String): ChannelNameCheck
+
     suspend fun groupInvites(chatId: Long): List<GroupInviteLink>
 
     suspend fun createGroupInvite(chatId: Long, title: String?): GroupInviteLink
@@ -139,6 +143,16 @@ class SdkChatAdmin(private val sdk: SdkCalls) : ChatAdminSource {
     }
 
     override suspend fun revokeInviteLink(chatId: Long): ChatPayload? = SdkLogin.chatPayload(sdk.run { chatsRevokePrivateLink(chatId) })
+
+    override suspend fun publicChannelEligibility(): PublicChannelEligibility =
+        PublicChannelEligibility.fromStatus(sdk.run { chatsCheckPublicChannelEligibility() }.status)
+
+    override suspend fun checkChannelName(name: String): ChannelNameCheck = try {
+        if (sdk.run { chatsCheckLink(Ksdk.PUBLIC_LINK_CHANNEL, name) }.accepted) ChannelNameCheck.Available
+        else ChannelNameCheck.Invalid()
+    } catch (failure: ApiException) {
+        ChannelNameCheck.rejected(failure.error)
+    }
 
     override suspend fun groupInvites(chatId: Long): List<GroupInviteLink> =
         sdk.run { chatsGroupInvites(chatId) }.items.map { invite(it) }.distinctBy { it.id }

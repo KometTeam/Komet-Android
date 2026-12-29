@@ -174,11 +174,9 @@ sealed interface MaxLink {
         private fun startPayload(params: Map<String, String>): String? =
             params["start"]?.let { java.net.URLDecoder.decode(it, "UTF-8") }?.trim()?.ifEmpty { null }
 
-        private fun publicName(segment: String): String? {
-            val name = segment.removePrefix("@")
-            if (name.isEmpty() || name.lowercase() in reserved || !this.segment.matches(name)) return null
-            return name
-        }
+        internal fun isPublicName(name: String): Boolean = segment.matches(name) && name.lowercase() !in reserved
+
+        private fun publicName(segment: String): String? = segment.removePrefix("@").takeIf(::isPublicName)
 
         private fun query(raw: String?): Map<String, String> = raw.orEmpty()
             .split('&')

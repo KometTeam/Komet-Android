@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -29,15 +30,18 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -47,17 +51,22 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import pw.komet.app.R
 import pw.komet.app.frontend.widgets.AnimojiGlyph
+import pw.komet.app.data.chats.ChannelNameCheck
 import pw.komet.app.data.chats.ChatMember
 import pw.komet.app.data.chats.ChatReactionSettings
+import pw.komet.app.data.chats.PublicChannelEligibility
 import pw.komet.app.frontend.LocalAccountSession
 import pw.komet.app.frontend.chats.ForwardPickerScreen
 import pw.komet.app.frontend.chats.create.AddMembersSheet
@@ -296,11 +305,6 @@ fun ReactionSettingsScreen(chatId: Long, onBack: () -> Unit, onSaved: (ChatReact
     }
 }
 
-/**
- * Port of `channel_type_link_screen.dart`: private or public (making a channel public is the
- * original's "not available" hint), the invite with copy, send in Komet and revoke, join
- * requests, the business-bot row, and the invite as a QR code ([ChatQrSheet]).
- */
 @Composable
 fun ChannelLinkScreen(chatId: Long, onBack: () -> Unit) {
     val cs = MaterialTheme.colorScheme
@@ -321,15 +325,76 @@ fun ChannelLinkScreen(chatId: Long, onBack: () -> Unit) {
     val copied = stringResource(R.string.shared_link_copied)
     val sent = stringResource(R.string.call_link_sent)
     val sendFailed = stringResource(R.string.call_link_send_failed)
-    val publicUnavailable = stringResource(R.string.channel_type_public_unavailable)
+    val publicUnavailable = stringResource(R.string.channel_link_apply_unavailable)
     val revoked = stringResource(R.string.channel_invite_revoked)
+    val canEdit = rights.canEditChannelLink
+    val currentName = remember(rights.isPublic, link) {
+        if (rights.isPublic) ChannelNameCheck.currentName(link) else ""
+    }
+    var request by rememberSaveable(chatId, canEdit, rights.isPublic, link) { mutableIntStateOf(0) }
+    var eligibility by remember(chatId, canEdit, request, rights.isPublic, link) {
+        mutableStateOf<PublicChannelEligibility?>(null)
+    }
+    val checking = canEdit && request > 0 && eligibility == null
+    if (checking) {
+        LaunchedEffect(chatId, request) {
+            eligibility = try {
+                account.chatAdmin.publicChannelEligibility(chatId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                PublicChannelEligibility.Failed
+            }
+        }
+    }
+    val editing = canEdit && eligibility == PublicChannelEligibility.Allowed
+    var name by rememberSaveable(chatId, currentName, canEdit) { mutableStateOf(currentName) }
+    var retry by remember { mutableIntStateOf(0) }
+    var status by remember(chatId, editing, name, currentName, retry) {
+        mutableStateOf(ChannelNameCheck.initial(name, currentName))
+    }
+    if (editing && status == ChannelNameCheck.Checking) {
+        LaunchedEffect(chatId, name, retry) {
+            delay(300)
+            status = try {
+                account.chatAdmin.checkChannelName(chatId, name)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                ChannelNameCheck.Failed()
+            }
+        }
+    }
 
-    AdminScaffold(stringResource(R.string.channel_type_title), onBack) {
+    AdminScaffold(stringResource(R.string.channel_type_title), onBack, actions = {
+        if (editing) {
+            TextButton(
+                enabled = status == ChannelNameCheck.Available,
+                onClick = { showNotification(publicUnavailable) },
+            ) {
+                Text(stringResource(R.string.edit_profile_save))
+            }
+        }
+    }) {
         SettingsCard {
-            TypeOption(stringResource(R.string.channel_type_private), stringResource(R.string.channel_type_private_hint), selected = !rights.isPublic) {}
+            TypeOption(
+                stringResource(R.string.channel_type_private), stringResource(R.string.channel_type_private_hint),
+                selected = !rights.isPublic && !editing, enabled = canEdit && (rights.isPublic || request > 0),
+            ) {
+                request = 0
+                if (rights.isPublic) showNotification(publicUnavailable)
+            }
             SettingsDivider()
-            TypeOption(stringResource(R.string.channel_type_public), stringResource(R.string.channel_type_public_hint), selected = rights.isPublic) {
-                showNotification(publicUnavailable)
+            TypeOption(
+                stringResource(R.string.channel_type_public), stringResource(R.string.channel_type_public_hint),
+                selected = rights.isPublic || editing, enabled = canEdit && !editing && !checking,
+            ) {
+                request++
+            }
+            if (editing) {
+                PublicChannelNameField(name, status, onChange = { name = it }, onRetry = { retry++ })
+            } else if (canEdit && request > 0) {
+                ChannelEligibilityMessage(eligibility)
             }
             if (link != null) {
                 Row(
@@ -444,12 +509,12 @@ fun ChannelLinkScreen(chatId: Long, onBack: () -> Unit) {
 private const val BUSINESS_BOT = "https://max.ru/business_channel_bot"
 
 @Composable
-private fun TypeOption(title: String, hint: String, selected: Boolean, onTap: () -> Unit) {
+private fun TypeOption(title: String, hint: String, selected: Boolean, enabled: Boolean, onTap: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(enabled = !selected, onClick = onTap)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onTap)
             .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
