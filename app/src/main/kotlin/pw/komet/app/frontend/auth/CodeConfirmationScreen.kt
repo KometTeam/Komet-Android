@@ -330,15 +330,7 @@ fun CodeConfirmationScreen(
                     translationY = -lift.coerceAtLeast(0).toFloat()
                 },
             ) {
-                Text(
-                    text = stringResource(R.string.code_confirmation_2fa_warning),
-                    color = cs.error.copy(alpha = 0.5f),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.W400,
-                    lineHeight = 17.55.sp,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(16.dp))
+                Spacer(Modifier.weight(1f))
                 FloatingActionButton(
                     onClick = { if (code.length == 6) verifyCode() },
                     containerColor = if (code.length == 6) cs.primaryContainer else cs.surfaceContainerHighest,
