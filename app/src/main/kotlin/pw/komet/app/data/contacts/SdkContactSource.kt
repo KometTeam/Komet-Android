@@ -4,6 +4,7 @@ import kolibri.sdk.User
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import pw.komet.app.backend.ApiException
 import pw.komet.app.backend.protocol.ContactPayload
 import pw.komet.app.backend.protocol.ContactPresencePayload
 import pw.komet.app.backend.sdk.SdkCalls
@@ -55,7 +56,20 @@ class SdkContactSource(private val sdk: SdkCalls) : ContactSource {
     }
 
     override suspend fun remove(id: Long) {
-        sdk.run { usersRemoveContact(id) }
+        try {
+            sdk.run { usersRemoveContact(id) }
+        } catch (e: ApiException) {
+            if (!e.unknownDelivery || stillSaved(id)) throw e
+        }
+    }
+
+    private suspend fun stillSaved(id: Long): Boolean {
+        val book = try {
+            sdk.run { usersRefreshContacts() }
+        } catch (_: ApiException) {
+            return true
+        }
+        return book.items.any { it.card.id.toLongOrNull() == id }
     }
 
     override suspend fun blocked(): List<ContactPayload> {

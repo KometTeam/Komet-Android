@@ -39,6 +39,21 @@ class ChatInfoServiceTest {
     }
 
     @Test
+    fun aCustomNameLeftOnARemovedContactDoesNotMakeItSavedOnceTheBookIsKnown() {
+        val contact = ContactPayload(
+            id = JsonPrimitive(3303L),
+            names = listOf(
+                ContactNamePayload(type = "CUSTOM", name = "Old Name"),
+                ContactNamePayload(type = "ONEME", name = "Server Name"),
+            ),
+        )
+
+        assertFalse(parseContactProfiles(listOf(contact), emptySet()).getValue(3303L).saved)
+        assertTrue(parseContactProfiles(listOf(contact), setOf(3303L)).getValue(3303L).saved)
+        assertTrue(parseContactProfiles(listOf(contact)).getValue(3303L).saved)
+    }
+
+    @Test
     fun contactProfileParsesBotAndDeletedAccount() {
         val contact = ContactPayload(
             id = JsonPrimitive(2202L),

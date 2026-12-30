@@ -68,7 +68,7 @@ class ChatInfoService(private val account: AccountSession) {
     suspend fun addContact(profile: ContactProfileInfo): ContactProfileInfo? {
         val answer = quietly { Result.success(contacts.addReturning(profile.id)) } ?: return null
         val returned = answer.getOrNull()?.let {
-            parseContactProfiles(listOf(it), contacts.savedContactIds)[profile.id]
+            parseContactProfiles(listOf(it), knownSavedIds())[profile.id]
         }
         val saved = (returned ?: profile).copy(saved = true)
         contacts.rememberSaved(
@@ -190,7 +190,7 @@ class ChatInfoService(private val account: AccountSession) {
     private suspend fun requestContacts(ids: List<Long>): Map<Long, ContactProfileInfo> {
         if (ids.isEmpty() || !Api.authorized.value) return emptyMap()
         val found = quietly { contacts.profiles(ids) } ?: return emptyMap()
-        return parseContactProfiles(found, contacts.savedContactIds)
+        return parseContactProfiles(found, knownSavedIds())
     }
 
     private suspend fun requestPresence(ids: List<Long>): Map<Long, ContactPresenceInfo> {
@@ -198,6 +198,8 @@ class ChatInfoService(private val account: AccountSession) {
         val found = quietly { contacts.presences(ids) } ?: return emptyMap()
         return found.mapValues { (_, presence) -> ContactPresenceInfo(presence.resolvedStatus, presence.resolvedSeen) }
     }
+
+    private fun knownSavedIds(): Set<Long>? = contacts.savedContactIds.takeIf { contacts.loaded.value }
 
     private suspend inline fun <T> quietly(block: () -> T): T? = try {
         block()
@@ -215,7 +217,7 @@ class ChatInfoService(private val account: AccountSession) {
 
 internal fun parseContactProfiles(
     contacts: List<ContactPayload>,
-    savedIds: Set<Long> = emptySet(),
+    savedIds: Set<Long>? = null,
 ): Map<Long, ContactProfileInfo> {
     return buildMap {
         for (contact in contacts) {
@@ -243,7 +245,7 @@ internal fun parseContactProfiles(
                     verified = "OFFICIAL" in contact.options,
                     bot = "BOT" in contact.options,
                     deleted = contact.resolvedAccountStatus != 0,
-                    saved = id in savedIds || customName != null,
+                    saved = savedIds?.contains(id) ?: (customName != null),
                     rawAvatarUrl = contact.baseRawUrl?.ifEmpty { null },
                     photoId = contact.resolvedPhotoId?.takeIf { it > 0 },
                     firstName = shown?.firstName?.trim() ?: shown?.name?.trim(),
