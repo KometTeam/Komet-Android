@@ -51,8 +51,6 @@ internal data class GroupIdentity(val name: String, val avatarName: String, val 
 internal enum class TileKind { Gallery, Alone, Speaker, Strip }
 
 internal object GroupTileStyle {
-    val background = Color(0xFF17181E)
-    val surface = Color(0xFF25262D)
     val label = Color(0xCC393A40)
     val speaking = Color(0xFF2BC644)
     val shape = RoundedCornerShape(20.dp)
@@ -86,7 +84,7 @@ internal fun GroupCallTile(
     Box(
         modifier
             .clip(shape)
-            .background(GroupTileStyle.surface)
+            .background(cs.surfaceContainerHigh)
             .then(outline)
             .semantics {
                 if (onPin != null) customActions = listOf(CustomAccessibilityAction(pin) { onPin(); true })
@@ -109,7 +107,7 @@ internal fun GroupCallTile(
             else -> false
         }
         if (!live) {
-            Box(Modifier.fillMaxSize().background(GroupTileStyle.surface), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().background(cs.surfaceContainerHigh), contentAlignment = Alignment.Center) {
                 ContactAvatar(
                     name = identity.avatarName,
                     avatarUrl = identity.avatarUrl,
@@ -130,28 +128,29 @@ internal fun GroupCallTile(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val ink = if (live) Color.White else cs.onSurface
             Text(
                 identity.name,
                 modifier = Modifier.weight(1f, fill = false),
-                color = Color.White,
+                color = ink,
                 style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, lineHeight = 16.sp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (pinned) TileGlyph(Symbols.push_pin, pin)
-            if (muted) TileGlyph(Symbols.mic_off, stringResource(R.string.call_peer_mic_off))
+            if (pinned) TileGlyph(Symbols.push_pin, pin, ink)
+            if (muted) TileGlyph(Symbols.mic_off, stringResource(R.string.call_peer_mic_off), ink)
             if (speaking) SpeakingBars(highlight)
-            if (screen) TileGlyph(Symbols.devices, stringResource(R.string.group_call_sharing))
-            if (poorConnection) TileGlyph(Symbols.signal_cellular_alt_1_bar, stringResource(R.string.call_quality_poor))
+            if (screen) TileGlyph(Symbols.devices, stringResource(R.string.group_call_sharing), ink)
+            if (poorConnection) TileGlyph(Symbols.signal_cellular_alt_1_bar, stringResource(R.string.call_quality_poor), ink)
         }
     }
 }
 
 @Composable
-private fun TileGlyph(symbol: Int, label: String) {
+private fun TileGlyph(symbol: Int, label: String, color: Color) {
     SymbolIcon(
         symbol,
-        color = Color.White,
+        color = color,
         size = GroupTileStyle.statusSize,
         modifier = Modifier.semantics { contentDescription = label },
     )

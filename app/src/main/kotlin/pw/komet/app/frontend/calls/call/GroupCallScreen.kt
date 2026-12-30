@@ -173,7 +173,7 @@ internal fun GroupCallScreen(
                 }
                 HorizontalPager(
                     state = pager,
-                    modifier = Modifier.weight(1f).fillMaxWidth().background(GroupTileStyle.background),
+                    modifier = Modifier.weight(1f).fillMaxWidth().background(cs.surface),
                     key = { it - pages.firstGallery },
                 ) { page ->
                     val visible by remember(pager, page) {
