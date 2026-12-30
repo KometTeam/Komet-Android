@@ -57,7 +57,9 @@ class CallControllerTest {
 
     private class FakeMedia : CallMedia {
         var running = false
+        var monitoring = false
         override fun start(stream: CallStream) { running = true }
+        override fun monitorSelfSpeech(enabled: Boolean) { monitoring = enabled }
         override fun stop() { running = false }
     }
 
@@ -478,6 +480,39 @@ class CallControllerTest {
         assertFalse(calls.state.value!!.showingVideo)
         assertFalse(ongoingCall(calls.state.value, inFront = false)!!.video)
         assertTrue(media.running)
+    }
+
+    @Test
+    fun onlyAnUnmutedGroupWithActiveMediaMonitorsLocalSpeech() = runTest {
+        val calls = managed()
+        telecom.admission.complete(Unit)
+        telecom.activation = CompletableDeferred()
+        calls.group(GroupTarget.Join("link"), null)
+        runCurrent()
+        backend.streams.single().started.complete("room")
+        runCurrent()
+        assertFalse(media.monitoring)
+        telecom.activation.complete(true)
+        runCurrent()
+        assertTrue(media.monitoring)
+        calls.setMuted(true)
+        assertFalse(media.monitoring)
+        telecom.callbacks.muted(false)
+        assertTrue(media.monitoring)
+        telecom.callbacks.inactive()
+        assertFalse(media.monitoring)
+        telecom.callbacks.active()
+        assertTrue(media.monitoring)
+        calls.hangUp()
+        assertFalse(media.monitoring)
+        calls.call(42)
+        runCurrent()
+        backend.streams.last().started.complete("personal")
+        runCurrent()
+        calls.onEvent(CallEvent.Accepted("personal"))
+        runCurrent()
+        assertTrue(media.running)
+        assertFalse(media.monitoring)
     }
 
     @Test

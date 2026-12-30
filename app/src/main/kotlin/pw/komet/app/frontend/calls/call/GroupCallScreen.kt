@@ -92,6 +92,7 @@ internal fun GroupCallScreen(
     val title = group.title ?: stringResource(R.string.call_link_group_call)
     val route by CallManager.router.route.collectAsStateWithLifecycle()
     val routes by CallManager.router.available.collectAsStateWithLifecycle()
+    val selfTalking by CallManager.selfTalking.collectAsStateWithLifecycle()
     val frames = rememberGroupVideo(video, state.key)
     val roster = remember(group.participants) {
         if (group.participants.any { it.self }) group.participants else listOf(LocalDevice) + group.participants
@@ -151,7 +152,7 @@ internal fun GroupCallScreen(
                     visible = visible && video != null,
                     cameraOn = state.cameraOn,
                     muted = muted,
-                    speaking = !muted && state.mediaEnabled && device in group.speaking,
+                    speaking = !muted && state.mediaEnabled && (if (member.self) selfTalking else device in group.speaking),
                     poorConnection = if (member.self) state.quality == CallQuality.Poor else network?.bad == true || network?.stalled == true,
                     pinned = selection.pinned == device,
                     onClick = {

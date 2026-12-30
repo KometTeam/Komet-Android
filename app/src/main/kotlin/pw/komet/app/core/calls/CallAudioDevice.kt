@@ -16,6 +16,7 @@ import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.RequiresApi
 import androidx.core.telecom.CallControlScope
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +25,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
@@ -49,7 +51,12 @@ class AndroidCallMedia(context: Context) : CallMedia {
         private set
     private val _peerLevel = MutableStateFlow(0f)
     val peerLevel: StateFlow<Float> = _peerLevel.asStateFlow()
+    private val speech = SelfSpeechDetector()
+    private var speechJob: Job? = null
+    private val _selfTalking = MutableStateFlow(false)
+    internal val selfTalking = _selfTalking.asStateFlow()
 
+    @Synchronized
     @SuppressLint("MissingPermission")
     override fun start(stream: CallStream) {
         stop()
@@ -59,7 +66,27 @@ class AndroidCallMedia(context: Context) : CallMedia {
         running.launch { record(stream, running) }
     }
 
+    @Synchronized
+    override fun monitorSelfSpeech(enabled: Boolean) {
+        speechJob?.cancel()
+        speechJob = null
+        speech.reset()
+        _selfTalking.value = false
+        if (!enabled) return
+        speechJob = scope?.launch {
+            while (isActive) {
+                delay(200)
+                synchronized(this@AndroidCallMedia) {
+                    if (!isActive) return@launch
+                    _selfTalking.value = speech.check(SystemClock.elapsedRealtime())
+                }
+            }
+        }
+    }
+
+    @Synchronized
     override fun stop() {
+        monitorSelfSpeech(false)
         stopping = scope?.coroutineContext?.get(Job) ?: stopping
         scope?.cancel()
         scope = null
@@ -122,6 +149,9 @@ class AndroidCallMedia(context: Context) : CallMedia {
             while (running.isActive) {
                 val read = recorder.read(block, 0, block.size)
                 if (read <= 0) continue
+                synchronized(this) {
+                    if (speechJob != null && scope === running) speech.capture(block, read)
+                }
                 val ok = runCatching { stream.write(if (read == block.size) block else block.copyOf(read)) }
                 if (ok.isFailure) break
             }

@@ -43,6 +43,8 @@ interface CallBackend {
 interface CallMedia {
     fun start(stream: CallStream)
 
+    fun monitorSelfSpeech(enabled: Boolean)
+
     fun stop()
 
     val stopping: Job? get() = null
@@ -87,6 +89,7 @@ data class CallState(
 }
 
 private val CallState.videoEnabled: Boolean get() = phase == CallPhase.Active && mediaEnabled && !held
+private val CallState.detectSelfSpeech: Boolean get() = group != null && mediaEnabled && !muted
 
 /**
  * One call at a time, from the first ring to the line going quiet: what the screen, the
@@ -401,6 +404,7 @@ class CallController internal constructor(
         val before = _state.value?.takeIf { it.key == key } ?: return
         val after = change(before)
         _state.value = after
+        if (before.detectSelfSpeech != after.detectSelfSpeech) media.monitorSelfSpeech(after.detectSelfSpeech)
         if (after.live && before.videoRoute != after.videoRoute) session?.video(after.videoRoute)
     }
 

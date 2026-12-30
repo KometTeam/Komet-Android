@@ -48,6 +48,7 @@ object CallManager {
     val state: StateFlow<CallState?> get() = if (::controller.isInitialized) controller.state else pending.asStateFlow()
 
     val peerLevel: StateFlow<Float> get() = media.peerLevel
+    internal val selfTalking: StateFlow<Boolean> get() = media.selfTalking
 
     /** Whether this ABI's SDK library carries calls: 32-bit x86 is built without them. */
     val supported: Boolean by lazy { runCatching { KolibriLibrary.callsAvailable() }.getOrDefault(false) }
