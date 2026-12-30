@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -21,6 +22,11 @@ class CallControllerTest {
         val started = CompletableDeferred<String>()
         var closed = false
         var silenced = false
+        var videoReads = 0
+        override val video: CallVideo? get() {
+            videoReads++
+            return null
+        }
         override suspend fun started(): String = started.await()
         override val audio: Flow<ShortArray> = emptyFlow()
         override fun write(samples: ShortArray) = true
@@ -466,13 +472,134 @@ class CallControllerTest {
         runCurrent()
         assertEquals("reject incoming", backend.log.last())
         calls.setCamera(key, true)
-        calls.setCamera(groupKey, true)
         calls.setPeerFrame(groupKey, true)
         calls.onEvent(CallEvent.MediaChanged("group", PeerMedia(true, true)))
         assertNull(calls.state.value!!.peerMedia)
         assertFalse(calls.state.value!!.showingVideo)
         assertFalse(ongoingCall(calls.state.value, inFront = false)!!.video)
         assertTrue(media.running)
+    }
+
+    @Test
+    fun groupCameraNeedsActiveMediaAndKeepsItsLensAcrossMinimizeAndHold() = runTest {
+        val calls = managed()
+        telecom.admission.complete(Unit)
+        telecom.activation = CompletableDeferred()
+        calls.group(GroupTarget.Start(-42), "Team")
+        runCurrent()
+        val stream = backend.streams.single()
+        val key = calls.state.value!!.key
+        calls.setCamera(key, true)
+        assertFalse(calls.state.value!!.cameraOn)
+        assertNull(calls.videoFor(key))
+        stream.started.complete("room")
+        runCurrent()
+        assertEquals(CallPhase.Active, calls.state.value!!.phase)
+        calls.setCamera(key, true)
+        assertFalse(calls.state.value!!.cameraOn)
+        assertNull(calls.videoFor(key))
+        assertEquals(0, stream.videoReads)
+        telecom.activation.complete(true)
+        runCurrent()
+        calls.videoFor(key)
+        assertEquals(1, stream.videoReads)
+        calls.setCamera(key, true)
+        calls.flipCamera(key)
+        runCurrent()
+        assertEquals(listOf("add true false", "active", "video true"), telecom.log)
+        assertTrue(ongoingCall(calls.state.value, inFront = false)!!.video)
+        assertNull(ongoingCall(calls.state.value, inFront = true))
+        telecom.callbacks.inactive()
+        calls.setCamera(key, false)
+        calls.flipCamera(key)
+        assertNull(calls.videoFor(key))
+        assertEquals(1, stream.videoReads)
+        telecom.callbacks.active()
+        assertTrue(calls.state.value!!.cameraOn)
+        assertFalse(calls.state.value!!.frontCamera)
+        calls.videoFor(key)
+        assertEquals(2, stream.videoReads)
+        calls.setCamera(key, false)
+        runCurrent()
+        assertEquals(listOf("add true false", "active", "video true", "video false"), telecom.log)
+        calls.setCamera(key, true)
+        calls.hangUp()
+        calls.setCamera(key, true)
+        assertFalse(calls.state.value!!.videoRoute)
+        assertNull(calls.videoFor(key))
+        calls.group(GroupTarget.Join("another"), null)
+        runCurrent()
+        backend.streams.last().started.complete("new")
+        runCurrent()
+        calls.setCamera(key, true)
+        calls.flipCamera(key)
+        assertNull(calls.videoFor(key))
+        assertEquals(0, backend.streams.last().videoReads)
+        assertFalse(calls.state.value!!.cameraOn)
+        assertTrue(calls.state.value!!.frontCamera)
+    }
+
+    @Test
+    fun groupVideoTracksRemoteScreensAndObservedCamerasWithoutReorderingSpeakers() = runTest {
+        val calls = managed()
+        val self = GroupParticipant(CallDevice("USER", "5", 0), 5, true, false, null, cameraKey = "self")
+        val phone = GroupParticipant(CallDevice("USER", "7", 0), 7, false, false, null, cameraKey = "phone")
+        val tablet = phone.copy(device = phone.device.copy(index = 1), cameraKey = "tablet")
+        val sharing = tablet.copy(screenKey = "screen", screenSharing = true)
+        telecom.admission.complete(Unit)
+        calls.group(GroupTarget.Join("link"), null)
+        runCurrent()
+        val key = calls.state.value!!.key
+        calls.onEvent(GroupEvent.Roster("room", listOf(self, phone, sharing)))
+        backend.streams.single().started.complete("room")
+        runCurrent()
+        assertTrue(calls.state.value!!.videoRoute)
+        assertFalse(calls.state.value!!.cameraOn)
+        assertEquals(listOf("add true false", "active", "video true"), telecom.log)
+        calls.setGroupCameras(key, setOf("phone", "self", "unknown", "screen"))
+        calls.onEvent(GroupEvent.Roster("room", listOf(self, phone.copy(muted = true), tablet)))
+        val roster = calls.state.value!!.group!!.participants
+        assertEquals(listOf(self, phone.copy(muted = true, camera = true), tablet), roster)
+        calls.onEvent(GroupEvent.Speakers("room", setOf(tablet.device), tablet.device))
+        calls.onEvent(GroupEvent.Network("room", emptyMap()))
+        assertSame(roster, calls.state.value!!.group!!.participants)
+        assertTrue(ongoingCall(calls.state.value, inFront = false)!!.video)
+        calls.onEvent(GroupEvent.Roster("room", listOf(self, tablet)))
+        calls.setGroupCameras(key, setOf("phone", "self"))
+        calls.onEvent(GroupEvent.Roster("other", listOf(sharing)))
+        runCurrent()
+        assertFalse(calls.state.value!!.videoRoute)
+        assertEquals(listOf("add true false", "active", "video true", "video false"), telecom.log)
+        calls.setGroupCameras(key, setOf("tablet"))
+        assertTrue(calls.state.value!!.videoRoute)
+        calls.setGroupCameras(key, emptySet())
+        assertFalse(calls.state.value!!.videoRoute)
+        calls.setGroupCameras(key, setOf("tablet"))
+        telecom.callbacks.inactive()
+        calls.setGroupCameras(key, setOf("tablet"))
+        telecom.callbacks.active()
+        assertFalse(calls.state.value!!.videoRoute)
+        calls.onEvent(GroupEvent.Roster("room", listOf(sharing)))
+        calls.hangUp()
+        calls.onEvent(GroupEvent.Roster("room", listOf(sharing)))
+        calls.setGroupCameras(key, setOf("tablet"))
+        assertFalse(calls.state.value!!.videoRoute)
+    }
+
+    @Test
+    fun aCameraObservationCannotMoveToAnotherDeviceOrSurviveAReplacedKey() {
+        val phone = GroupParticipant(CallDevice("USER", "7", 0), 7, false, false, null, cameraKey = "phone")
+        val room = GroupCall(null, listOf(phone)).withCameras(setOf("phone"))
+        assertTrue(room.remoteVideo)
+        for (replacement in listOf(
+            phone.copy(device = phone.device.copy(index = 1)),
+            phone.copy(cameraKey = "new"),
+            phone.copy(self = true),
+        )) {
+            val changed = room.apply(GroupEvent.Roster("room", listOf(replacement)))
+            assertFalse(changed.remoteVideo)
+            assertFalse(changed.apply(GroupEvent.Roster("room", listOf(phone))).remoteVideo)
+        }
     }
 
     @Test

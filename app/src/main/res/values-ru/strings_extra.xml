@@ -788,6 +788,13 @@
     <string name="group_calls_unsupported">На этом устройстве звонки не поддерживаются</string>
     <string name="group_call_leave">Выйти из звонка</string>
     <string name="group_call_speaking">Говорит</string>
+    <string name="group_call_show_speaker">Показать говорящего</string>
+    <string name="group_call_show_grid">Показать сетку участников</string>
+    <string name="group_call_subtitle">%1$s · %2$s</string>
+    <string name="group_call_pin">Закрепить участника</string>
+    <string name="group_call_unpin">Открепить участника</string>
+    <string name="group_call_select">Показать на главном экране</string>
+    <string name="group_call_sharing">Демонстрирует экран</string>
     <string name="group_call_invite_failed">Не удалось получить ссылку на звонок</string>
     <string name="group_call_return">Вернуться к звонку</string>
 </resources>

@@ -77,6 +77,34 @@ class SdkGroupCallsTest {
     }
 
     @Test
+    fun groupSourceKeysIdentifyDevicesButOnlyScreenSharingHasAnOnFlag() {
+        val tablet = identity.replace("\"device_idx\":2", "\"device_idx\":3")
+        val roster = call(
+            "participants_changed",
+            """"participants":[
+                {$identity,"camera_key":"u1:d2:sCAMERA","screen_sharing":false},
+                {$tablet,"camera_key":"u1:d3:sCAMERA","screen_key":"u1:d3:sSCREEN","screen_sharing":true}
+            ]""",
+        ) as GroupEvent.Roster
+        val phone = GroupParticipant(device, 42, false, null, null, cameraKey = "u1:d2:sCAMERA")
+        assertEquals(
+            listOf(
+                phone,
+                phone.copy(
+                    device = device.copy(index = 3), cameraKey = "u1:d3:sCAMERA",
+                    screenKey = "u1:d3:sSCREEN", screenSharing = true,
+                ),
+            ),
+            roster.participants,
+        )
+        val unknown = call(
+            "participants_changed",
+            """"participants":[{$identity,"camera_key":" ","screen_key":"","screen_sharing":null}]""",
+        ) as GroupEvent.Roster
+        assertEquals(phone.copy(cameraKey = null), unknown.participants.single())
+    }
+
+    @Test
     fun anExplicitChatChangeAdvertisesOrClearsTheRoomButAnUnrelatedChangeDoesNot() {
         fun update(room: String): JsonObject {
             val result = signal("chat.changed", """"chat":{"id":"-42","video_conversation":$room}""") as SdkSignal.Push

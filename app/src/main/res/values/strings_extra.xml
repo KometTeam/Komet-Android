@@ -776,6 +776,13 @@
     <string name="group_calls_unsupported">Calls aren’t supported on this device</string>
     <string name="group_call_leave">Leave call</string>
     <string name="group_call_speaking">Speaking</string>
+    <string name="group_call_show_speaker">Show speaker</string>
+    <string name="group_call_show_grid">Show participant grid</string>
+    <string name="group_call_subtitle">%1$s · %2$s</string>
+    <string name="group_call_pin">Pin participant</string>
+    <string name="group_call_unpin">Unpin participant</string>
+    <string name="group_call_select">Show on the main screen</string>
+    <string name="group_call_sharing">Sharing screen</string>
     <string name="group_call_invite_failed">Couldn’t get the call link</string>
     <string name="group_call_return">Return to call</string>
 </resources>

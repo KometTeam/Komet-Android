@@ -82,9 +82,11 @@ data class CallState(
     val live: Boolean get() = phase != CallPhase.Ended
     val quality: CallQuality? get() = stats?.quality
     val peerVideo: Boolean get() = peerMedia?.enabled ?: peerFrame
-    val showingVideo: Boolean get() = cameraOn || peerVideo
+    val showingVideo: Boolean get() = cameraOn || peerVideo || (group?.remoteVideo == true && (mediaEnabled || held))
     val videoRoute: Boolean get() = showingVideo || (video && phase != CallPhase.Active && live)
 }
+
+private val CallState.videoEnabled: Boolean get() = phase == CallPhase.Active && mediaEnabled && !held
 
 /**
  * One call at a time, from the first ring to the line going quiet: what the screen, the
@@ -254,7 +256,9 @@ class CallController internal constructor(
             hangUp()
             return media.stopping
         }
-        update(key) { it.copy(held = true, mediaEnabled = false, peerFrame = false) }
+        update(key) {
+            it.copy(held = true, mediaEnabled = false, peerFrame = false, group = it.group?.withCameras(emptySet()))
+        }
         media.stop()
         runCatching { stream?.setMuted(true) }
         return media.stopping
@@ -291,16 +295,21 @@ class CallController internal constructor(
     @Synchronized
     fun videoFor(key: Long): CallVideo? {
         val current = state.value
-        if (current?.key != key || current.group != null || current.phase != CallPhase.Active || !current.mediaEnabled) return null
+        if (current?.key != key || !current.videoEnabled) return null
         return stream?.video
     }
 
     fun setCamera(key: Long, enabled: Boolean) = update(key) {
-        if (it.group == null && it.live && !it.held && it.phase != CallPhase.Incoming) it.copy(cameraOn = enabled) else it
+        val allowed = if (it.group != null) it.videoEnabled else it.live && !it.held && it.phase != CallPhase.Incoming
+        if (allowed) it.copy(cameraOn = enabled) else it
     }
 
     fun flipCamera(key: Long) = update(key) {
-        if (it.cameraOn) it.copy(frontCamera = !it.frontCamera) else it
+        if (it.cameraOn && (it.group == null || it.videoEnabled)) it.copy(frontCamera = !it.frontCamera) else it
+    }
+
+    fun setGroupCameras(key: Long, active: Set<String>) = update(key) {
+        if (it.group != null && it.videoEnabled) it.copy(group = it.group.withCameras(active)) else it
     }
 
     fun setPeerFrame(key: Long, visible: Boolean) = update(key) {

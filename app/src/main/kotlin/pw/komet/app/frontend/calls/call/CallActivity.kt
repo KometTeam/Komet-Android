@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -28,12 +29,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import pw.komet.app.R
 import pw.komet.app.backend.session.SessionManager
 import pw.komet.app.backend.session.SessionPhase
 import pw.komet.app.core.calls.CallManager
 import pw.komet.app.core.calls.CallPhase
 import pw.komet.app.core.calls.CallState
+import pw.komet.app.core.calls.CameraCaptureFailure
 import pw.komet.app.frontend.widgets.LocalShowNotification
 import pw.komet.app.frontend.widgets.NotificationHost
 import pw.komet.app.ui.theme.KometTheme
@@ -108,20 +112,13 @@ class CallActivity : ComponentActivity() {
     @Composable
     private fun Content(state: CallState) {
         val account = (SessionManager.phase.collectAsState().value as? SessionPhase.SignedIn)?.account
-        if (state.group != null) {
-            GroupCallScreen(state, state.group, account, onMinimize = ::finish)
-            return
-        }
-        val revision = account?.contacts?.revision?.collectAsState()?.value
-        val contact = remember(state.peerId, revision, account) { account?.contacts?.get(state.peerId) }
-        val route by CallManager.router.route.collectAsStateWithLifecycle()
-        val routes by CallManager.router.available.collectAsStateWithLifecycle()
         val notify = LocalShowNotification.current
         val video = remember(state.phase, state.mediaEnabled) {
             if (state.mediaEnabled) CallManager.videoFor(state.key) else null
         }
+        val groupPreview = remember(video, state.cameraOn, state.frontCamera) { GroupPreview() }
         var preview by remember(video) { mutableStateOf<SurfaceRequest?>(null) }
-        var canFlip by remember(video) { mutableStateOf(false) }
+        var canFlip by rememberSaveable { mutableStateOf(false) }
         var waiting by rememberSaveable { mutableLongStateOf(0L) }
         val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             val current = CallManager.state.value
@@ -137,20 +134,58 @@ class CallActivity : ComponentActivity() {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 if (CallManager.videoFor(state.key) !== video || CallManager.state.value?.cameraOn != true) return@repeatOnLifecycle
                 try {
-                    video.capture(this@CallActivity, this@CallActivity, window.decorView.display, state.frontCamera) { request, both ->
-                        preview = request
-                        canFlip = both
-                    }
+                    video.capture(
+                        this@CallActivity, this@CallActivity, window.decorView.display, state.frontCamera,
+                        groupFrames = if (state.group != null) groupPreview::start else null,
+                        onCanFlip = { canFlip = it },
+                        onPreview = { preview = it },
+                    )
                 } catch (e: CancellationException) {
+                    val current = CallManager.state.value
+                    val reason = when {
+                        current?.key != state.key || !current.live -> "call ended"
+                        current.held -> "hold"
+                        !current.cameraOn -> "camera off"
+                        current.frontCamera != state.frontCamera -> "lens switch"
+                        !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) -> "screen stopped"
+                        else -> "capture cancelled"
+                    }
+                    Log.w("KometCall", "Camera capture stopped: $reason")
                     throw e
-                } catch (_: Exception) {
-                    if (CallManager.videoFor(state.key) === video) {
+                } catch (e: Exception) {
+                    val reason = if (e is CameraCaptureFailure) e.reason else e.javaClass.simpleName
+                    Log.w("KometCall", "Camera capture stopped: $reason")
+                    currentCoroutineContext().ensureActive()
+                    val current = CallManager.state.value
+                    if (CallManager.videoFor(state.key) === video && current?.cameraOn == true && current.frontCamera == state.frontCamera) {
                         CallManager.setCamera(state.key, false)
                         notify(getString(R.string.note_camera_unavailable))
                     }
+                } finally {
+                    groupPreview.stop()
                 }
             }
         }
+        val onCamera: () -> Unit = {
+            if (state.cameraOn || ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                CallManager.setCamera(state.key, !state.cameraOn)
+            } else {
+                waiting = state.key
+                camera.launch(Manifest.permission.CAMERA)
+            }
+        }
+        val onFlip: (() -> Unit)? = if (canFlip) ({ CallManager.flipCamera(state.key) }) else null
+        if (state.group != null) {
+            GroupCallScreen(
+                state, state.group, account, video = video, preview = groupPreview,
+                onCamera = onCamera, onFlip = onFlip, onMinimize = ::finish,
+            )
+            return
+        }
+        val revision = account?.contacts?.revision?.collectAsState()?.value
+        val contact = remember(state.peerId, revision, account) { account?.contacts?.get(state.peerId) }
+        val route by CallManager.router.route.collectAsStateWithLifecycle()
+        val routes by CallManager.router.available.collectAsStateWithLifecycle()
         CallScreen(
             state = state,
             name = contact?.name?.takeIf { it.isNotBlank() } ?: getString(R.string.call_unknown_name),
@@ -164,15 +199,8 @@ class CallActivity : ComponentActivity() {
             onMute = CallManager::setMuted,
             onRoute = { CallManager.router.select(it) },
             onMinimize = ::finish,
-            onCamera = {
-                if (state.cameraOn || ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                    CallManager.setCamera(state.key, !state.cameraOn)
-                } else {
-                    waiting = state.key
-                    camera.launch(Manifest.permission.CAMERA)
-                }
-            },
-            onFlip = if (canFlip) ({ CallManager.flipCamera(state.key) }) else null,
+            onCamera = onCamera,
+            onFlip = onFlip,
             preview = preview,
             peerVideo = {
                 if (video != null && state.peerMedia?.enabled != false) {

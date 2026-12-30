@@ -28,6 +28,9 @@ internal fun KolibriEvent.groupEvent(): GroupEvent? = runCatching {
                     CallDevice(it.kind, it.signalingId, it.deviceIdx),
                     it.userId?.toLongOrNull()?.takeIf { id -> id > 0 },
                     it.isSelf, it.muted, it.state,
+                    cameraKey = it.cameraKey?.takeIf(String::isNotBlank),
+                    screenKey = it.screenKey?.takeIf(String::isNotBlank),
+                    screenSharing = it.screenSharing == true,
                 )
             })
         }

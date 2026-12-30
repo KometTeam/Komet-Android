@@ -2,6 +2,8 @@ package pw.komet.app.frontend.calls.call
 
 import android.graphics.Bitmap
 import android.graphics.Paint
+import android.graphics.SurfaceTexture
+import android.view.Surface
 import android.view.TextureView
 import androidx.camera.compose.CameraXViewfinder
 import androidx.camera.core.SurfaceRequest
@@ -55,40 +57,68 @@ import pw.komet.app.frontend.widgets.LocalShowNotification
 import pw.komet.app.frontend.widgets.safeBars
 import kotlin.math.roundToInt
 
-private class PeerRenderer {
-    @Volatile var view: TextureView? = null
+internal class PeerRenderer(private val mirror: Boolean = false) : TextureView.SurfaceTextureListener {
+    private val surfaceLock = Any()
+    private var surface: Surface? = null
     @Volatile var size: VideoSize? = null
     @Volatile var screenBackdrop: Int? = null
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private var pixels: PeerPixels? = null
     private var bitmap: Bitmap? = null
 
-    fun draw(frame: VideoFrameInfo, data: ByteArray): Boolean {
-        val target = view ?: return false
-        val rgb = pixels?.takeIf { it.width == frame.width && it.height == frame.height }
-            ?: PeerPixels(frame.width, frame.height).also { pixels = it }
+    override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
+        synchronized(surfaceLock) {
+            surface?.release()
+            surface = Surface(texture)
+        }
+    }
+
+    override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
+
+    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+        detach()
+        return true
+    }
+
+    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
+
+    fun detach() = synchronized(surfaceLock) {
+        surface?.release()
+        surface = null
+    }
+
+    fun draw(frame: VideoFrameInfo, data: ByteArray): Boolean =
+        draw(frame.width, frame.height, frame.rotation, data)
+
+    internal fun draw(width: Int, height: Int, rotation: Int, data: ByteArray): Boolean {
+        val rgb = pixels?.takeIf { it.width == width && it.height == height }
+            ?: PeerPixels(width, height).also { pixels = it }
         val image = bitmap?.takeIf { it.width == rgb.columns && it.height == rgb.rows }
             ?: Bitmap.createBitmap(rgb.columns, rgb.rows, Bitmap.Config.ARGB_8888).also { bitmap = it }
         rgb.convert(data)
         image.setPixels(rgb.argb, 0, rgb.columns, 0, 0, rgb.columns, rgb.rows)
-        val canvas = target.lockCanvas() ?: return false
-        try {
-            val sideways = frame.rotation == 90 || frame.rotation == 270
-            val scaleX = canvas.width.toFloat() / (if (sideways) rgb.rows else rgb.columns)
-            val scaleY = canvas.height.toFloat() / (if (sideways) rgb.columns else rgb.rows)
-            val backdrop = screenBackdrop
-            val scale = if (backdrop != null) {
-                canvas.drawColor(backdrop)
-                minOf(scaleX, scaleY)
-            } else maxOf(scaleX, scaleY)
-            canvas.save()
-            canvas.translate(canvas.width / 2f, canvas.height / 2f)
-            canvas.rotate(frame.rotation.toFloat())
-            canvas.scale(scale, scale)
-            canvas.drawBitmap(image, -rgb.columns / 2f, -rgb.rows / 2f, paint)
-            canvas.restore()
-        } finally {
-            target.unlockCanvasAndPost(canvas)
+        synchronized(surfaceLock) {
+            val target = surface?.takeIf { it.isValid } ?: return false
+            val canvas = runCatching { target.lockCanvas(null) }.getOrNull() ?: return false
+            try {
+                val sideways = rotation == 90 || rotation == 270
+                val scaleX = canvas.width.toFloat() / (if (sideways) rgb.rows else rgb.columns)
+                val scaleY = canvas.height.toFloat() / (if (sideways) rgb.columns else rgb.rows)
+                val backdrop = screenBackdrop
+                val scale = if (backdrop != null) {
+                    canvas.drawColor(backdrop)
+                    minOf(scaleX, scaleY)
+                } else maxOf(scaleX, scaleY)
+                canvas.save()
+                canvas.translate(canvas.width / 2f, canvas.height / 2f)
+                if (mirror && backdrop == null) canvas.scale(-1f, 1f)
+                canvas.rotate(rotation.toFloat())
+                canvas.scale(scale, scale)
+                canvas.drawBitmap(image, -rgb.columns / 2f, -rgb.rows / 2f, paint)
+                canvas.restore()
+            } finally {
+                target.unlockCanvasAndPost(canvas)
+            }
         }
         return true
     }
@@ -103,11 +133,14 @@ internal fun PeerVideo(video: CallVideo, callKey: Long, visible: Boolean, screen
     val notify = LocalShowNotification.current
     val failure = stringResource(R.string.call_video_failed)
     AndroidView(
-        factory = { TextureView(it).also { view -> renderer.view = view } },
+        factory = { TextureView(it).also { view -> view.surfaceTextureListener = renderer } },
         modifier = Modifier.fillMaxSize()
             .onSizeChanged { renderer.size = VideoSize.forView(it.width, it.height) }
             .graphicsLayer { alpha = if (visible) 1f else 0f },
-        onRelease = { renderer.view = null },
+        onRelease = { view ->
+            view.surfaceTextureListener = null
+            renderer.detach()
+        },
     )
     LaunchedEffect(owner, video) {
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {

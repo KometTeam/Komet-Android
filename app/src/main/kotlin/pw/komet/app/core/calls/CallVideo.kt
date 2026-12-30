@@ -27,11 +27,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+internal class CameraCaptureFailure(val reason: String) : Exception()
 
 class CallVideo internal constructor(private val sdk: CallAudio) {
     private val reader = Mutex()
@@ -75,21 +78,27 @@ class CallVideo internal constructor(private val sdk: CallAudio) {
         owner: LifecycleOwner,
         display: Display,
         front: Boolean,
-        onPreview: (SurfaceRequest?, Boolean) -> Unit,
+        groupFrames: ((front: Boolean) -> (CameraPixels) -> Unit)? = null,
+        onCanFlip: (Boolean) -> Unit,
+        onPreview: (SurfaceRequest?) -> Unit,
     ): Unit = publisher.withLock {
         val provider = ProcessCameraProvider.awaitInstance(context)
         val selfie = CameraSelector.DEFAULT_FRONT_CAMERA
         val rear = CameraSelector.DEFAULT_BACK_CAMERA
         val hasFront = provider.hasCamera(selfie)
         val hasBack = provider.hasCamera(rear)
+        onCanFlip(hasFront && hasBack)
         check(hasFront || hasBack)
-        val selector = if (hasFront && (front || !hasBack)) selfie else rear
+        val useFront = hasFront && (front || !hasBack)
+        val selector = if (useFront) selfie else rear
         val preset = ResolutionSelector.Builder()
             .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
             .setResolutionStrategy(ResolutionStrategy(Size(640, 360), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
             .setResolutionFilter { sizes, _ -> sizes.filter { maxOf(it.width, it.height) <= 1280 && minOf(it.width, it.height) <= 720 } }
             .build()
-        val preview = Preview.Builder().setResolutionSelector(preset).setTargetRotation(display.rotation).build()
+        val preview = if (groupFrames == null) {
+            Preview.Builder().setResolutionSelector(preset).setTargetRotation(display.rotation).build()
+        } else null
         val frames = ImageAnalysis.Builder().setResolutionSelector(preset).setTargetRotation(display.rotation)
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .build()
@@ -99,37 +108,43 @@ class CallVideo internal constructor(private val sdk: CallAudio) {
             override fun onDisplayRemoved(displayId: Int) = Unit
             override fun onDisplayChanged(displayId: Int) {
                 if (displayId != display.displayId) return
-                preview.targetRotation = display.rotation
+                preview?.targetRotation = display.rotation
                 frames.targetRotation = display.rotation
             }
         }
-        val failed = CompletableDeferred<Unit>()
-        val errors = Observer<CameraState> { if (it.error != null) failed.complete(Unit) }
-        val sender = CameraSender(sdk, failed)
+        val failed = CompletableDeferred<CameraCaptureFailure>()
         check(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+        val sender = CameraSender(sdk, failed, groupFrames?.invoke(useFront))
         check(CallService.setCamera(true))
         try {
-            preview.setSurfaceProvider { request ->
-                if (sender.running) onPreview(request, hasFront && hasBack) else request.willNotProvideSurface()
+            preview?.setSurfaceProvider { request ->
+                if (sender.running) onPreview(request) else request.willNotProvideSurface()
             }
             frames.setAnalyzer(analysis.asExecutor(), sender)
-            val camera = provider.bindToLifecycle(owner, selector, preview, frames)
+            val camera = if (preview == null) {
+                provider.bindToLifecycle(owner, selector, frames)
+            } else {
+                provider.bindToLifecycle(owner, selector, preview, frames)
+            }
             val state = camera.cameraInfo.cameraState
-            try {
-                state.observe(owner, errors)
-                displays.registerDisplayListener(rotation, null)
-                failed.await()
-                error("Camera stopped")
-            } finally {
-                state.removeObserver(errors)
-                displays.unregisterDisplayListener(rotation)
+            coroutineScope {
+                val errors = CallCameraErrors(this) { failed.complete(CameraCaptureFailure("CameraState: $it")) }
+                val observer = Observer<CameraState> { errors.update(it.error?.code) }
+                try {
+                    state.observe(owner, observer)
+                    displays.registerDisplayListener(rotation, null)
+                    throw failed.await()
+                } finally {
+                    state.removeObserver(observer)
+                    displays.unregisterDisplayListener(rotation)
+                }
             }
         } finally {
             sender.running = false
             frames.clearAnalyzer()
-            preview.setSurfaceProvider(null)
-            provider.unbind(preview, frames)
-            onPreview(null, false)
+            preview?.setSurfaceProvider(null)
+            if (preview == null) provider.unbind(frames) else provider.unbind(preview, frames)
+            onPreview(null)
             CallService.setCamera(false)
             withContext(NonCancellable + analysis) { runCatching { sdk.stopCamera() } }
         }
@@ -138,7 +153,8 @@ class CallVideo internal constructor(private val sdk: CallAudio) {
 
 private class CameraSender(
     private val sdk: CallAudio,
-    private val failed: CompletableDeferred<Unit>,
+    private val failed: CompletableDeferred<CameraCaptureFailure>,
+    private val groupFrame: ((CameraPixels) -> Unit)?,
 ) : ImageAnalysis.Analyzer {
     @Volatile var running = true
     private var pixels: CameraPixels? = null
@@ -157,9 +173,11 @@ private class CameraSender(
             image.planes.forEachIndexed { index, plane ->
                 buffer.copyPlane(index, plane.buffer, plane.rowStride, plane.pixelStride)
             }
-            if (running) sdk.writeCamera(buffer.upright.width, buffer.upright.height, buffer.i420)
-        } catch (_: Exception) {
-            failed.complete(Unit)
+            if (!running) return
+            sdk.writeCamera(buffer.upright.width, buffer.upright.height, buffer.i420)
+            if (running) groupFrame?.invoke(buffer)
+        } catch (e: Exception) {
+            failed.complete(CameraCaptureFailure("frame processing: ${e.javaClass.simpleName}"))
         } finally {
             image.close()
         }

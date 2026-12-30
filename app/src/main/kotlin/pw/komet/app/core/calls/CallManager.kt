@@ -149,6 +149,8 @@ object CallManager {
 
     fun setPeerFrame(key: Long, visible: Boolean) = controller.setPeerFrame(key, visible)
 
+    internal fun setGroupCameras(key: Long, active: Set<String>) = controller.setGroupCameras(key, active)
+
     fun openScreen(context: Context) {
         context.startActivity(
             Intent(context, CallActivity::class.java)

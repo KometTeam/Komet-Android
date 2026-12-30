@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -162,8 +163,11 @@ fun CallScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     TopRow(state, onMinimize, if (video) name else null, onFlip)
-                    if (video) Spacer(Modifier.weight(1f))
-                    else Column(
+                    if (video) {
+                        Spacer(Modifier.weight(1f))
+                        PeerMutedChip(visible = state.peerMuted)
+                        Spacer(Modifier.height(16.dp))
+                    } else Column(
                         Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
@@ -249,10 +253,6 @@ internal fun TopRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-            if (state.peerMuted) {
-                val muted = stringResource(R.string.call_peer_mic_off)
-                SymbolIcon(Symbols.mic_off, color = cs.onSurfaceVariant, modifier = Modifier.semantics { contentDescription = muted })
             }
             if (onFlip != null && state.cameraOn) {
                 val flip = stringResource(R.string.call_camera_switch)
@@ -385,7 +385,7 @@ internal fun elapsed(since: Long?): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
 }
 
-private fun endText(end: CallEnd?): Int = when (end) {
+internal fun endText(end: CallEnd?): Int = when (end) {
     CallEnd.Declined -> R.string.call_end_declined
     CallEnd.Busy -> R.string.call_end_busy
     CallEnd.NoAnswer -> R.string.call_end_no_answer
@@ -446,7 +446,7 @@ internal fun ActiveControls(
     val enabled = state.phase != CallPhase.Ended
     var menu by remember(state.held) { mutableStateOf(false) }
     val choosable = routes.any { it == AudioRoute.Bluetooth || it == AudioRoute.Headset }
-    val background = if (state.phase == CallPhase.Active && state.mediaEnabled && state.showingVideo) {
+    val background = if (state.group == null && state.phase == CallPhase.Active && state.mediaEnabled && state.showingVideo) {
         Modifier.background(cs.surface.copy(alpha = 0.9f), MaterialTheme.shapes.extraLarge).padding(top = 12.dp, bottom = 8.dp)
     } else Modifier
     Row(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 8.dp).then(background)) {
@@ -478,15 +478,7 @@ internal fun ActiveControls(
                 }
             }
         }
-        if (!state.held && onCamera != null) Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
-            ToggleCallButton(
-                label = stringResource(R.string.call_video_label),
-                checked = state.cameraOn,
-                icon = { _, tint -> SymbolIcon(Symbols.videocam, color = tint, size = 28.dp, fill = state.cameraOn) },
-                enabled = enabled,
-                onClick = onCamera,
-            )
-        }
+        if (state.group == null && !state.held && onCamera != null) CameraControl(state.cameraOn, enabled, onCamera)
         Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
             if (state.held) {
                 CallButton(Symbols.play_arrow, stringResource(R.string.call_resume), cs.primary, cs.onPrimary, enabled, onResume)
@@ -500,10 +492,26 @@ internal fun ActiveControls(
                 )
             }
         }
+        if (state.group != null && !state.held && onCamera != null) {
+            CameraControl(state.cameraOn, enabled && state.mediaEnabled, onCamera)
+        }
         Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
             val end = stringResource(if (state.group == null) R.string.call_end_button else R.string.group_call_leave)
             CallButton(Symbols.call_end, end, cs.error, cs.onError, enabled = enabled, onClick = onHangUp)
         }
+    }
+}
+
+@Composable
+private fun RowScope.CameraControl(checked: Boolean, enabled: Boolean, onCamera: () -> Unit) {
+    Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+        ToggleCallButton(
+            label = stringResource(R.string.call_video_label),
+            checked = checked,
+            icon = { _, tint -> SymbolIcon(Symbols.videocam, color = tint, size = 28.dp, fill = checked) },
+            enabled = enabled,
+            onClick = onCamera,
+        )
     }
 }
 
