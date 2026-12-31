@@ -122,6 +122,7 @@ import pw.komet.app.data.media.VideoStreamCache
 import pw.komet.app.data.stories.StoriesRepository
 import pw.komet.app.data.stories.STORY_VIDEO_QUALITY
 import pw.komet.app.data.stories.Story
+import pw.komet.app.data.stories.StoryOwner
 import pw.komet.app.data.stories.StoryCounts
 import pw.komet.app.data.stories.StoryLinkLayer
 import pw.komet.app.data.stories.StoryReaction
@@ -519,7 +520,7 @@ private fun OwnerStories(
             ) {
                 StoryProgressBars(count = stories.size.coerceAtLeast(1), current = index.coerceAtLeast(0), progress = { if (story?.media is StoryMedia.Video) videoProgress else photoProgress })
                 StoryHeader(
-                    ownerId = ownerId,
+                    owner = ring.owner,
                     own = own,
                     story = story,
                     hidden = ownerId in state.hidden,
@@ -637,7 +638,7 @@ private fun StoryProgressBars(count: Int, current: Int, progress: () -> Float) {
 
 @Composable
 private fun StoryHeader(
-    ownerId: Long,
+    owner: StoryOwner,
     own: Boolean,
     story: Story?,
     hidden: Boolean,
@@ -651,7 +652,8 @@ private fun StoryHeader(
     onEditAudience: (() -> Unit)?,
 ) {
     val account = LocalAccountSession.current
-    val look = rememberStoryOwnerLook(ownerId)
+    val ownerId = owner.ownerId
+    val look = rememberStoryOwnerLook(owner)
     val name = if (own) stringResource(R.string.story_ring_your_story) else look.name ?: stringResource(R.string.call_unknown_name)
     val scope = rememberCoroutineScope()
     val showNotification = LocalShowNotification.current

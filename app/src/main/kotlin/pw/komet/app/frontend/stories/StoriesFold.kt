@@ -240,7 +240,7 @@ private fun FoldingCell(ring: StoryPreview, showAddBadge: Boolean, modifier: Mod
     val cs = MaterialTheme.colorScheme
     val account = LocalAccountSession.current
     val own = ring.owner.ownerId == account.accountId
-    val look = rememberStoryOwnerLook(ring.owner.ownerId)
+    val look = rememberStoryOwnerLook(ring.owner)
     val name = if (own) stringResource(R.string.story_ring_your_story) else look.name ?: stringResource(R.string.call_unknown_name)
     Column(modifier.size(StoryAvatarSize, storyRowHeight()).clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {
         StoryCellAvatar(ring, look, name, own && showAddBadge, Modifier.background(cs.surface, CircleShape))

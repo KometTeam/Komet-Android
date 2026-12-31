@@ -24,6 +24,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import pw.komet.app.backend.Api
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -119,6 +123,31 @@ fun rememberStoryOwnerLook(ownerId: Long): StoryOwnerLook {
     return StoryOwnerLook(ref?.name, ref?.avatarUrl)
 }
 
+@Composable
+fun rememberStoryOwnerLook(owner: StoryOwner): StoryOwnerLook {
+    if (owner.isUser) return rememberStoryOwnerLook(owner.ownerId)
+    val chats = LocalAccountSession.current.chats
+    val id = owner.ownerId
+    val look by produceState(chats.meta(id)?.let { StoryOwnerLook(it.title, it.avatarUrl) }, id) {
+        chats.metaFlow(id).collect { meta ->
+            if (meta != null) {
+                value = StoryOwnerLook(meta.title, meta.avatarUrl)
+            } else if (value == null) {
+                Api.authorized.first { it }
+                val info = try {
+                    chats.chatInfo(id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                if (info != null) value = StoryOwnerLook(info.title, info.baseIconUrl)
+            }
+        }
+    }
+    return look ?: StoryOwnerLook(null, null)
+}
+
 /** What a ring's long press offers in the chat list (as MAX's story menu). */
 class StoryRowActions(
     val onCreate: (() -> Rect?) -> Unit,
@@ -155,7 +184,7 @@ fun StoriesRow(
         items(rings, key = { it.owner.ownerId }) { ring ->
             val own = ring.owner.ownerId == ownId
             if (expanded) {
-                StoryCell(ring, own, rememberStoryOwnerLook(ring.owner.ownerId), actions)
+                StoryCell(ring, own, rememberStoryOwnerLook(ring.owner), actions)
             } else if (ring.isEmpty) {
                 FadingStoryCell(ring, own, actions, fold)
             } else {
@@ -192,7 +221,7 @@ private fun FadingStoryCell(ring: StoryPreview, own: Boolean, actions: StoryRowA
                 alpha = (1f - p / FADE_SHARE).coerceIn(0f, 1f)
             },
     ) {
-        StoryCell(ring, own, rememberStoryOwnerLook(ring.owner.ownerId), actions)
+        StoryCell(ring, own, rememberStoryOwnerLook(ring.owner), actions)
     }
 }
 
