@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.BitmapFactory
 import android.view.TextureView
+import com.materialkolor.rememberDynamicColorScheme
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -159,6 +160,22 @@ fun StoryViewerScreen(
     initialStories: Map<Long, List<Story>> = emptyMap(),
     singleStory: Story? = null,
     fromArchive: Boolean = false,
+) {
+    val dark = rememberDynamicColorScheme(seedColor = MaterialTheme.colorScheme.primary, isDark = true, isAmoled = false)
+    MaterialTheme(colorScheme = dark, shapes = MaterialTheme.shapes, typography = MaterialTheme.typography) {
+        StoryViewerContent(rings, startOwnerId, onClose, routes, initialStories, singleStory, fromArchive)
+    }
+}
+
+@Composable
+private fun StoryViewerContent(
+    rings: List<StoryPreview>,
+    startOwnerId: Long,
+    onClose: () -> Unit,
+    routes: StoryViewerRoutes,
+    initialStories: Map<Long, List<Story>>,
+    singleStory: Story?,
+    fromArchive: Boolean,
 ) {
     val backdrop = MaterialTheme.colorScheme.scrim
     StorySystemBars()
@@ -388,8 +405,8 @@ private fun OwnerStories(
     fun previous() {
         if (index > 0) selectedId = stories[index - 1].id else onPreviousOwner()
     }
-    val goNext by rememberUpdatedState(::next)
-    val goPrevious by rememberUpdatedState(::previous)
+    val goNext by rememberUpdatedState<() -> Unit> { next() }
+    val goPrevious by rememberUpdatedState<() -> Unit> { previous() }
     val selectLink by rememberUpdatedState(onLink)
     val links = if (active && mediaReady && story?.media !is StoryMedia.Unsupported) story?.linkLayers.orEmpty() else emptyList()
     val currentLinks by rememberUpdatedState(links)

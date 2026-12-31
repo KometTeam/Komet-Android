@@ -272,7 +272,7 @@ internal fun StoryCell(ring: StoryPreview, own: Boolean, look: StoryOwnerLook, a
             Box(
                 Modifier.align(Alignment.TopEnd)
                     .padding(top = StoryAvatarSize - StoryActionSize)
-                    .size(StoryActionSize)
+                    .size(StoryCellWidth - StoryAddReachStart, StoryActionSize)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -309,6 +309,7 @@ internal val StoryActionSize = 48.dp
 
 internal val StoryCellGap = 12.dp
 private val StoryCellWidth = StoryAvatarSize + StoryCellGap
+private val StoryAddReachStart = 40.dp
 
 @Composable
 private fun StoryMenuItem(icon: Int, label: String, onClick: () -> Unit) {
