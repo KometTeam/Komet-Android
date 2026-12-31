@@ -101,7 +101,7 @@ class SdkStorySource(private val sdk: SdkCalls) : StorySource {
                     },
                 ),
             )
-            excluded?.let { ids -> put("excluded_user_ids", JsonArray(ids.map { JsonPrimitive(it.toString()) })) }
+            excluded?.takeIf { it.isNotEmpty() }?.let { ids -> put("excluded_user_ids", JsonArray(ids.map { JsonPrimitive(it.toString()) })) }
         }.toString()
         val story = sdk.run { storiesPublishWithLinks(input, cid, hours * 3_600_000, audience.settings) }
         return buildJsonObject { put("stories", JsonArray(listOf(story(story)))) }

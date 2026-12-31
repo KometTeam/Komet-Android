@@ -93,17 +93,17 @@ internal fun StoryEditorPage(
         Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
             Box(Modifier.aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
                 preview()
-            }
-            Row(
-                Modifier.align(Alignment.TopCenter).widthIn(max = 640.dp).fillMaxWidth().padding(4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                EditorOverlayButton(Icons.AutoMirrored.Outlined.ArrowBack, R.string.tab_bar_back, canGoBack, onBack)
-                if (onReplace != null) {
-                    EditorOverlayButton(Icons.Outlined.PhotoLibrary, R.string.story_publish_choose_media, true, onReplace)
+                Row(
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    EditorOverlayButton(Icons.AutoMirrored.Outlined.ArrowBack, R.string.tab_bar_back, canGoBack, onBack)
+                    if (onReplace != null) {
+                        EditorOverlayButton(Icons.Outlined.PhotoLibrary, R.string.story_publish_choose_media, true, onReplace)
+                    }
                 }
             }
         }
