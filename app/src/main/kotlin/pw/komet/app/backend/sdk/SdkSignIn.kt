@@ -8,17 +8,20 @@ import kolibri.sdk.KolibriSdkException
 import kolibri.sdk.Ksdk
 import kolibri.sdk.Session
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import pw.komet.app.backend.ApiError
+import pw.komet.app.backend.ApiException
+import pw.komet.app.core.config.ServerConfig
 
 /**
  * The SDK's sign-in, which asks one question after another, turned into the steps the sign-in
@@ -59,51 +62,83 @@ class SdkSignIn(
         data object Cancelled : Step
     }
 
-    private class Turn(val step: Step, val challenge: EventAuthChallenge?)
+    private class Turn(val step: Step, val reply: CompletableDeferred<AuthAnswer>? = null)
 
-    private val turns = MutableStateFlow<Turn?>(null)
-    private var answers = Channel<AuthAnswer>(Channel.RENDEZVOUS)
-    private var job: Job? = null
+    private class Attempt {
+        val turns = MutableStateFlow<Turn?>(null)
+        lateinit var job: Job
+
+        fun cancel() {
+            turns.value = Turn(Step.Cancelled)
+            job.cancel()
+        }
+    }
+
+    @Volatile
+    private var active: Attempt? = null
+
+    private fun begin(): Attempt {
+        val attempt = Attempt()
+        attempt.job = scope.launch(start = CoroutineStart.LAZY) {
+            val end = try {
+                Step.SignedIn(run { challenge ->
+                    if (active !== attempt || !attempt.job.isActive) throw CancellationException()
+                    val reply = CompletableDeferred<AuthAnswer>()
+                    attempt.turns.value = Turn(stepOf(challenge), reply)
+                    reply.await()
+                })
+            } catch (e: CancellationException) {
+                attempt.turns.value = Turn(Step.Cancelled)
+                throw e
+            } catch (e: KolibriException) {
+                if (e.code == "cancelled") Step.Cancelled else Step.Failed(sdkError(e))
+            } catch (_: KolibriSdkException) {
+                Step.Failed(ApiError.NotConnected)
+            } catch (e: ApiException) {
+                Step.Failed(e.error)
+            } catch (_: Exception) {
+                Step.Failed(ApiError.NotConnected)
+            }
+            attempt.turns.value = Turn(end)
+        }
+        active = attempt
+        attempt.job.start()
+        return attempt
+    }
+
+    private suspend fun next(attempt: Attempt, previous: Turn? = null): Step {
+        val call = previous?.step as? Step.CallNumber
+        val wait = if (call == null) 0L else call.expiresAfterMillis?.takeIf { it > 0 }?.coerceAtMost(600_000L) ?: 300_000L
+        val turn = withTimeoutOrNull(ServerConfig.requestTimeoutMillis + wait) {
+            attempt.turns.first { it != null && it !== previous }
+        }
+        if (active !== attempt) return Step.Cancelled
+        if (turn != null) return turn.step
+        abandon()
+        return Step.Failed(ApiError.Timeout)
+    }
 
     /** Starts an attempt (or keeps the running one) and returns its first question. */
     suspend fun start(): Step {
-        if (job?.isActive != true) {
-            turns.value = null
-            answers = Channel(Channel.RENDEZVOUS)
-            val replies = answers
-            job = scope.launch {
-                val end = try {
-                    Step.SignedIn(
-                        run { challenge ->
-                            turns.value = Turn(stepOf(challenge), challenge)
-                            replies.receive()
-                        },
-                    )
-                } catch (e: CancellationException) {
-                    turns.value = Turn(Step.Cancelled, null)
-                    throw e
-                } catch (e: KolibriException) {
-                    if (e.code == "cancelled") Step.Cancelled else Step.Failed(sdkError(e))
-                } catch (_: KolibriSdkException) {
-                    Step.Failed(ApiError.NotConnected)
-                }
-                turns.value = Turn(end, null)
-            }
-        }
-        return turns.first { it != null }!!.step
+        val attempt = active?.takeIf { it.job.isActive } ?: begin()
+        return next(attempt)
     }
 
     /** Drops the running attempt, if any, and starts a new one: a new number after going back. */
     suspend fun restart(): Step {
-        job?.cancelAndJoin()
-        job = null
+        val previous = active
+        abandon()
+        if (previous != null && withTimeoutOrNull(2_000L) { previous.job.join() } == null) {
+            return Step.Failed(ApiError.Timeout)
+        }
         return start()
     }
 
     /** Drops the running attempt without starting another. */
     fun abandon() {
-        job?.cancel()
-        job = null
+        val previous = active
+        active = null
+        previous?.cancel()
     }
 
     /** The number as the screen shows it (`+7 912 345-67-89`); the SDK takes E.164 only. */
@@ -141,9 +176,10 @@ class SdkSignIn(
     suspend fun cancel(): Step = answer(AuthAnswer.Cancel)
 
     private suspend fun answer(answer: AuthAnswer): Step {
-        val asked = turns.value?.takeIf { it.challenge != null } ?: return Step.Failed(ApiError.UnexpectedAuthResponse)
-        answers.send(answer)
-        return turns.first { it != null && it !== asked }!!.step
+        val attempt = active ?: return Step.Failed(ApiError.UnexpectedAuthResponse)
+        val asked = attempt.turns.value ?: return Step.Failed(ApiError.UnexpectedAuthResponse)
+        if (asked.reply?.complete(answer) != true) return Step.Failed(ApiError.UnexpectedAuthResponse)
+        return next(attempt, asked)
     }
 
     private fun stepOf(challenge: EventAuthChallenge): Step = when (challenge.type) {

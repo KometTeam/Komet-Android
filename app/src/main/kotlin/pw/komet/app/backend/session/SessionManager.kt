@@ -15,6 +15,7 @@ import pw.komet.app.data.storage.StorageJanitor
 import pw.komet.app.core.coroutines.surviving
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -202,18 +203,18 @@ object SessionManager {
         restoring = null
         BackgroundConnection.signedOut(appContext)
         AccountTraces.leaveNow(appContext)
-        _phase.value = SessionPhase.SignedOut
         previous?.close()
         Api.setAuthorized(false)
         val leaving = previous?.accountId ?: accountId
         leaving?.let { erasePrefs(appContext).edit().putLong(KEY_PENDING_ERASE, it).apply() }
-        cleanupJob = AppScope.launch {
+        cleanupJob = AppScope.launch(start = CoroutineStart.UNDISPATCHED) {
             if (notifyServer) SdkRuntime.logout(LOGOUT_WAIT_MILLIS) else SdkRuntime.forget()
             followNetworkSignedOut(appContext)
             TokenStorage.clear(appContext)
             if (::fileCache.isInitialized) withContext(Dispatchers.IO) { fileCache.clearAll() }
             leaving?.let { wipe(appContext, it) }
         }
+        _phase.value = SessionPhase.SignedOut
     }
 
     /**

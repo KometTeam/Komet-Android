@@ -39,7 +39,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
@@ -93,7 +92,6 @@ fun CodeConfirmationScreen(
     var timerSeconds by remember { mutableIntStateOf(30) }
     var isFocused by remember { mutableStateOf(false) }
     var verifying by remember { mutableStateOf(false) }
-    val recovering = false
 
     val focusRequester = remember { FocusRequester() }
     val shakeOffset = remember { Animatable(0f) }
@@ -148,14 +146,21 @@ fun CodeConfirmationScreen(
         shakeEpoch++
     }
 
-    fun verifyCode() {
-        if (code.length != 6 || verifying || recovering) return
+    fun request(action: suspend () -> String?) {
+        if (verifying) return
         verifying = true
         scope.launch {
-            val error = onSubmitCode(code)
-            verifying = false
+            val error = try {
+                action()
+            } finally {
+                verifying = false
+            }
             if (error != null) showError(error)
         }
+    }
+
+    fun verifyCode() {
+        if (code.length == 6) request { onSubmitCode(code) }
     }
 
     val imeInsets = WindowInsets.ime
@@ -261,6 +266,7 @@ fun CodeConfirmationScreen(
                 }
                 BasicTextField(
                     value = code,
+                    readOnly = verifying,
                     onValueChange = { raw ->
                         val digits = raw.filter { it.isDigit() }.take(6)
                         if (hasError) errorMessage = null
@@ -315,10 +321,7 @@ fun CodeConfirmationScreen(
                 ) {
                     if (timerSeconds == 0 && !verifying) {
                         timerEpoch++
-                        scope.launch {
-                            val error = onResend()
-                            if (error != null) showError(error)
-                        }
+                        request(onResend)
                     }
                 },
             )
@@ -338,7 +341,7 @@ fun CodeConfirmationScreen(
                     shape = RoundedCornerShape(50),
                     elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
                 ) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null)
+                    AuthActionIcon(verifying)
                 }
             }
             Spacer(Modifier.height(24.dp))

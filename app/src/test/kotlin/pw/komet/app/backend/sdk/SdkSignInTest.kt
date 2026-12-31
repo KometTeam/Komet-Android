@@ -8,14 +8,99 @@ import kolibri.sdk.Ksdk
 import kolibri.sdk.ServerError
 import kolibri.sdk.ServerProbe
 import kolibri.sdk.Session
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import pw.komet.app.backend.ApiError
 import pw.komet.app.backend.sdk.SdkSignIn.Step
+import pw.komet.app.core.config.ServerConfig
 
 class SdkSignInTest {
     private val answers = ArrayList<AuthAnswer>()
+
+    @Test
+    fun aMissingFirstQuestionTimesOutAndTheNextAttemptCanSignIn() = runTest {
+        val cancelled = CompletableDeferred<Unit>()
+        var first = true
+        val signIn = SdkSignIn(backgroundScope, run = { ask ->
+            if (first) {
+                first = false
+                try {
+                    awaitCancellation()
+                } finally {
+                    cancelled.complete(Unit)
+                }
+            }
+            server(ask)
+        })
+
+        assertEquals(Step.Failed(ApiError.Timeout), signIn.restart())
+        assertEquals(ServerConfig.requestTimeoutMillis, testScheduler.currentTime)
+        assertEquals(Step.Phone, signIn.restart())
+        assertTrue(cancelled.isCompleted)
+        assertEquals(Step.Code(6, true), signIn.phone("+79990000000"))
+        assertEquals(Step.Password("cat"), signIn.code("123456"))
+        assertEquals("7", (signIn.password("secret") as Step.SignedIn).session.userId)
+    }
+
+    @Test
+    fun aStuckCancellationCannotBlockRestartOrReplaceTheNewQuestion() = runTest {
+        val finish = CompletableDeferred<Unit>()
+        var first = true
+        val signIn = SdkSignIn(backgroundScope, run = { ask ->
+            if (first) {
+                first = false
+                try {
+                    ask(EventAuthChallenge(id = "1", type = "phone_number"))
+                } finally {
+                    withContext(NonCancellable) { finish.await() }
+                }
+            }
+            server(ask)
+        })
+
+        try {
+            assertEquals(Step.Phone, signIn.start())
+            assertEquals(Step.Failed(ApiError.Timeout), signIn.restart())
+            assertEquals(2_000L, testScheduler.currentTime)
+            assertEquals(Step.Phone, signIn.restart())
+        } finally {
+            finish.complete(Unit)
+        }
+        delay(1)
+        assertEquals(Step.Code(6, true), signIn.phone("+79990000000"))
+    }
+
+    @Test
+    fun waitingForTheServerTimesOutButWaitingForTheUserDoesNot() = runTest {
+        val signIn = SdkSignIn(backgroundScope, run = { ask ->
+            ask(EventAuthChallenge(id = "1", type = "phone_number"))
+            ask(EventAuthChallenge(id = "2", type = "verification_code", codeLength = 6))
+            awaitCancellation()
+        })
+        assertEquals(Step.Phone, signIn.start())
+        delay(2 * ServerConfig.requestTimeoutMillis)
+        assertEquals(Step.Code(6, false), signIn.phone("+79990000000"))
+        assertEquals(Step.Failed(ApiError.Timeout), signIn.code("123456"))
+        assertEquals(Step.Phone, signIn.restart())
+    }
+
+    @Test
+    fun theCallWindowOutlivesTheOrdinaryRequestTimeout() = runTest {
+        val signIn = SdkSignIn(backgroundScope, run = { ask ->
+            ask(EventAuthChallenge(id = "1", type = "outgoing_call", callNumber = "123", expiresAfterMs = "180000"))
+            delay(90_000L)
+            server(ask)
+        })
+        assertEquals(Step.CallNumber("123", 180_000), signIn.start())
+        assertEquals(Step.Phone, signIn.callNumberShown())
+    }
 
     private suspend fun server(ask: suspend (EventAuthChallenge) -> AuthAnswer): Session {
         var id = 0

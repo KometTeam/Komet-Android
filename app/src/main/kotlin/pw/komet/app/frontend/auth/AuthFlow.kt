@@ -40,6 +40,7 @@ fun AuthFlow(onSignedIn: () -> Unit) {
 
     val viewModel = viewModel { AuthViewModel(Countries.default(context), context.applicationContext) }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(viewModel) { viewModel.enterLogin() }
 
     val server by Api.server.collectAsStateWithLifecycle()
     val countries = remember(server) { Countries.registration(context, server?.regCountryCodes, server?.location) }
@@ -48,6 +49,13 @@ fun AuthFlow(onSignedIn: () -> Unit) {
     }
 
     fun report(error: ApiError) = showNotification(error.text(context))
+
+    LaunchedEffect(state.requestError) {
+        state.requestError?.let {
+            report(it)
+            viewModel.consumeRequestError()
+        }
+    }
 
     fun stepError(result: AuthStepResult): String? = when (result) {
         AuthStepResult.SignedIn -> {
@@ -59,20 +67,19 @@ fun AuthFlow(onSignedIn: () -> Unit) {
     }
 
     LaunchedEffect(state.signedIn) {
-        if (state.signedIn) onSignedIn()
+        if (viewModel.state.value.signedIn) onSignedIn()
     }
 
     Box(Modifier.fillMaxSize()) {
         LoginScreen(
             country = state.country,
             phoneDigits = state.phoneDigits,
+            requesting = state.requestingCode,
             languageCode = languageCode,
             onPhoneChange = viewModel::setPhoneDigits,
             onPickCountry = viewModel::openCountryPicker,
             onPickLocale = { tag -> scope.launch { Settings.setLocaleTag(context, tag) } },
-            onCodeRequested = { phone ->
-                scope.launch { viewModel.requestCode(phone)?.let(::report) }
-            },
+            onCodeRequested = viewModel::requestCode,
         )
         AnimatedVisibility(
             visible = state.codePhone != null,

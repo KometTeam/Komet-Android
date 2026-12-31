@@ -12,8 +12,11 @@ import pw.komet.app.backend.protocol.PresetAvatarCategoryPayload
 import android.content.Context
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import pw.komet.app.backend.Api
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +30,8 @@ import pw.komet.app.core.config.Country
 data class AuthUiState(
     val country: Country,
     val phoneDigits: String = "",
+    val requestingCode: Boolean = false,
+    val requestError: ApiError? = null,
     val pickingCountry: Boolean = false,
     val userPickedCountry: Boolean = false,
     val codePhone: String? = null,
@@ -52,22 +57,36 @@ data class AuthUiState(
     val signedIn: Boolean = false,
 )
 
-class AuthViewModel(defaultCountry: Country, private val appContext: Context) : ViewModel() {
+class AuthViewModel(private val defaultCountry: Country, private val appContext: Context) : ViewModel() {
     private val _state = MutableStateFlow(AuthUiState(country = defaultCountry))
     val state: StateFlow<AuthUiState> = _state.asStateFlow()
 
     /** The SDK's sign-in: one attempt asks each question in turn. */
     private val sdkSignIn: SdkSignIn by lazy {
-        SdkSignIn(viewModelScope, { answer -> SdkRuntime.client(appContext).signIn(answer) }, SdkRuntime::rememberServer)
+        SdkSignIn(
+            viewModelScope,
+            run = { answer -> withContext(Dispatchers.IO) { SdkRuntime.client(appContext).signIn(answer) } },
+            onServer = SdkRuntime::rememberServer,
+        )
     }
 
     private var callJob: Job? = null
 
     /** The handshake without signing in, for the registration countries; stopped before a sign-in takes the client. */
-    private var probeJob: Job? = viewModelScope.launch {
-        if (Api.server.value == null) Api.probe(appContext)
-    }
+    private var probeJob: Job? = null
     private var refreshJob: Job? = null
+    private var completed = false
+
+    fun enterLogin() {
+        if (completed) {
+            completed = false
+            sdkSignIn.abandon()
+            _state.value = AuthUiState(country = defaultCountry)
+        }
+        val ui = _state.value
+        if (ui.requestingCode || ui.codePhone != null || ui.callPhone != null || probeJob?.isActive == true) return
+        if (Api.server.value == null) probeJob = viewModelScope.launch { Api.probe(appContext) }
+    }
 
     fun setPhoneDigits(digits: String) {
         _state.update { it.copy(phoneDigits = digits) }
@@ -207,7 +226,23 @@ class AuthViewModel(defaultCountry: Country, private val appContext: Context) : 
         }
     }
 
-    suspend fun requestCode(phone: String): ApiError? = sdkRequestCode(phone)
+    fun requestCode(phone: String) {
+        val ui = _state.value
+        if (ui.requestingCode || ui.codePhone != null || ui.callPhone != null) return
+        _state.update { it.copy(requestingCode = true, requestError = null) }
+        viewModelScope.launch {
+            try {
+                val error = sdkRequestCode(phone)
+                _state.update { it.copy(requestError = error) }
+            } finally {
+                _state.update { it.copy(requestingCode = false) }
+            }
+        }
+    }
+
+    fun consumeRequestError() {
+        _state.update { it.copy(requestError = null) }
+    }
 
     suspend fun resendCode(phone: String): ApiError? = sdkResend()
 
@@ -225,8 +260,9 @@ class AuthViewModel(defaultCountry: Country, private val appContext: Context) : 
     }
 
     private suspend fun sdkRequestCode(phone: String): ApiError? {
-        probeJob?.cancelAndJoin()
+        val probe = probeJob
         probeJob = null
+        if (probe != null && withTimeoutOrNull(2_000L) { probe.cancelAndJoin() } == null) return ApiError.Timeout
         sdkSignIn.restart().let { first -> if (first !is SdkSignIn.Step.Phone) return errorOf(first) }
         return when (val step = sdkSignIn.phone(phone)) {
             is SdkSignIn.Step.Code -> {
@@ -254,6 +290,7 @@ class AuthViewModel(defaultCountry: Country, private val appContext: Context) : 
         is SdkSignIn.Step.SignedIn -> {
             val accountId = step.session.userId?.toLongOrNull() ?: return AuthStepResult.Failed(ApiError.MalformedResponse)
             SessionManager.signIn(appContext, accountId)
+            completed = true
             AuthStepResult.SignedIn
         }
         is SdkSignIn.Step.Code -> AuthStepResult.Failed(step.rejection ?: refused)
@@ -276,6 +313,7 @@ class AuthViewModel(defaultCountry: Country, private val appContext: Context) : 
 
     private fun errorOf(step: SdkSignIn.Step): ApiError = when (step) {
         is SdkSignIn.Step.Failed -> step.error
+        SdkSignIn.Step.Cancelled -> ApiError.NotConnected
         is SdkSignIn.Step.Code -> step.rejection ?: ApiError.UnexpectedAuthResponse
         is SdkSignIn.Step.Password -> step.rejection ?: ApiError.UnexpectedAuthResponse
         else -> ApiError.UnexpectedAuthResponse

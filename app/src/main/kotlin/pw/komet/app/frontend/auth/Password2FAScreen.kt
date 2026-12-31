@@ -27,7 +27,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.FloatingActionButton
@@ -89,6 +88,7 @@ fun Password2FAScreen(
         prompt = stringResource(R.string.password_entry_prompt),
         note = hint?.let { stringResource(R.string.password_entry_hint_prefix, it) },
         canSubmit = password.isNotEmpty(),
+        busy = step.busy,
         onBack = onBack,
         onSubmit = submit,
     ) {
@@ -130,6 +130,7 @@ fun PasswordRecoveryCodeScreen(
             ?: stringResource(R.string.password_recovery_code_prompt),
         note = null,
         canSubmit = code.isNotBlank(),
+        busy = step.busy,
         onBack = onBack,
         onSubmit = submit,
     ) {
@@ -179,6 +180,7 @@ fun PasswordRecoveryNewScreen(
         prompt = stringResource(R.string.password_recovery_new_prompt),
         note = null,
         canSubmit = ready,
+        busy = step.busy,
         onBack = onBack,
         onSubmit = submit,
     ) {
@@ -243,6 +245,7 @@ private fun AuthStepScaffold(
     prompt: String,
     note: String?,
     canSubmit: Boolean,
+    busy: Boolean,
     onBack: () -> Unit,
     onSubmit: () -> Unit,
     fields: @Composable ColumnScope.() -> Unit,
@@ -325,7 +328,7 @@ private fun AuthStepScaffold(
                     shape = RoundedCornerShape(50),
                     elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
                 ) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null)
+                    AuthActionIcon(busy)
                 }
             }
             Spacer(Modifier.height(24.dp))

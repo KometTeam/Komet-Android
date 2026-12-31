@@ -10,6 +10,7 @@ import kolibri.sdk.ServerProbe
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,11 +20,10 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import pw.komet.app.backend.ApiException
+import pw.komet.app.backend.ApiError
 import pw.komet.app.backend.SessionState
 import pw.komet.app.backend.Api
 import pw.komet.app.backend.NetworkMonitor
@@ -41,10 +41,8 @@ import pw.komet.app.core.coroutines.surviving
  * the next [client] makes a new one over the same saved session.
  */
 object SdkRuntime {
-    private val lock = Mutex()
-
-    @Volatile
-    private var current: KolibriClient? = null
+    private val clients = SdkClientSlot<KolibriClient>()
+    private val current: KolibriClient? get() = clients.current
     private var pump: Job? = null
     private var supervisor: Job? = null
     private var networkWatch: Job? = null
@@ -75,14 +73,23 @@ object SdkRuntime {
      * shakes hands only and leaves the client disconnected; signed in, the connection is awaited and
      * its own handshake is answered.
      */
-    suspend fun probe(context: Context, timeoutMillis: Long): ServerProbe? {
-        client(context)
-        if (signedIn) withTimeoutOrNull(timeoutMillis) { state.first { it == Ksdk.STATE_READY } } ?: return null
-        return try {
-            withTimeoutOrNull(timeoutMillis) { calls.run { clientProbeServer() } }?.also(::rememberServer)
-        } catch (_: ApiException) {
-            null
+    suspend fun probe(context: Context, timeoutMillis: Long): ServerProbe? = try {
+        withTimeoutOrNull(timeoutMillis) {
+            withContext(Dispatchers.IO) {
+                val active = client(context)
+                if (signedIn) state.first { it == Ksdk.STATE_READY }
+                retryBusyProbe {
+                    calls.run {
+                        if (this !== active) throw ApiException(ApiError.NotConnected)
+                        clientProbeServer()
+                    }
+                }.takeIf { current === active }?.also(::rememberServer)
+            }
         }
+    } catch (_: ApiException) {
+        null
+    } catch (_: KolibriSdkException) {
+        null
     }
 
     /** The client's last `Ksdk.STATE_*`; a fresh client is idle. */
@@ -95,18 +102,30 @@ object SdkRuntime {
     val signals: SharedFlow<SdkSignal> = _signals.asSharedFlow()
 
     /** Makes the client once (again after [close]) and starts its pump; the account is not signed in here. */
-    suspend fun client(context: Context): KolibriClient = lock.withLock {
-        current?.let { return it }
-        appContext = context.applicationContext
-        val made = SdkConnection.client(appContext, SdkConnection.store(appContext))
-        made.setKeepaliveMode(interactive = !background, enabled = !background)
-        current = made
-        clientState.value = made.state
-        pump = SdkEventPump.start(AppScope, made.events) { signal -> onSignal(signal) }
-        watchNetwork()
-        if (signedIn) supervise()
-        made
-    }
+    suspend fun client(context: Context): KolibriClient = acquire(context, signingIn = false)
+
+    private suspend fun acquire(context: Context, signingIn: Boolean): KolibriClient = clients.acquire(
+        create = {
+            appContext = context.applicationContext
+            SdkConnection.client(appContext, SdkConnection.store(appContext)).also {
+                it.setKeepaliveMode(interactive = !background, enabled = !background)
+            }
+        },
+        ready = { active ->
+            if (pump == null) {
+                clientState.value = active.state
+                pump = SdkEventPump.start(AppScope, active.events) { signal ->
+                    if (current === active) onSignal(signal)
+                }
+                watchNetwork()
+            }
+            if (signingIn) {
+                signedIn = true
+                Api.reportState(stateOf(active.state))
+            }
+            if (signedIn) supervise()
+        },
+    )
 
     /** Whether a session is saved (signed in before), without asking the server. */
     fun hasSession(context: Context): Boolean = SdkConnection.store(context).isPresent()
@@ -130,47 +149,50 @@ object SdkRuntime {
      * at once; [signals] tell how it goes.
      */
     suspend fun keepSignedIn(context: Context) {
-        signedIn = true
-        val made = client(context)
-        Api.reportState(stateOf(made.state))
-        lock.withLock { supervise() }
+        acquire(context, signingIn = true)
     }
 
     /** After an interactive sign-in the client is signed in already; from now on it is kept so. */
     suspend fun signedInNow(context: Context) = keepSignedIn(context)
 
     /** Signs out on the server, falling back to forgetting the session here. */
-    suspend fun logout(timeoutMillis: Long) {
-        signedIn = false
-        stopSupervising()
-        val active = current ?: return
-        val done = runCatching { kotlinx.coroutines.withTimeout(timeoutMillis) { active.clientLogout().await() } }.isSuccess
-        if (!done) runCatching { active.clientForgetSession().await() }
-        forgetAccount()
-        close()
-    }
+    suspend fun logout(timeoutMillis: Long) = teardown(signOut = true, logoutTimeout = timeoutMillis)
 
     /** The session is dead (refused, ended elsewhere): forgotten here without asking the server. */
-    suspend fun forget() {
-        signedIn = false
-        stopSupervising()
-        current?.let { active -> runCatching { active.clientForgetSession().await() } }
-        if (current == null && ::appContext.isInitialized) runCatching { SdkConnection.store(appContext).clear() }
-        forgetAccount()
-        close()
-    }
+    suspend fun forget() = teardown(signOut = true)
 
     /** Stops the client without signing out; the saved session stays for the next [client]. */
-    suspend fun close() = withContext(Dispatchers.IO) {
-        lock.withLock {
+    suspend fun close() = teardown(signOut = false)
+
+    private suspend fun teardown(signOut: Boolean, logoutTimeout: Long? = null) = clients.teardown { active ->
+        if (signOut) signedIn = false
+        _server.value = null
+        withContext(NonCancellable + Dispatchers.IO) {
             stopSupervising()
             pump?.cancel()
             pump = null
-            val closing = current
-            current = null
             clientState.value = Ksdk.STATE_IDLE
             if (signedIn) Api.reportState(SessionState.DISCONNECTED)
-            runCatching { closing?.close() }
+            try {
+                if (signOut && active != null) {
+                    val done = logoutTimeout != null && runCatching {
+                        withTimeoutOrNull(logoutTimeout) {
+                            active.clientLogout().await()
+                            true
+                        }
+                    }.getOrNull() == true
+                    if (!done) runCatching {
+                        withTimeoutOrNull(FORGET_TIMEOUT_MILLIS) { active.clientForgetSession().await() }
+                    }
+                }
+            } finally {
+                runCatching { active?.close() }
+                if (signOut) {
+                    if (::appContext.isInitialized) runCatching { SdkConnection.store(appContext).clear() }
+                    forgetAccount()
+                }
+            }
+            Unit
         }
     }
 
@@ -265,7 +287,16 @@ object SdkRuntime {
     private const val TAG = "KometSdk"
     private const val KEY_ACCOUNT = "account_id"
     private const val PING_GRACE_MILLIS = 2_000L
+    private const val FORGET_TIMEOUT_MILLIS = 5_000L
     private val RESTORABLE = setOf(Ksdk.STATE_DISCONNECTED, Ksdk.STATE_FAILED, Ksdk.STATE_IDLE)
     private val REFUSED = setOf("authentication_required", "authentication_rejected")
     private val RETRY_MILLIS = longArrayOf(2_000L, 4_000L, 8_000L, 15_000L, 30_000L)
+}
+
+internal suspend fun <T> retryBusyProbe(probe: suspend () -> T): T = try {
+    probe()
+} catch (failure: ApiException) {
+    if (failure.error != ApiError.Rejected("operation_in_progress")) throw failure
+    delay(300L)
+    probe()
 }

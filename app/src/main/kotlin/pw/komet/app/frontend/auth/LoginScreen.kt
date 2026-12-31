@@ -53,10 +53,12 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.VpnLock
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -115,6 +117,7 @@ import pw.komet.app.ui.theme.UnboundedFontFamily
 fun LoginScreen(
     country: Country,
     phoneDigits: String,
+    requesting: Boolean,
     languageCode: String,
     onPhoneChange: (String) -> Unit,
     onPickCountry: () -> Unit,
@@ -212,7 +215,7 @@ fun LoginScreen(
             ) {
                 Spacer(Modifier)
                 Row {
-                    IconButton(onClick = { showSecuritySheet = true }) {
+                    IconButton(onClick = { showSecuritySheet = true }, enabled = !requesting) {
                         Icon(
                             Icons.Outlined.AdminPanelSettings,
                             contentDescription = null,
@@ -275,6 +278,7 @@ fun LoginScreen(
             LoginInputField(
                 label = stringResource(R.string.login_country),
                 modifier = Modifier.clickable(
+                    enabled = !requesting,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onPickCountry,
@@ -323,6 +327,7 @@ fun LoginScreen(
                     Spacer(Modifier.width(12.dp))
                     BasicTextField(
                         value = phoneDigits,
+                        readOnly = requesting,
                         onValueChange = { raw ->
                             onPhoneChange(raw.filter { it.isDigit() }.take(country.phoneDigits))
                         },
@@ -405,7 +410,7 @@ fun LoginScreen(
                 )
                 FloatingActionButton(
                     onClick = {
-                        if (!isPhoneValid) return@FloatingActionButton
+                        if (requesting || !isPhoneValid) return@FloatingActionButton
                         if (!isOnline) {
                             showNotification(context.getString(R.string.login_connecting))
                             return@FloatingActionButton
@@ -421,20 +426,22 @@ fun LoginScreen(
                     shape = RoundedCornerShape(50),
                     modifier = Modifier.padding(bottom = 16.dp),
                 ) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null)
+                    AuthActionIcon(requesting)
                 }
             }
             Spacer(Modifier.height(16.dp))
         }
     }
 
-    if (showConfirmDialog) {
+    if (showConfirmDialog && !requesting) {
         PhoneConfirmationDialog(
             phone = "${country.phoneCode} ${country.formatPhone(phoneDigits)}",
             onEdit = { showConfirmDialog = false },
             onDone = {
-                showConfirmDialog = false
-                onCodeRequested("${country.phoneCode} ${country.formatPhone(phoneDigits)}")
+                if (showConfirmDialog && !requesting) {
+                    showConfirmDialog = false
+                    onCodeRequested("${country.phoneCode} ${country.formatPhone(phoneDigits)}")
+                }
             },
             onDismiss = { showConfirmDialog = false },
         )
@@ -526,6 +533,15 @@ private fun LoginInputField(
                 fontWeight = FontWeight.W400,
             )
         }
+    }
+}
+
+@Composable
+internal fun AuthActionIcon(busy: Boolean) {
+    if (busy) {
+        CircularProgressIndicator(modifier = Modifier.size(24.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
+    } else {
+        Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null)
     }
 }
 
