@@ -53,4 +53,12 @@ class StoryFeedTest {
         assertFalse(ApiException(ApiError.Timeout).isStoryHistoryUnsupported())
         assertFalse(ApiException(ApiError.Server("Access denied")).isStoryHistoryUnsupported())
     }
+
+    @Test
+    fun theFeedsUserAuthorsAreAskedForTheirNames() {
+        val feed = listOf(ring(533227359), StoryPreview(StoryOwner(-42, 2), totalCount = 1), ring(7))
+        val state = StoriesState(feed = feed.associateBy { it.owner.ownerId })
+
+        assertEquals(setOf(533227359L, 7L), state.storyAuthors())
+    }
 }

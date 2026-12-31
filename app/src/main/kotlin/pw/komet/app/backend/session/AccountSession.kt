@@ -40,6 +40,11 @@ import pw.komet.app.frontend.chats.search.SdkSearchSource
 import pw.komet.app.frontend.chats.info.SharedContentSource
 import pw.komet.app.frontend.chats.info.SdkSharedContent
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import android.os.SystemClock
 import android.util.Log
 import pw.komet.app.core.coroutines.surviving
@@ -197,6 +202,11 @@ class AccountSession(
         scope.launch(start = CoroutineStart.UNDISPATCHED) { SdkRuntime.signals.collect { liveStreams.onSignal(it) } }
         scope.launch { liveStreams.follow(Api.authorized) }
         scope.launch { historyCatchUp.follow(Api.authorized, chats.historyHeads) }
+        scope.launch {
+            combine(stories.state.map { it.storyAuthors() }.distinctUntilChanged(), Api.authorized) { authors, online ->
+                authors.takeIf { online }
+            }.filterNotNull().collectLatest { contacts.resolve(it - accountId) }
+        }
         outbox.start()
         scope.launch(Dispatchers.IO) { PickedMediaStore.sweep(context, outbox.referencedFiles()) }
         notifier.start()

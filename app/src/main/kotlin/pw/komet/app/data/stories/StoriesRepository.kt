@@ -107,6 +107,8 @@ data class StoriesState(
     val hidden: Set<Long> = emptySet(),
     val feedCursor: String? = null,
 ) {
+    fun storyAuthors(): Set<Long> = feed.values.filter { it.owner.isUser }.mapTo(HashSet()) { it.owner.ownerId }
+
     /** An owner's ring, from the feed or from a look at that owner alone; null when none. */
     fun ring(ownerId: Long, now: Long = System.currentTimeMillis()): StoryPreview? =
         (feed[ownerId] ?: peers[ownerId])?.takeIf { !it.isEmpty && !it.expiredAt(now) && ownerId !in hidden }
