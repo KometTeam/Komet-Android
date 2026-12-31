@@ -99,11 +99,11 @@ internal fun GroupCallTile(
         contentAlignment = Alignment.Center,
     ) {
         val screen = member.screenSharing && !member.self
-        val author = if (screen) member.screenKey else member.cameraKey
+        val author = member.remoteSource
         val live = when {
             !visible -> false
             member.self -> if (cameraOn) GroupPreviewTile(preview) else false
-            author != null -> GroupVideoTile(video, author, screen)
+            author != null -> GroupVideoTile(video, author, screen, member.inferCamera)
             else -> false
         }
         if (!live) {

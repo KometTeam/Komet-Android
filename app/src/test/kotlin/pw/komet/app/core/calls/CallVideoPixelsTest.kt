@@ -2,7 +2,7 @@ package pw.komet.app.core.calls
 
 import java.nio.ByteBuffer
 import kolibri.sdk.VideoBufferTooSmall
-import kolibri.sdk.VideoFrameInfo
+import kolibri.sdk.VideoFrameInfoHolder
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
@@ -70,29 +70,34 @@ class CallVideoPixelsTest {
 
     @Test
     fun aShortFrameCannotDisplayLeftoverPixelsFromThePreviousRead() {
-        val buffer = PeerFrameBuffer { VideoFrameInfo(16, 3, 3, 0, 0L, null) }
+        val buffer = PeerFrameBuffer { _, frame -> frame.fillFrame(16, 3, 3) }
         assertThrows(IllegalStateException::class.java) { buffer.read() }
     }
 
     @Test
     fun aLargerFrameIsRetriedAndItsBufferReusedAfterTimeoutAndResize() {
-        val hd = VideoFrameInfo(1280 * 720 * 3 / 2, 1280, 720, 90, 1L, null)
-        val small = VideoFrameInfo(17, 3, 3, 0, 2L, null)
+        val bytes = 1342 * 859 + 2 * 671 * 430
         val reads = mutableListOf<ByteArray>()
-        val buffer = PeerFrameBuffer { pixels ->
+        val holders = mutableListOf<VideoFrameInfoHolder>()
+        val buffer = PeerFrameBuffer { pixels, frame ->
             reads += pixels
+            holders += frame
             when (reads.size) {
-                1 -> throw VideoBufferTooSmall(hd.byteCount)
-                2 -> hd
-                3 -> null
-                else -> small
+                1 -> throw VideoBufferTooSmall(bytes)
+                2 -> frame.fillFrame(bytes, 1342, 859, "screen")
+                3 -> false
+                else -> frame.fillFrame(17, 3, 3, "camera")
             }
         }
-        assertSame(hd, buffer.read())
-        assertEquals(hd.byteCount, buffer.pixels.size)
+        val screen = buffer.read()!!
+        assertEquals("screen", screen.author)
+        assertEquals(bytes, buffer.pixels.size)
         assertNotSame(reads[0], reads[1])
         assertNull(buffer.read())
-        assertSame(small, buffer.read())
+        val camera = buffer.read()!!
+        assertEquals("camera", camera.author)
+        assertSame(screen, camera)
+        holders.forEach { assertSame(screen, it) }
         assertSame(reads[1], reads[2])
         assertSame(reads[2], reads[3])
         assertSame(reads[3], buffer.pixels)

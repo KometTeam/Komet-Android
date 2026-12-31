@@ -45,7 +45,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import kolibri.sdk.VideoFrameInfo
+import kolibri.sdk.VideoFrameInfoHolder
 import kotlinx.coroutines.CancellationException
 import pw.komet.app.R
 import pw.komet.app.core.calls.CallManager
@@ -87,7 +87,7 @@ internal class PeerRenderer(private val mirror: Boolean = false) : TextureView.S
         surface = null
     }
 
-    fun draw(frame: VideoFrameInfo, data: ByteArray): Boolean =
+    fun draw(frame: VideoFrameInfoHolder, data: ByteArray): Boolean =
         draw(frame.width, frame.height, frame.rotation, data)
 
     internal fun draw(width: Int, height: Int, rotation: Int, data: ByteArray): Boolean {

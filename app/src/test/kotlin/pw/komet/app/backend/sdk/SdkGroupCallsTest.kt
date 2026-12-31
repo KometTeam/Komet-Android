@@ -77,29 +77,29 @@ class SdkGroupCallsTest {
     }
 
     @Test
-    fun groupSourceKeysIdentifyDevicesButOnlyScreenSharingHasAnOnFlag() {
+    fun groupSourceKeysAndNullableCameraFlagsAreIndependentOfScreenSharing() {
         val tablet = identity.replace("\"device_idx\":2", "\"device_idx\":3")
         val roster = call(
             "participants_changed",
             """"participants":[
-                {$identity,"camera_key":"u1:d2:sCAMERA","screen_sharing":false},
-                {$tablet,"camera_key":"u1:d3:sCAMERA","screen_key":"u1:d3:sSCREEN","screen_sharing":true}
+                {$identity,"camera_key":"u1:d2:sCAMERA","video":true,"screen_sharing":false},
+                {$tablet,"camera_key":"u1:d3:sCAMERA","video":false,"screen_key":"u1:d3:sSCREEN","screen_sharing":true}
             ]""",
         ) as GroupEvent.Roster
         val phone = GroupParticipant(device, 42, false, null, null, cameraKey = "u1:d2:sCAMERA")
         assertEquals(
             listOf(
-                phone,
+                phone.copy(video = true),
                 phone.copy(
                     device = device.copy(index = 3), cameraKey = "u1:d3:sCAMERA",
-                    screenKey = "u1:d3:sSCREEN", screenSharing = true,
+                    screenKey = "u1:d3:sSCREEN", screenSharing = true, video = false,
                 ),
             ),
             roster.participants,
         )
         val unknown = call(
             "participants_changed",
-            """"participants":[{$identity,"camera_key":" ","screen_key":"","screen_sharing":null}]""",
+            """"participants":[{$identity,"camera_key":" ","screen_key":"","video":null,"screen_sharing":null}]""",
         ) as GroupEvent.Roster
         assertEquals(phone.copy(cameraKey = null), unknown.participants.single())
     }

@@ -22,7 +22,8 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Observer
 import kolibri.sdk.CallAudio
 import kolibri.sdk.CallAudioEnded
-import kolibri.sdk.VideoFrameInfo
+import kolibri.sdk.VideoFrameInfoHolder
+import kolibri.sdk.VideoRequest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -38,26 +39,45 @@ internal class CameraCaptureFailure(val reason: String) : Exception()
 
 class CallVideo internal constructor(private val sdk: CallAudio) {
     private val reader = Mutex()
-    private val frames by lazy { PeerFrameBuffer { sdk.readVideoInto(it, timeoutMs = 150) } }
+    private val frames by lazy { PeerFrameBuffer { pixels, info -> sdk.readVideoInto(pixels, info, timeoutMs = 150) } }
     private val publisher = Mutex()
     private val analysis = Dispatchers.Default.limitedParallelism(1)
 
     internal suspend fun receive(
         size: () -> VideoSize?,
-        draw: (VideoFrameInfo, ByteArray) -> Boolean,
+        draw: (VideoFrameInfoHolder, ByteArray) -> Boolean,
+        visible: (Boolean) -> Unit,
+    ) = receive(size, { sdk.requestVideo(it.width, it.height) }, draw, visible)
+
+    internal suspend fun receiveGroup(
+        layout: () -> Map<String, VideoSize>?,
+        draw: (VideoFrameInfoHolder, ByteArray) -> Boolean,
+        visible: (Boolean) -> Unit,
+    ) = receive(layout, { sources ->
+        sdk.requestVideoLayout(sources.map { (source, size) -> VideoRequest(source, size.width, size.height) })
+    }, draw, visible)
+
+    private suspend fun <T : Any> receive(
+        next: () -> T?,
+        request: (T) -> Unit,
+        draw: (VideoFrameInfoHolder, ByteArray) -> Boolean,
         visible: (Boolean) -> Unit,
     ) = reader.withLock {
         withContext(Dispatchers.IO) {
-            var requested: VideoSize? = null
+            var requested: T? = null
             try {
                 while (isActive) {
-                    val view = size()
+                    val view = next()
                     if (view == null) {
+                        if (requested != null) {
+                            sdk.stopVideo()
+                            requested = null
+                        }
                         delay(50)
                         continue
                     }
                     if (requested != view) {
-                        sdk.requestVideo(view.width, view.height)
+                        request(view)
                         requested = view
                     }
                     val frame = frames.read() ?: continue

@@ -2,7 +2,7 @@ package pw.komet.app.core.calls
 
 import java.nio.ByteBuffer
 import kolibri.sdk.VideoBufferTooSmall
-import kolibri.sdk.VideoFrameInfo
+import kolibri.sdk.VideoFrameInfoHolder
 import kotlin.math.roundToInt
 
 internal data class VideoSize(val width: Int, val height: Int) {
@@ -93,14 +93,15 @@ internal class PeerPixels(val width: Int, val height: Int) {
     }
 }
 
-internal class PeerFrameBuffer(private val readInto: (ByteArray) -> VideoFrameInfo?) {
+internal class PeerFrameBuffer(private val readInto: (ByteArray, VideoFrameInfoHolder) -> Boolean) {
+    private val frame = VideoFrameInfoHolder()
     var pixels = ByteArray(640 * 360 * 3 / 2)
         private set
 
-    fun read(): VideoFrameInfo? {
+    fun read(): VideoFrameInfoHolder? {
         while (true) {
             try {
-                val frame = readInto(pixels) ?: return null
+                if (!readInto(pixels, frame)) return null
                 val width = frame.width
                 val height = frame.height
                 check(width in 1..4096 && height in 1..4096)

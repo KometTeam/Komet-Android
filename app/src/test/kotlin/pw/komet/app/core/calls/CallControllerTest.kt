@@ -594,7 +594,7 @@ class CallControllerTest {
         calls.setGroupCameras(key, setOf("phone", "self", "unknown", "screen"))
         calls.onEvent(GroupEvent.Roster("room", listOf(self, phone.copy(muted = true), tablet)))
         val roster = calls.state.value!!.group!!.participants
-        assertEquals(listOf(self, phone.copy(muted = true, camera = true), tablet), roster)
+        assertEquals(listOf(self, phone.copy(muted = true), tablet), roster)
         calls.onEvent(GroupEvent.Speakers("room", setOf(tablet.device), tablet.device))
         calls.onEvent(GroupEvent.Network("room", emptyMap()))
         assertSame(roster, calls.state.value!!.group!!.participants)
@@ -619,6 +619,60 @@ class CallControllerTest {
         calls.onEvent(GroupEvent.Roster("room", listOf(sharing)))
         calls.setGroupCameras(key, setOf("tablet"))
         assertFalse(calls.state.value!!.videoRoute)
+    }
+
+    @Test
+    fun explicitGroupVideoDrivesTelecomWithoutAFrameAndOverridesLateObservations() = runTest {
+        val calls = managed()
+        val phone = GroupParticipant(CallDevice("USER", "7", 0), 7, false, false, null, cameraKey = "phone")
+        val self = phone.copy(device = CallDevice("USER", "5", 0), userId = 5, cameraKey = "self", self = true, video = true)
+        fun roster(video: Boolean?) = calls.onEvent(GroupEvent.Roster("room", listOf(self, phone.copy(video = video))))
+        telecom.admission.complete(Unit)
+        calls.group(GroupTarget.Join("link"), null)
+        runCurrent()
+        val key = calls.state.value!!.key
+        roster(true)
+        backend.streams.single().started.complete("room")
+        runCurrent()
+        assertEquals(listOf("add true false", "active", "video true"), telecom.log)
+        calls.setGroupCameras(key, emptySet())
+        telecom.callbacks.inactive()
+        assertTrue(calls.state.value!!.videoRoute)
+        telecom.callbacks.active()
+        roster(false)
+        calls.setGroupCameras(key, setOf("phone", "self"))
+        runCurrent()
+        assertFalse(calls.state.value!!.videoRoute)
+        assertEquals("video false", telecom.log.last())
+        roster(null)
+        assertFalse(calls.state.value!!.videoRoute)
+        calls.setGroupCameras(key, setOf("phone"))
+        assertTrue(calls.state.value!!.videoRoute)
+        roster(false)
+        assertFalse(calls.state.value!!.videoRoute)
+        roster(null)
+        assertFalse(calls.state.value!!.videoRoute)
+        calls.setCamera(key, true)
+        roster(false)
+        assertTrue(calls.state.value!!.videoRoute)
+        calls.hangUp()
+    }
+
+    @Test
+    fun groupSourceRequiresAnEnabledOrUnknownRemoteCameraUnlessSharing() {
+        val phone = GroupParticipant(CallDevice("USER", "7", 0), 7, false, false, null, cameraKey = "phone")
+        assertEquals("phone", phone.remoteSource)
+        assertTrue(phone.inferCamera)
+        assertEquals("phone", phone.copy(video = true).remoteSource)
+        assertFalse(phone.copy(video = true).inferCamera)
+        assertNull(phone.copy(video = false).remoteSource)
+        assertFalse(phone.copy(video = false).inferCamera)
+        assertNull(phone.copy(video = true, self = true).remoteSource)
+        val sharing = phone.copy(video = false, screenSharing = true, screenKey = "screen")
+        assertEquals("screen", sharing.remoteSource)
+        assertFalse(sharing.inferCamera)
+        assertTrue(GroupCall(null, listOf(sharing)).remoteVideo)
+        assertTrue(GroupCall(null, listOf(phone.copy(video = true, cameraKey = null))).remoteVideo)
     }
 
     @Test

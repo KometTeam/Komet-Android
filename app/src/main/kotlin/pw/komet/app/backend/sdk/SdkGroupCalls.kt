@@ -30,6 +30,7 @@ internal fun KolibriEvent.groupEvent(): GroupEvent? = runCatching {
                     it.isSelf, it.muted, it.state,
                     cameraKey = it.cameraKey?.takeIf(String::isNotBlank),
                     screenKey = it.screenKey?.takeIf(String::isNotBlank),
+                    video = it.video,
                     screenSharing = it.screenSharing == true,
                 )
             })

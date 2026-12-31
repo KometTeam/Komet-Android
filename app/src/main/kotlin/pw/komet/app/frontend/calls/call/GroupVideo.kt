@@ -24,7 +24,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import kolibri.sdk.VideoFrameInfo
+import kolibri.sdk.VideoFrameInfoHolder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -41,6 +41,17 @@ import pw.komet.app.core.calls.VideoSize
 import pw.komet.app.frontend.widgets.LocalShowNotification
 
 private const val CameraTimeoutMillis = 3_000L
+private const val MaxVideoSources = 64
+
+internal fun groupVideoLayout(tiles: List<Pair<String, VideoSize>>): Map<String, VideoSize> = buildMap {
+    val largestFirst = tiles.sortedByDescending { (_, view) -> view.width.toLong() * view.height }
+    for ((author, view) in largestFirst) {
+        if (author.isBlank() || author in this) continue
+        val capped = VideoSize.forView(view.width, view.height) ?: continue
+        put(author, capped)
+        if (size == MaxVideoSources) break
+    }
+}
 
 internal class GroupVideo(
     val enabled: Boolean = true,
@@ -55,22 +66,35 @@ internal class GroupVideo(
     @Volatile private var generation = 0L
     private val cameras = MutableStateFlow<Set<String>>(emptySet())
     val activeCameras = cameras.asStateFlow()
-    private val request = MutableStateFlow<VideoSize?>(null)
-    val size: VideoSize? get() = request.value
-    val receiving = request.map { it != null }.distinctUntilChanged()
+    private val request = MutableStateFlow<Map<String, VideoSize>>(emptyMap())
+    val layout: Map<String, VideoSize> get() = request.value
+    val receiving = request.map { it.isNotEmpty() }.distinctUntilChanged()
 
     inner class Tile(
         val author: String,
-        private val render: (VideoFrameInfo, ByteArray) -> Boolean,
-        val screen: Boolean = false,
+        private val render: (VideoFrameInfoHolder, ByteArray) -> Boolean,
+        inferCamera: Boolean,
         private val onVisible: (Boolean) -> Unit,
     ) {
+        var inferCamera = inferCamera
+            private set
         @Volatile var view: VideoSize? = null
             private set
         var shown = false
             private set
         var expiresAt = Long.MAX_VALUE
             private set
+
+        fun updateInference(enabled: Boolean) = synchronized(this@GroupVideo) {
+            if (inferCamera == enabled) return@synchronized
+            inferCamera = enabled
+            if (!shown) return@synchronized
+            if (enabled) {
+                if (clock.now() >= expiresAt) hide()
+                else nextExpiry = minOf(nextExpiry, expiresAt)
+            }
+            updateCameras()
+        }
 
         fun resize(width: Int, height: Int) = synchronized(this@GroupVideo) {
             if (!enabled || author.isBlank() || width <= 0 || height <= 0) {
@@ -87,22 +111,20 @@ internal class GroupVideo(
             if (view == null) return@synchronized
             view = null
             tiles = tiles.filterNot { it === this }.toTypedArray()
-            if (hide() && !screen) updateCameras()
+            if (hide() && inferCamera) updateCameras()
             updateRequest()
         }
 
-        fun draw(frame: VideoFrameInfo, data: ByteArray, now: Long, epoch: Long): Boolean {
+        fun draw(frame: VideoFrameInfoHolder, data: ByteArray, now: Long, epoch: Long): Boolean {
             if (view == null || !render(frame, data)) return false
             synchronized(this@GroupVideo) {
-                if (view == null || generation != epoch) return false
-                if (!screen) {
-                    expiresAt = now + CameraTimeoutMillis
-                    if (expiresAt < nextExpiry) nextExpiry = expiresAt
-                }
+                if (view == null || generation != epoch || author !in layout) return false
+                expiresAt = now + CameraTimeoutMillis
+                if (inferCamera && expiresAt < nextExpiry) nextExpiry = expiresAt
                 if (!shown) {
                     shown = true
                     onVisible(true)
-                    if (!screen) updateCameras()
+                    if (inferCamera) updateCameras()
                 }
             }
             return true
@@ -119,35 +141,37 @@ internal class GroupVideo(
 
     private fun updateCameras() {
         cameras.value = buildSet {
-            for (tile in tiles) if (!tile.screen && tile.shown) add(tile.author)
+            for (tile in tiles) if (tile.inferCamera && tile.shown) add(tile.author)
         }
     }
 
-    fun nextSize(): VideoSize? {
+    fun nextLayout(): Map<String, VideoSize>? {
         val now = clock.now()
         if (now >= nextExpiry) synchronized(this) {
             var changed = false
             nextExpiry = Long.MAX_VALUE
             for (tile in tiles) {
-                if (tile.screen || !tile.shown) continue
+                if (!tile.inferCamera || !tile.shown) continue
                 if (now >= tile.expiresAt && tile.hide()) changed = true
                 if (tile.expiresAt < nextExpiry) nextExpiry = tile.expiresAt
             }
             if (changed) updateCameras()
         }
-        return size
+        return layout.ifEmpty { null }
     }
 
     private fun updateRequest() {
-        val largest = tiles.maxByOrNull {
-            val view = checkNotNull(it.view)
-            view.width.toLong() * view.height
-        }?.view
-        request.value = largest?.let { VideoSize.forView(it.width, it.height) }
+        request.value = groupVideoLayout(tiles.map { it.author to checkNotNull(it.view) })
+        var changed = false
+        for (tile in tiles) {
+            if (tile.author !in layout && tile.hide() && tile.inferCamera) changed = true
+        }
+        if (changed) updateCameras()
     }
 
-    fun draw(frame: VideoFrameInfo, data: ByteArray): Boolean {
+    fun draw(frame: VideoFrameInfoHolder, data: ByteArray): Boolean {
         val author = frame.author ?: return false
+        if (author !in layout) return false
         val epoch = generation
         val now = clock.now()
         var drawn = false
@@ -193,7 +217,7 @@ internal fun rememberGroupVideo(video: CallVideo?, callKey: Long): GroupVideo {
                 group.receiving.collectLatest { receiving ->
                     if (!receiving || CallManager.videoFor(callKey) !== video) return@collectLatest
                     try {
-                        video.receive(group::nextSize, group::draw) { if (!it) group.clearFrames() }
+                        video.receiveGroup(group::nextLayout, group::draw) { if (!it) group.clearFrames() }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -210,7 +234,7 @@ internal fun rememberGroupVideo(video: CallVideo?, callKey: Long): GroupVideo {
 private class GroupSurface(
     private val video: GroupVideo,
     private val author: String,
-    private val screen: Boolean,
+    inferCamera: Boolean,
 ) : TextureView.SurfaceTextureListener {
     private var renderer: PeerRenderer? = null
     private var tile: GroupVideo.Tile? = null
@@ -219,6 +243,12 @@ private class GroupSurface(
     private var picture by mutableStateOf(Picture.Empty)
     val visible get() = picture == Picture.Shown
     val hidden get() = picture == Picture.Hidden
+    var inferCamera = inferCamera
+        set(value) {
+            if (field == value) return
+            field = value
+            tile?.updateInference(value)
+        }
     var backdrop: Int? = null
         set(value) {
             field = value
@@ -247,7 +277,7 @@ private class GroupSurface(
             tile = null
             return
         }
-        val active = tile ?: video.Tile(author, target::draw, screen) {
+        val active = tile ?: video.Tile(author, target::draw, inferCamera) {
             picture = if (it) Picture.Shown else Picture.Hidden
         }.also { tile = it }
         active.resize(size.width, size.height)
@@ -272,12 +302,15 @@ private class GroupSurface(
 }
 
 @Composable
-internal fun GroupVideoTile(video: GroupVideo, author: String, screen: Boolean): Boolean {
+internal fun GroupVideoTile(video: GroupVideo, author: String, screen: Boolean, inferCamera: Boolean): Boolean {
     if (!video.enabled || author.isBlank()) return false
     return key(video, author, screen) {
-        val surface = remember { GroupSurface(video, author, screen) }
+        val surface = remember { GroupSurface(video, author, inferCamera) }
         val backdrop = if (screen) MaterialTheme.colorScheme.scrim.toArgb() else null
-        SideEffect { surface.backdrop = backdrop }
+        SideEffect {
+            surface.backdrop = backdrop
+            surface.inferCamera = inferCamera
+        }
         AndroidView(
             factory = { context ->
                 TextureView(context).apply {
