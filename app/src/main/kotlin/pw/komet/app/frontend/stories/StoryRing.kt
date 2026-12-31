@@ -5,7 +5,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -177,8 +176,7 @@ fun StoriesRow(
         state = state,
         userScrollEnabled = expanded,
         modifier = modifier.height(height).then(if (expanded) Modifier else Modifier.clearAndSetSemantics {}),
-        contentPadding = PaddingValues(horizontal = StoriesRowPadding),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(start = StoriesRowPadding, end = StoriesRowPadding - StoryCellGap),
         verticalAlignment = Alignment.Top,
     ) {
         items(rings, key = { it.owner.ownerId }) { ring ->
@@ -189,7 +187,7 @@ fun StoriesRow(
                 FadingStoryCell(ring, own, actions, fold)
             } else {
                 // Preserve row offsets for the fold without leaving an invisible cell that can be tapped.
-                Spacer(Modifier.size(storyCellWidth(own, ring), height))
+                Spacer(Modifier.size(StoryCellWidth, height))
             }
         }
     }
@@ -215,7 +213,7 @@ private fun FadingStoryCell(ring: StoryPreview, own: Boolean, actions: StoryRowA
             .graphicsLayer {
                 val p = fold().coerceIn(0f, 1f)
                 val s = 1f - 0.3f * p
-                transformOrigin = TransformOrigin(0.5f, half / size.height)
+                transformOrigin = TransformOrigin(half / size.width, half / size.height)
                 scaleX = s
                 scaleY = s
                 alpha = (1f - p / FADE_SHARE).coerceIn(0f, 1f)
@@ -243,7 +241,7 @@ internal fun StoryCell(ring: StoryPreview, own: Boolean, look: StoryOwnerLook, a
     fun create() = actions.onCreate { avatar.value?.takeIf { it.isAttached }?.boundsInRoot() }
     val addAlongsideViewer = own && !ring.isEmpty
     // The plus needs its own 48 dp target. Leave the avatar centre and the caption to the viewer.
-    Box(Modifier.width(storyCellWidth(own, ring))) {
+    Box(Modifier.width(StoryCellWidth)) {
         Column(
             modifier = Modifier
                 .width(StoryAvatarSize)
@@ -309,7 +307,8 @@ internal fun StoryCell(ring: StoryPreview, own: Boolean, look: StoryOwnerLook, a
 internal val StoryAvatarSize = 62.dp
 internal val StoryActionSize = 48.dp
 
-private fun storyCellWidth(own: Boolean, ring: StoryPreview) = if (own && !ring.isEmpty) 82.dp else StoryAvatarSize
+internal val StoryCellGap = 12.dp
+private val StoryCellWidth = StoryAvatarSize + StoryCellGap
 
 @Composable
 private fun StoryMenuItem(icon: Int, label: String, onClick: () -> Unit) {
