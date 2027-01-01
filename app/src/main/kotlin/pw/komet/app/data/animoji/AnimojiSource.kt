@@ -1,15 +1,16 @@
 package pw.komet.app.data.animoji
 
-import pw.komet.app.backend.protocol.longValue
+import kolibri.sdk.ReactionCatalog
 import pw.komet.app.backend.sdk.SdkCalls
 
-/** The account's animoji in the server's order; failures are thrown. */
-fun interface AnimojiSource {
+interface AnimojiSource {
     suspend fun catalog(): List<Animoji>
+    suspend fun reactions(): List<Animoji>
 }
 
-/** The same catalogue, read by the SDK in one call; an animoji with no emoji is left out. */
 class SdkAnimoji(private val sdk: SdkCalls) : AnimojiSource {
+    override suspend fun reactions(): List<Animoji> = reactionAssets(sdk.run { messagesReactionCatalog() })
+
     override suspend fun catalog(): List<Animoji> {
         val catalog = sdk.run { messagesAnimojiCatalog() }
         val byId = catalog.items.associateBy { it.id }
@@ -20,3 +21,9 @@ class SdkAnimoji(private val sdk: SdkCalls) : AnimojiSource {
         }
     }
 }
+
+internal fun reactionAssets(catalog: ReactionCatalog): List<Animoji> = catalog.reactions.mapNotNull { item ->
+    val id = item.assetId.toLongOrNull()?.takeIf { it != 0L } ?: return@mapNotNull null
+    if (item.reactionId.isBlank()) return@mapNotNull null
+    Animoji(id, item.reactionId, item.iconUrl, item.lottieUrl, item.lottiePlayUrl)
+}.distinctBy(Animoji::id)

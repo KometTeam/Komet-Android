@@ -1,5 +1,6 @@
 package pw.komet.app.data.profile
 
+import kolibri.sdk.ProfileDeletionTime
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import pw.komet.app.backend.ApiError
@@ -20,6 +21,8 @@ interface ProfileSource {
     suspend fun setPhoto(picture: File): ContactPayload
 
     suspend fun removePhoto(accountId: Long, photoId: Long): ContactPayload
+
+    suspend fun deletionTime(): Long
 
     /**
      * Asks the server to delete the account later, or ([delete] false) not to; the answer is when,
@@ -53,8 +56,15 @@ class SdkProfile(private val sdk: SdkCalls) : ProfileSource {
         return own(accountId) ?: throw ApiException(ApiError.MalformedResponse)
     }
 
+    override suspend fun deletionTime(): Long = profileDeletionTime(sdk.run { clientProfileDeletionTime() })
+
     override suspend fun setDeletion(delete: Boolean): Long {
         val answer = if (delete) sdk.run { clientRequestAccountDeletion() } else sdk.run { clientCancelAccountDeletion() }
         return answer.timestamp.toLongOrNull() ?: throw ApiException(ApiError.MalformedResponse)
     }
+}
+
+internal fun profileDeletionTime(answer: ProfileDeletionTime): Long {
+    val timestamp = answer.timestamp ?: return 0L
+    return timestamp.toLongOrNull()?.takeIf { it >= 0L } ?: throw ApiException(ApiError.MalformedResponse)
 }

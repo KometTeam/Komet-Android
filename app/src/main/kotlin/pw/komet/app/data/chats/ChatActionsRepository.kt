@@ -48,6 +48,16 @@ class ChatActionsRepository(
         attempt("hide non-contact bar $chatId") { source.hideNonContactBar(chatId) }
     }
 
+    suspend fun stopBot(chatId: Long, deleteChat: Boolean): Boolean {
+        val bot = chats.storedBot(chatId) ?: return false
+        if (!bot.canStop || (deleteChat && !bot.canStopAndDelete)) return false
+        val stopped = attempt("stop bot") {
+            source.stopBot(bot.id)
+            chats.setBotSuspended(chatId, true)
+        }
+        return stopped && (!deleteChat || delete(chatId, forAll = false))
+    }
+
     suspend fun markUnread(chatIds: Collection<Long>): Int {
         var failed = 0
         for (chatId in chatIds) {

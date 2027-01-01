@@ -27,10 +27,29 @@ class StickerParserTest {
     fun recentsKeepOnlyStickersInTheirOrder() {
         val answer = json(
             """{"sections":[{"type":"RECENTS","recentsList":[
-                {"type":"STICKER","stickerId":5},{"type":"ANIMOJI","id":6},{"type":"STICKER","id":7}
+                {"type":"GIF","id":4},{"type":"STICKER","id":50,"stickerId":5},
+                {"type":"ANIMOJI","id":6},{"type":"STICKER","id":7},{"type":"EMOJI","id":8}
             ]}]}""",
         )
         assertEquals(listOf(5L, 7L), StickerParser.recents(answer))
+    }
+
+    @Test
+    fun removingOtherRecentAssetsDoesNotRemoveStickersWithTheSameIds() {
+        val removal = json(
+            """{"updateType":"REMOVED","recentsList":[
+                {"type":"GIF","id":5},{"type":"STICKER","stickerId":6},{"type":"EMOJI","id":7}
+            ]}""",
+        )
+        assertEquals(listOf(5L, 7L), StickerParser.applyRecentsUpdate(listOf(5L, 6L, 7L), removal))
+    }
+
+    @Test
+    fun theRecentStickerShelfIsEmptyWhenOnlyGifsAndEmojiRemain() {
+        val afterClear = json(
+            """{"updateType":"LIST_UPDATED","recentsList":[{"type":"GIF","id":4},{"type":"EMOJI","id":8}]}""",
+        )
+        assertEquals(emptyList<Long>(), StickerParser.applyRecentsUpdate(listOf(5L, 7L), afterClear))
     }
 
     @Test

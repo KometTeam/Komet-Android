@@ -32,7 +32,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -103,10 +103,10 @@ fun ChatSettingsScreen(
     var transferTo by remember { mutableStateOf<Pair<ChatMember, Int>?>(null) }
     var confirmingComments by remember { mutableStateOf(false) }
     var reactions by remember { mutableStateOf<ChatReactionSettings?>(null) }
-    val animojis by account.animoji.animojis.collectAsState()
+    val catalog by account.animoji.reactions.collectAsStateWithLifecycle()
     LaunchedEffect(chatId, rights?.canManageChat) {
         if (rights?.canManageChat == true && reactions == null) {
-            account.animoji.ensureLoaded()
+            account.animoji.ensureReactionsLoaded()
             reactions = account.chatAdmin.reactionSettings(chatId)
         }
     }
@@ -308,7 +308,7 @@ fun ChatSettingsScreen(
                         icon = Symbols.add_reaction,
                         label = stringResource(R.string.reactions_title),
                         isLast = !channel,
-                        trailing = reactionsSummary(reactions, animojis.map { it.emoji })?.let { summary ->
+                        trailing = reactionsSummary(reactions, catalog.emojis)?.let { summary ->
                             { Text(summary, color = cs.onSurfaceVariant, fontSize = 14.sp) }
                         },
                         onTap = {

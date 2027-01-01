@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -13,10 +12,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.LottieConstants
 import com.airbnb.lottie.compose.rememberLottieComposition
+import pw.komet.app.data.animoji.Animoji
 import pw.komet.app.frontend.LocalAccountSession
 
 /** How a reaction is drawn. */
@@ -44,10 +45,12 @@ fun AnimojiGlyph(
     modifier: Modifier = Modifier,
     motion: AnimojiMotion = AnimojiMotion.Still,
     maxFps: Int = 60,
+    artwork: Animoji? = null,
 ) {
-    val animoji = LocalAccountSession.current.animoji
-    val catalog by animoji.animojis.collectAsState()
-    val source = remember(emoji, catalog) { animoji.find(emoji) }
+    val source = artwork ?: run {
+        val catalog by LocalAccountSession.current.animoji.reactions.collectAsStateWithLifecycle()
+        remember(emoji, catalog) { catalog.find(emoji) }
+    }
     val density = LocalDensity.current
     val fallback: @Composable () -> Unit = {
         Text(emoji, fontSize = with(density) { (size * 0.72f).toSp() })

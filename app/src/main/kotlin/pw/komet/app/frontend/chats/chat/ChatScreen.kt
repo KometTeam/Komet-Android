@@ -327,10 +327,20 @@ fun ChatScreen(
         snapshotFlow { controller.loading }.first { !it }
         if (!controller.jump(target.id, target.time, null)) showNotification(messageNotLoaded)
     }
-    LaunchedEffect(botStart) {
+    var botStartPending by remember(chatId) { mutableStateOf(botStart != null) }
+    var botStartPressed by remember(chatId) { mutableStateOf(false) }
+    suspend fun startBot(payload: String?) {
+        try {
+            botStartPressed = account.messageActions.startBot(chatId, payload) == null
+            if (!botStartPressed) showNotification(botStartFailed)
+        } finally {
+            botStartPending = false
+        }
+    }
+    LaunchedEffect(chatId, botStart) {
         val payload = botStart ?: return@LaunchedEffect
         snapshotFlow { controller.loading }.first { !it }
-        if (account.messageActions.startBot(chatId, payload) != null) showNotification(botStartFailed)
+        startBot(payload)
     }
     var attachSheet by remember { mutableStateOf(false) }
     var pollSheet by remember { mutableStateOf(false) }
@@ -474,13 +484,14 @@ fun ChatScreen(
     }
     val callableDialog = !preview && meta?.type == "DIALOG" && !meta.isSavedMessages &&
         peerId != 0L && peerId != account.accountId && !peerIsBot
-    var botStartPressed by remember(chatId) { mutableStateOf(botStart != null) }
-    val botStartDue = peerIsBot && !controller.loading && !botStartPressed && controller.messages.isEmpty()
-    val greeting = rememberBotInfo(peerId.takeIf { botStartDue && !controller.search.active && joinLink == null })?.startMessage
+    val botStartDue = checkBot && (meta?.bot?.suspended == true ||
+        peerIsBot && !controller.loading && !botStartPressed && controller.messages.isEmpty())
+    val greeting = rememberBotInfo(peerId.takeIf {
+        botStartDue && controller.messages.isEmpty() && !controller.search.active && joinLink == null
+    })?.startMessage
     val animoji = account.animoji
-    val reactionSet by animoji.animojis.collectAsStateWithLifecycle()
-    val quickReactions = reactionSet.take(6)
-    LaunchedEffect(animoji) { animoji.ensureLoaded() }
+    val reactionSet by animoji.reactions.collectAsStateWithLifecycle()
+    LaunchedEffect(animoji) { animoji.ensureReactionsLoaded() }
     val sessionState by Api.state.collectAsState()
 
     var viewer by remember { mutableStateOf<MediaViewerRequest?>(null) }
@@ -1377,13 +1388,9 @@ fun ChatScreen(
         }
         if (!controller.search.active && !joinable && botStartDue) {
             PillBar(label = stringResource(R.string.bot_start)) {
-                botStartPressed = true
-                scope.launch {
-                    if (account.messageActions.startBot(chatId, null) != null) {
-                        botStartPressed = false
-                        showNotification(botStartFailed)
-                    }
-                }
+                if (botStartPending) return@PillBar
+                botStartPending = true
+                scope.launch { startBot(null) }
             }
         }
         if (!controller.search.active && !joinable && !botStartDue && readOnlyChannel) {
@@ -1567,7 +1574,7 @@ fun ChatScreen(
         val complaintSent = stringResource(R.string.chat_info_complaint_sent)
         val complaintFailed = stringResource(R.string.chat_info_complaint_failed)
         val offered = remember(message, controller.reactionSettings, reactionSet) {
-            controller.offeredReactions(message, quickReactions.map { it.emoji }, reactionSet.map { it.emoji })
+            reactionSet.offered { controller.reactionSettings?.isActive != false && controller.reactionAllowed(message, it) }
         }
         MessageActionsOverlay(
             bounds = request.bounds,

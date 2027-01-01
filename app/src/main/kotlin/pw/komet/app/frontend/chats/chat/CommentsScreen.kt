@@ -143,7 +143,8 @@ internal fun CommentsScreen(
     }
     val rights by remember(account, chatId) { account.chatAdmin.commentRightsFlow(chatId) }
         .collectAsStateWithLifecycle(account.chatAdmin.rightsOf(chatId))
-    val reactions by account.animoji.animojis.collectAsStateWithLifecycle()
+    val reactions by account.animoji.reactions.collectAsStateWithLifecycle()
+    LaunchedEffect(account.animoji) { account.animoji.ensureReactionsLoaded() }
     val scope = rememberCoroutineScope()
     val panel = remember(scope, context) { StickerPanelState(scope, context) }
     val peek = remember { StickerPeekState() }
@@ -330,7 +331,7 @@ internal fun CommentsScreen(
             val mine = message.senderId == myId
             val clipboard = LocalClipboardManager.current
             val copied = stringResource(R.string.message_copied)
-            val allowed = reactions.map { it.emoji }.filter { reactionAllowed(message, it) }
+            val (quick, allowed) = reactions.offered { reactionAllowed(message, it) }
             MessageActionsOverlay(
                 bounds = request.bounds,
                 viewport = viewport.value,
@@ -365,7 +366,7 @@ internal fun CommentsScreen(
                         })
                     }
                 },
-                quickReactions = allowed.take(6),
+                quickReactions = quick,
                 allReactions = allowed,
                 yourReaction = message.yourReaction,
                 onReact = { react(message, it) },

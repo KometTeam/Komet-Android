@@ -1,5 +1,6 @@
 package pw.komet.app.data.animoji
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
@@ -7,8 +8,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import pw.komet.app.backend.Api
+import pw.komet.app.data.chats.ChatReactionSettings
 
-/** One reaction the server offers, in the order it offers them. */
 data class Animoji(
     val id: Long,
     val emoji: String,
@@ -19,16 +20,26 @@ data class Animoji(
     val playUrl: String? = null,
 )
 
-/**
- * The reactions come from the server (ASSETS_UPDATE 27 → ASSETS_GET_BY_IDS 28), never from
- * a list baked into the app: what a chat accepts is the server's set, and offering anything
- * else invites a reaction the server will not take.
- */
+class ReactionChoices(assets: List<Animoji>) {
+    val items = assets.distinctBy { ChatReactionSettings.normalize(it.emoji) }
+    val emojis = items.map(Animoji::emoji)
+    private val byEmoji = items.associateBy { ChatReactionSettings.normalize(it.emoji) }
+
+    fun find(emoji: String): Animoji? = byEmoji[ChatReactionSettings.normalize(emoji)]
+
+    fun offered(allowed: (String) -> Boolean): Pair<List<String>, List<String>> {
+        val all = emojis.filter(allowed)
+        return all.take(6) to all
+    }
+}
+
 class AnimojiRepository(
     private val recentStore: RecentAnimojiStore? = null,
     private val source: AnimojiSource,
+    private val authorized: StateFlow<Boolean> = Api.authorized,
 ) {
     private val loadMutex = Mutex()
+    private val reactionMutex = Mutex()
 
     private val _recent = MutableStateFlow(recentStore?.read().orEmpty())
 
@@ -45,46 +56,47 @@ class AnimojiRepository(
     private val _animojis = MutableStateFlow(FALLBACK)
     val animojis: StateFlow<List<Animoji>> = _animojis.asStateFlow()
 
-    private var indexed: List<Animoji>? = null
-    private var byEmoji: Map<String, Animoji> = emptyMap()
-
-    /**
-     * The server's picture for [emoji], matched without the variation selector. The index is
-     * rebuilt only when the set itself changes: two animoji can share an emoji, so comparing
-     * sizes used to rebuild it on every call — once per cell drawn.
-     */
-    fun find(emoji: String): Animoji? {
-        val current = _animojis.value
-        if (indexed !== current) {
-            byEmoji = current.reversed().associateBy { it.emoji.replace("\uFE0F", "") }
-            indexed = current
-        }
-        return byEmoji[emoji.replace("\uFE0F", "")]
-    }
-
-    /** The row offered before the full list is opened. */
-    val quick: List<Animoji> get() = _animojis.value.take(QUICK_COUNT)
-
+    private val _reactions = MutableStateFlow(ReactionChoices(FALLBACK))
+    val reactions: StateFlow<ReactionChoices> = _reactions.asStateFlow()
+    private var reactionsLoaded = false
     private var loaded = false
 
-    /**
-     * Waits for the session to be authorized: asking earlier fails silently, and a failed
-     * attempt must not settle the fallback in place of the server's set for good.
-     */
     suspend fun ensureLoaded() {
-        if (loaded) return
         loadMutex.withLock {
             if (loaded) return
-            Api.authorized.first { it }
-            val fetched = runCatching { source.catalog() }.getOrNull()
-            if (fetched.isNullOrEmpty()) return
+            val fetched = fetch(source::catalog)
+            if (fetched.isEmpty()) return
             _animojis.value = fetched
             loaded = true
         }
     }
 
+    suspend fun ensureReactionsLoaded() {
+        reactionMutex.withLock {
+            if (reactionsLoaded) return
+            val fetched = fetch(source::reactions)
+            if (fetched.isEmpty()) {
+                ensureLoaded()
+                _reactions.value = ReactionChoices(animojis.value)
+                return
+            }
+            _reactions.value = ReactionChoices(fetched)
+            reactionsLoaded = true
+        }
+    }
+
+    private suspend fun fetch(request: suspend () -> List<Animoji>): List<Animoji> {
+        authorized.first { it }
+        return try {
+            request()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     private companion object {
-        const val QUICK_COUNT = 6
         const val MAX_RECENTS = 24
 
         /** Only reached when the server answers with nothing; the original's list. */

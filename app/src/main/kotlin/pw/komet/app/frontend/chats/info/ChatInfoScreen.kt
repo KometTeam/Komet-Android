@@ -112,6 +112,7 @@ import pw.komet.app.frontend.stories.rememberStoryRing
 import pw.komet.app.frontend.widgets.LocalScreenNavigator
 import pw.komet.app.frontend.widgets.LocalScreenTransitionProgress
 import pw.komet.app.frontend.widgets.LocalShowNotification
+import pw.komet.app.frontend.widgets.LocalShowUndo
 import pw.komet.app.frontend.widgets.ChatQrSheet
 import pw.komet.app.frontend.widgets.SymbolIcon
 import pw.komet.app.frontend.widgets.Symbols
@@ -177,6 +178,9 @@ fun ChatInfoScreen(
             (it.bot || account.contacts.knownBot(it.id) == true)
     }?.id
     val botInfo = rememberBotInfo(botId)
+    val bot = fallback?.bot?.takeIf { it.id == botId }
+    val showUndo = LocalShowUndo.current
+    var changingBot by remember(chatId) { mutableStateOf(false) }
     val botAbout = botInfo?.about ?: peer?.bio
     val sendFailed = stringResource(R.string.chat_list_share_send_failed)
     val dialogPeerId = (peer?.id ?: fallback?.otherId)?.takeIf {
@@ -266,6 +270,7 @@ fun ChatInfoScreen(
     val toggleMute = rememberToggleMute(chatId, muted)
 
     val removeWithUndo = rememberChatRemoval(chatId, stringResource(R.string.chat_info_leave_failed))
+    val removeBot = rememberChatRemoval(chatId, stringResource(R.string.bot_remove_failed))
     val avatarUrl = details?.avatarUrl ?: fallback?.avatarUrl
     val verified = details?.verified ?: fallback?.verified ?: false
 
@@ -654,7 +659,7 @@ fun ChatInfoScreen(
                         }
                     }
                 }
-                val commands = botInfo?.commands.orEmpty()
+                val commands = if (bot?.suspended == true) emptyList() else botInfo?.commands.orEmpty()
                 if (commands.isNotEmpty()) {
                     item(key = "bot_commands") { SectionTitle(stringResource(R.string.bot_profile_commands)) }
                     items(commands, key = { "bot_command:${it.botId}:${it.name}" }) { command ->
@@ -839,7 +844,50 @@ fun ChatInfoScreen(
                             blockPeer(blockablePeer, !peerBlocked)
                         }
                     }
-                    if (canDelete) {
+                    if (bot?.needsStart == true && !changingBot) {
+                        ChatInfoMenuItem(Symbols.play_arrow, stringResource(R.string.bot_start), cs.onSurface) {
+                            menuOpen = false
+                            changingBot = true
+                            scope.launch {
+                                try {
+                                    if (account.messageActions.startBot(chatId, null) == null) openChat()
+                                    else showNotification(resources.getString(R.string.chat_screen_bot_start_failed))
+                                } finally {
+                                    changingBot = false
+                                }
+                            }
+                        }
+                    }
+                    if (bot?.canStop == true && !changingBot) {
+                        ChatInfoMenuItem(Symbols.remove_circle, stringResource(R.string.bot_stop), cs.error) {
+                            menuOpen = false
+                            changingBot = true
+                            showUndo(
+                                resources.getString(R.string.bot_stopped),
+                                onCommit = {
+                                    account.scope.launch(Dispatchers.Main) {
+                                        try {
+                                            if (!account.chatActions.stopBot(chatId, deleteChat = false)) {
+                                                showNotification(resources.getString(R.string.bot_stop_failed))
+                                            }
+                                        } finally {
+                                            changingBot = false
+                                        }
+                                    }
+                                },
+                                onUndo = { changingBot = false },
+                            )
+                        }
+                        if (canDelete && bot.canStopAndDelete) {
+                            ChatInfoMenuItem(Symbols.delete, stringResource(R.string.bot_remove_and_stop), cs.error) {
+                                menuOpen = false
+                                removeBot(resources.getString(R.string.bot_chat_removed)) {
+                                    account.chatActions.stopBot(chatId, deleteChat = true)
+                                }
+                            }
+                        }
+                    }
+                    if (canDelete && bot?.canStop != true && bot?.canDelete != false) {
                         ChatInfoMenuItem(Symbols.delete, stringResource(R.string.chat_info_menu_delete_chat), cs.error) {
                             menuOpen = false
                             confirming = ChatInfoConfirm.Delete

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -89,7 +90,9 @@ class ContactRepository(
     fun presenceOf(id: Long): ContactPresence? = presence[id]
 
     /** The people as the server describes them now, nothing stored; throws on failure. */
-    suspend fun profiles(ids: List<Long>): List<ContactPayload> = source.byIds(ids)
+    suspend fun profiles(ids: List<Long>): List<ContactPayload> = source.byIds(ids).also { contacts ->
+        if (rememberBotOptions(contacts)) _revision.update { it + 1 }
+    }
 
     suspend fun photos(userId: Long, offset: Int): ContactPhotoPage {
         require(userId > 0 && offset >= 0)
@@ -305,21 +308,32 @@ class ContactRepository(
         return contact
     }
 
+    private fun rememberBotOptions(contacts: List<ContactPayload>): Boolean {
+        var changed = false
+        contacts.forEach { contact ->
+            contact.resolvedId.takeIf { it != 0L }?.let {
+                val bot = "BOT" in contact.options
+                val wasBot = bots.put(it, bot) == true
+                if (wasBot != bot) changed = true
+                miniApps[it] = MiniApps.hasMiniApp(contact.options)
+            }
+        }
+        return changed
+    }
+
     /**
      * [saved] marks the address book itself; a lookup of a few people (`saved = false`) keeps
      * those already in it there — it used to take a saved contact out of the book for good the
      * first time their dialog asked whether they were a bot after a restart.
      */
     private suspend fun store(contacts: List<ContactPayload>, saved: Boolean): Set<Long> {
-        contacts.forEach { contact ->
-            contact.resolvedId.takeIf { it != 0L }?.let {
-                bots[it] = "BOT" in contact.options
-                miniApps[it] = MiniApps.hasMiniApp(contact.options)
-            }
-        }
+        val botChanged = rememberBotOptions(contacts)
         val book = if (saved) emptySet() else dao.savedIds(accountId).toHashSet()
         val entities = contacts.mapNotNull { ContactEntityMapper.toEntity(it, accountId, saved || it.resolvedId in book) }
-        if (entities.isEmpty()) return emptySet()
+        if (entities.isEmpty()) {
+            if (botChanged) _revision.update { it + 1 }
+            return emptySet()
+        }
         entities.forEach { refs[it.id] = ContactEntityMapper.toRef(it) }
         dao.upsert(entities)
         _revision.value++

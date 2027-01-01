@@ -38,10 +38,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import pw.komet.app.R
+import pw.komet.app.backend.Api
 import pw.komet.app.backend.asApiError
 import pw.komet.app.backend.text
 import pw.komet.app.core.security.AppLock
@@ -92,11 +94,15 @@ fun PrivacyScreen(onBack: () -> Unit) {
     var confirmingSafeMode by remember { mutableStateOf(false) }
     var confirmingHidden by remember { mutableStateOf(false) }
     var confidential by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
-    var confirmingDeletion by remember { mutableStateOf(false) }
+    val deletionAt by account.profile.deletionAt.collectAsStateWithLifecycle()
+    var confirmingDeletion by remember(deletionAt) { mutableStateOf(false) }
     var deletionBusy by remember { mutableStateOf(false) }
     var twoFactorOn by remember { mutableStateOf(account.twoFactor.known) }
     val passcodeOn by AppLock.enabled.collectAsStateWithLifecycle()
-    val deletionAt by account.profile.deletionAt.collectAsStateWithLifecycle()
+    LaunchedEffect(account.profile) {
+        Api.authorized.first { it }
+        account.profile.refreshDeletion()
+    }
     LaunchedEffect(Unit) { twoFactorOn = account.twoFactor.enabled() }
     val deletionRequested = stringResource(R.string.security_delete_profile_requested)
     val deletionCanceled = stringResource(R.string.security_delete_profile_canceled)

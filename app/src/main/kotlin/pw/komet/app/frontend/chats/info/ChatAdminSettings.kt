@@ -113,12 +113,6 @@ internal fun reactionsSummary(settings: ChatReactionSettings?, catalog: List<Str
     return stringResource(R.string.reactions_summary_count, settings.allowedOf(catalog).size, catalog.size)
 }
 
-/**
- * Port of `reaction_settings_screen.dart`: reactions on or off, how many different ones a message
- * may carry, and which are allowed — shown as the allowed ones, every one while editing. Nothing
- * is sent before the tick. Deviation: the reactions are drawn as their emoji, not the server's
- * animated pictures.
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReactionSettingsScreen(chatId: Long, onBack: () -> Unit, onSaved: (ChatReactionSettings) -> Unit) {
@@ -126,8 +120,8 @@ fun ReactionSettingsScreen(chatId: Long, onBack: () -> Unit, onSaved: (ChatReact
     val account = LocalAccountSession.current
     val showNotification = LocalShowNotification.current
     val scope = rememberCoroutineScope()
-    val catalog by account.animoji.animojis.collectAsState()
-    val emojis = catalog.map { it.emoji }
+    val catalog by account.animoji.reactions.collectAsStateWithLifecycle()
+    val emojis = catalog.emojis
     var server by remember { mutableStateOf<ChatReactionSettings?>(null) }
     var loading by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
@@ -141,7 +135,7 @@ fun ReactionSettingsScreen(chatId: Long, onBack: () -> Unit, onSaved: (ChatReact
 
     suspend fun load() {
         loading = true
-        account.animoji.ensureLoaded()
+        account.animoji.ensureReactionsLoaded()
         server = account.chatAdmin.reactionSettings(chatId)
         loading = false
     }
@@ -257,7 +251,7 @@ fun ReactionSettingsScreen(chatId: Long, onBack: () -> Unit, onSaved: (ChatReact
                         )
                     }
                 }
-                if (catalog.isNotEmpty()) {
+                if (emojis.isNotEmpty()) {
                     Spacer(Modifier.height(20.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) { SectionCaption(stringResource(R.string.reactions_allowed_header)) }
@@ -277,7 +271,7 @@ fun ReactionSettingsScreen(chatId: Long, onBack: () -> Unit, onSaved: (ChatReact
                     }
                     SettingsCard {
                         FlowRow(Modifier.padding(12.dp)) {
-                            catalog.filter { editing || it.emoji in allowed }.forEach { animoji ->
+                            catalog.items.filter { editing || it.emoji in allowed }.forEach { animoji ->
                                 val dimmed = animoji.emoji !in allowed
                                 val alpha by animateFloatAsState(if (dimmed) 0.25f else 1f, tween(160), label = "reactionCell")
                                 Box(
@@ -292,7 +286,7 @@ fun ReactionSettingsScreen(chatId: Long, onBack: () -> Unit, onSaved: (ChatReact
                                         .graphicsLayer { this.alpha = alpha },
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    AnimojiGlyph(animoji.emoji, size = 32.dp)
+                                    AnimojiGlyph(animoji.emoji, size = 32.dp, artwork = animoji)
                                 }
                             }
                         }
@@ -301,7 +295,7 @@ fun ReactionSettingsScreen(chatId: Long, onBack: () -> Unit, onSaved: (ChatReact
                 if (restricted && !editing) {
                     Spacer(Modifier.height(16.dp))
                     SettingsCard {
-                        ActionRow(Symbols.refresh, stringResource(R.string.reactions_reset), cs.error, enabled = !saving && catalog.isNotEmpty()) {
+                        ActionRow(Symbols.refresh, stringResource(R.string.reactions_reset), cs.error, enabled = !saving && emojis.isNotEmpty()) {
                             draftAllowed = emojis.toSet()
                             editing = false
                         }

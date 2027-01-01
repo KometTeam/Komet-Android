@@ -717,6 +717,12 @@
     <string name="chat_mute_day">Mute for 24 hours</string>
     <string name="chat_mute_forever">Mute forever</string>
     <string name="bot_profile_commands">Commands</string>
+    <string name="bot_stop">Stop</string>
+    <string name="bot_remove_and_stop">Remove and stop</string>
+    <string name="bot_stopped">Bot stopped</string>
+    <string name="bot_chat_removed">Chat with bot deleted</string>
+    <string name="bot_stop_failed">Couldn’t stop the bot</string>
+    <string name="bot_remove_failed">Couldn’t confirm chat deletion</string>
     <string name="bot_greeting_title">What can this bot do?</string>
     <string name="calls_delete_failed">Could not delete the call</string>
     <string name="calls_clear_history">Clear call history</string>

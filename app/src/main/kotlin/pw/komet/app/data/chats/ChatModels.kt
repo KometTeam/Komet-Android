@@ -91,6 +91,7 @@ data class ChatMeta(
     val hidePinnedMessage: Boolean = false,
     val groupCall: ChatGroupCall? = null,
     val canStartGroupCall: Boolean = false,
+    val bot: BotDialog? = null,
 ) {
     val visiblePin: PinnedMessage? get() = if (hidePinnedMessage) null else pinned
     val canEnterGroupCall: Boolean get() = canStartGroupCall || groupCall != null

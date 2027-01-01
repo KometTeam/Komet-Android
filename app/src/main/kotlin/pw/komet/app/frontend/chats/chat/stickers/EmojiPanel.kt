@@ -156,7 +156,7 @@ fun EmojiPanel(onEmoji: (Animoji) -> Unit) {
                                     .padding(5.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                AnimojiGlyph(animoji.emoji, size = cell - 10.dp, motion = AnimojiMotion.Loop, maxFps = GRID_FPS)
+                                AnimojiGlyph(animoji.emoji, size = cell - 10.dp, motion = AnimojiMotion.Loop, maxFps = GRID_FPS, artwork = animoji)
                             }
                         }
                     }

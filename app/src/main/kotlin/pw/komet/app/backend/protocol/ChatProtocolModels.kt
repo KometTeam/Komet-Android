@@ -54,6 +54,8 @@ data class ChatPayload(
     val admins: List<JsonElement> = emptyList(),
     val adminParticipants: Map<String, JsonElement> = emptyMap(),
     val videoConversation: JsonElement? = null,
+    val isSuspended: Boolean = false,
+    val restrictions: JsonElement? = null,
 ) {
     val resolvedIdOrNull: Long? get() = id.longValue()
 
@@ -178,6 +180,8 @@ data class ChatInfoPayload(
     val participants: JsonElement? = null,
     val adminParticipants: JsonElement? = null,
     val lastMessage: MessageReferencePayload? = null,
+    val isSuspended: Boolean? = null,
+    val restrictions: JsonElement? = null,
 ) {
     val resolvedId: Long get() = id.longValue() ?: 0L
     val resolvedOwner: Long get() = owner.longValue() ?: 0L

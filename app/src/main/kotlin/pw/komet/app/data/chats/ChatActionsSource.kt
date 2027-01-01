@@ -32,6 +32,8 @@ interface ChatActionsSource {
 
     suspend fun hideNonContactBar(chatId: Long)
 
+    suspend fun stopBot(botId: Long)
+
     /** [allChats] is the all-chats folder as stored; the answer is that folder after the change. */
     suspend fun setPinned(allChats: ChatFolderPayload, chatIds: Collection<Long>, pinned: Boolean): ChatFolderPayload
 
@@ -63,6 +65,10 @@ class SdkChatActions(private val sdk: SdkCalls) : ChatActionsSource {
 
     override suspend fun hideNonContactBar(chatId: Long) {
         sdk.run { chatsSetNonContactBarHidden(chatId, 1) }
+    }
+
+    override suspend fun stopBot(botId: Long) {
+        sdk.run { suspendBot(botId, suspended = 1) }
     }
 
     override suspend fun setPinned(allChats: ChatFolderPayload, chatIds: Collection<Long>, pinned: Boolean): ChatFolderPayload {

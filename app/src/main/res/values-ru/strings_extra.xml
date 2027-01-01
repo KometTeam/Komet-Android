@@ -729,6 +729,12 @@
     <string name="chat_mute_day">Отключить на 24 часа</string>
     <string name="chat_mute_forever">Отключить навсегда</string>
     <string name="bot_profile_commands">Команды</string>
+    <string name="bot_stop">Остановить</string>
+    <string name="bot_remove_and_stop">Удалить и остановить</string>
+    <string name="bot_stopped">Вы остановили бота</string>
+    <string name="bot_chat_removed">Вы удалили чат с ботом</string>
+    <string name="bot_stop_failed">Не удалось остановить бота</string>
+    <string name="bot_remove_failed">Не удалось подтвердить удаление чата</string>
     <string name="bot_greeting_title">Что умеет этот бот?</string>
     <string name="calls_delete_failed">Не удалось удалить вызов</string>
     <string name="calls_clear_history">Очистить историю звонков</string>

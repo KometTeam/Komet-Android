@@ -164,8 +164,11 @@ class MessageActionRepository(
      */
     suspend fun startBot(chatId: Long, startPayload: String?): ApiError? = try {
         val message = source.startBot(chatId, startPayload)
-        message?.let { store(chatId, it) }
-        if (message == null) ApiError.MalformedResponse else null
+        if (message == null) ApiError.MalformedResponse else {
+            chats.setBotSuspended(chatId, false)
+            store(chatId, message)
+            null
+        }
     } catch (e: kotlin.coroutines.cancellation.CancellationException) {
         throw e
     } catch (e: Exception) {

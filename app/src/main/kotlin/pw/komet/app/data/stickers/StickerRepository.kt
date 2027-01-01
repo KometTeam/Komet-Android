@@ -163,7 +163,6 @@ class StickerRepository(
         }
     }
 
-    /** Every recent asset taken away, as the original's ASSETS_LIST_MODIFY `RECENT` with no ids. */
     suspend fun clearRecents(): Boolean = write(
         attempt = { source.clearRecents() },
         holds = { it.recentIds.isEmpty() },

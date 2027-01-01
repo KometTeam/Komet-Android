@@ -68,9 +68,22 @@ class ChatRepository(
     /** Sends the read mark only; the stored row is marked by [markChatReadLocal]. Throws on failure. */
     /** CHAT_INFO for the chat's profile; throws on failure. */
     suspend fun chatInfo(chatId: Long): ChatInfoPayload? {
+        val before = payloadOf(chatId)
         val info = source.info(chatId)?.takeIf { it.resolvedId == chatId } ?: return null
         val stored = payloadOf(chatId)
-        if (info.type != "DIALOG" && info.resolvedOwner > 0L &&
+        if (info.type == "DIALOG" && before != null &&
+            (info.isSuspended != null && info.isSuspended != before.isSuspended ||
+                info.restrictions != null && info.restrictions != before.restrictions)
+        ) {
+            writeMutex.withLock {
+                applyToChat(chatId) { chat ->
+                    chat.copy(
+                        isSuspended = info.isSuspended?.takeIf { chat.isSuspended == before.isSuspended } ?: chat.isSuspended,
+                        restrictions = info.restrictions?.takeIf { chat.restrictions == before.restrictions } ?: chat.restrictions,
+                    )
+                }
+            }
+        } else if (info.type != "DIALOG" && info.resolvedOwner > 0L &&
             (stored?.type.isNullOrBlank() || stored.resolvedOwner <= 0L)
         ) {
             writeMutex.withLock {
@@ -365,7 +378,20 @@ class ChatRepository(
         val chat = snapshot.value[chatId] ?: archivedPayloads.value[chatId]
             ?: transientChats[chatId]?.takeUnless { it.type == "DIALOG" && it.participants.isEmpty() }
             ?: dialogStandIn(chatId) ?: transientChats[chatId] ?: return null
-        return ChatListParser.meta(chat, chatId, accountId, contacts::get)
+        val meta = ChatListParser.meta(chat, chatId, accountId, contacts::get)
+        val bot = BotDialog.from(chat, accountId, contacts::knownBot) ?: return meta
+        return meta.copy(bot = bot)
+    }
+
+    internal suspend fun storedBot(chatId: Long): BotDialog? {
+        val row = dao.chat(accountId, chatId) ?: return null
+        return BotDialog.from(ChatEntityMapper.toPayload(row), accountId, contacts::knownBot)
+    }
+
+    internal suspend fun setBotSuspended(chatId: Long, suspended: Boolean) {
+        writeMutex.withLock {
+            applyToChat(chatId) { it.copy(isSuspended = suspended) }
+        }
     }
 
     /**
@@ -458,6 +484,7 @@ class ChatRepository(
     internal fun applyControl(chat: ChatPayload, message: ContentMessagePayload): ChatPayload {
         val control = message.attaches.firstOrNull { it.type.equals("CONTROL", ignoreCase = true) }
         return when (control?.event) {
+            "botStarted" -> if (message.resolvedSender == accountId) chat.copy(isSuspended = false) else chat
             "pin" -> chat.withPinnedMessage(control.pinnedMessage)
             "unpin" -> chat.withPinnedMessage(null)
             "icon", "changeIcon" -> (control.url ?: control.baseUrl)?.takeIf { it.isNotBlank() }

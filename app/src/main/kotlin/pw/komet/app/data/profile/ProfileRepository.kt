@@ -10,9 +10,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import pw.komet.app.backend.ApiError
 import pw.komet.app.backend.ApiException
 import pw.komet.app.backend.protocol.ContactPayload
+import pw.komet.app.core.coroutines.surviving
 import pw.komet.app.core.database.AccountEntity
 import pw.komet.app.core.database.KometDatabase
 import pw.komet.app.core.database.SyncKeys
@@ -46,12 +49,16 @@ class ProfileRepository(
     private val _profile = MutableStateFlow<UserProfile?>(null)
     val profile: StateFlow<UserProfile?> = _profile.asStateFlow()
     private val _deletionAt = MutableStateFlow<Long?>(null)
+    private val deletionMutex = Mutex()
+    private var deletionRevision = 0L
 
     /** When the server will delete the profile, once asked to; kept locally as the original keeps it. */
     val deletionAt: StateFlow<Long?> = _deletionAt.asStateFlow()
 
     suspend fun hydrate() {
-        _deletionAt.value = database.syncState().value(accountId, SyncKeys.PROFILE_DELETION)?.toLongOrNull()?.takeIf { it > 0L }
+        deletionMutex.withLock {
+            _deletionAt.value = database.syncState().value(accountId, SyncKeys.PROFILE_DELETION)?.toLongOrNull()?.takeIf { it > 0L }
+        }
         val stored = database.accounts().account(accountId) ?: return
         val name = stored.name ?: return
         _profile.value = UserProfile(name, stored.phone, stored.avatarUrl)
@@ -116,12 +123,27 @@ class ProfileRepository(
     /** By the photo's own id, not the account's. */
     suspend fun removePhoto(photoId: Long): UserProfile = apply(source.removePhoto(accountId, photoId))
 
+    suspend fun refreshDeletion() {
+        val revision = deletionMutex.withLock { ++deletionRevision }
+        surviving("profile deletion refresh") {
+            val at = source.deletionTime()
+            deletionMutex.withLock {
+                if (revision == deletionRevision) storeDeletion(at)
+            }
+        }
+    }
+
     /**
      * PROFILE_DELETE (199) `{delete, type: 0}` asks the server to delete the profile later — or,
      * with `delete: false`, not to; its `timestamp` is when, 0 once withdrawn.
      */
-    suspend fun setDeletion(delete: Boolean) {
-        val at = source.setDeletion(delete).takeIf { it > 0L }
+    suspend fun setDeletion(delete: Boolean) = deletionMutex.withLock {
+        deletionRevision++
+        storeDeletion(source.setDeletion(delete))
+    }
+
+    private suspend fun storeDeletion(timestamp: Long) {
+        val at = timestamp.takeIf { it > 0L }
         database.syncState().put(accountId, SyncKeys.PROFILE_DELETION, (at ?: 0L).toString())
         _deletionAt.value = at
     }

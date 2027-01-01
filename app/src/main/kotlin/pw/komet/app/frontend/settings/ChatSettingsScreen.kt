@@ -175,8 +175,10 @@ private fun ChatsSettingsPage() {
     val archiveGate = rememberArchiveGate()
     var archiveOrigin by remember { mutableStateOf<Offset?>(null) }
     var pickingReaction by remember { mutableStateOf(false) }
-    val privacy by LocalAccountSession.current.privacy.settings.collectAsStateWithLifecycle()
+    val account = LocalAccountSession.current
+    val privacy by account.privacy.settings.collectAsStateWithLifecycle()
     val doubleTap = privacy.doubleTapReaction
+    LaunchedEffect(account.animoji) { account.animoji.ensureReactionsLoaded() }
 
     val scroll = rememberScrollState()
     TraceScroll("ChatSettings", scroll)
@@ -299,8 +301,7 @@ private fun DoubleTapReactionSheet(current: String?, onDismiss: () -> Unit) {
     val account = LocalAccountSession.current
     val showNotification = LocalShowNotification.current
     val failed = stringResource(R.string.chat_settings_double_tap_reaction_failed)
-    val catalog by account.animoji.animojis.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { runCatching { account.animoji.ensureLoaded() } }
+    val catalog by account.animoji.reactions.collectAsStateWithLifecycle()
     val maxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.62f
 
     fun pick(emoji: String?) {
@@ -351,7 +352,7 @@ private fun DoubleTapReactionSheet(current: String?, onDismiss: () -> Unit) {
                 if (current == null) SymbolIcon(Symbols.check, color = cs.primary, size = 24.dp)
             }
             Box(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(min = 200.dp)) {
-                ReactionPicker(available = catalog.map { it.emoji }, onPick = { pick(it) }, selected = current)
+                ReactionPicker(available = catalog.emojis, onPick = { pick(it) }, selected = current)
             }
             Spacer(Modifier.size(8.dp))
         }

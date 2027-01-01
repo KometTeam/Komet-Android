@@ -30,7 +30,6 @@ interface StickerSource {
 
     suspend fun setPinned(stickerId: Long, pinned: Boolean): Boolean
 
-    /** Every kind of recent asset, as the original's ASSETS_LIST_MODIFY `RECENT` with no ids. */
     suspend fun clearRecents(): Boolean
 
     suspend fun removeRecents(ids: List<Long>): Boolean
@@ -74,7 +73,7 @@ class SdkStickers(private val sdk: SdkCalls) : StickerSource {
     }
 
     override suspend fun clearRecents(): Boolean {
-        sdk.run { messagesReplaceStickerList(Ksdk.STICKER_LIST_RECENT, LongArray(0)) }
+        sdk.run { messagesClearRecentStickers() }
         return true
     }
 

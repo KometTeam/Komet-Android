@@ -30,6 +30,7 @@ import org.robolectric.annotation.Config
 import pw.komet.app.backend.protocol.ChatConfigPayload
 import pw.komet.app.backend.protocol.ChatInfoPayload
 import pw.komet.app.backend.protocol.ChatPayload
+import pw.komet.app.backend.protocol.ContactPayload
 import pw.komet.app.backend.protocol.ContentAttachmentPayload
 import pw.komet.app.backend.protocol.ContentMessagePayload
 import pw.komet.app.backend.protocol.LoginConfigPayload
@@ -38,6 +39,7 @@ import pw.komet.app.backend.protocol.ProtocolJson
 import pw.komet.app.core.database.KometDatabase
 import pw.komet.app.core.database.SyncKeys
 import pw.komet.app.data.contacts.ContactRepository
+import pw.komet.app.data.contacts.ContactSource
 
 private const val ACCOUNT = 1000L
 private const val PEER = 2000L
@@ -99,6 +101,63 @@ class ChatRepositoryTest {
                 value
             }
         }
+
+    @Test
+    fun stopCommitsBeforeDeletionAndOnlyASuccessfulStartResumesTheBot() = runTest {
+        val chatId = ACCOUNT xor PEER
+        val contacts = ContactRepository(scope, ACCOUNT, database, object : ContactSource by unused() {
+            override suspend fun byIds(ids: List<Long>) = listOf(ContactPayload(id = JsonPrimitive(PEER), options = listOf("BOT")))
+        })
+        val chats = ChatRepository(scope, ACCOUNT, contacts, database, source = unused(), readMarks = unused())
+        val message = ContentMessagePayload(id = JsonPrimitive(1L), time = JsonPrimitive(100L), sender = JsonPrimitive(ACCOUNT))
+        chats.storeCreated(chat(chatId, 100L).copy(lastMessage = message))
+        val calls = mutableListOf<String>()
+        var refuseStop = true
+        var refuseDelete = true
+        val actions = ChatActionsRepository(ACCOUNT, database, chats, object : ChatActionsSource by unused() {
+            override suspend fun stopBot(botId: Long) {
+                assertEquals(PEER, botId)
+                calls += "stop"
+                if (refuseStop) error("refused")
+            }
+
+            override suspend fun delete(chat: ChatTarget, forAll: Boolean) {
+                assertEquals(chatId, chat.chatId)
+                assertFalse(forAll)
+                assertTrue(chats.storedBot(chatId)?.suspended == true)
+                calls += "delete"
+                if (refuseDelete) error("refused")
+            }
+        })
+        assertFalse(actions.stopBot(chatId, deleteChat = true))
+        assertTrue(calls.isEmpty())
+        contacts.profiles(listOf(PEER))
+        assertFalse(actions.stopBot(chatId, deleteChat = true))
+        assertEquals(listOf("stop"), calls)
+        assertTrue(chats.storedBot(chatId)?.canStop == true)
+
+        refuseStop = false
+        chats.hold(listOf(chatId))
+        assertFalse(actions.stopBot(chatId, deleteChat = true))
+        chats.release(listOf(chatId))
+        assertEquals(listOf("stop", "stop", "delete"), calls)
+        await { chats.meta(chatId)?.bot?.takeIf { it.suspended } }
+
+        var receipt: ContentMessagePayload? = null
+        val messages = MessageActionRepository(scope, ACCOUNT, database, chats, unused(), object : MessageActionSource by unused() {
+            override suspend fun startBot(chatId: Long, startPayload: String?) = receipt
+        })
+        assertTrue(messages.startBot(chatId, null) != null)
+        assertTrue(chats.storedBot(chatId)?.suspended == true)
+        receipt = message.copy(id = JsonPrimitive(2L))
+        assertEquals(null, messages.startBot(chatId, null))
+        assertTrue(chats.storedBot(chatId)?.canStop == true)
+        await { chats.lastMessageOf(chatId)?.takeIf { it.resolvedId == "2" } }
+        refuseDelete = false
+        assertTrue(actions.stopBot(chatId, deleteChat = true))
+        assertEquals(listOf("stop", "stop", "delete", "stop", "delete"), calls)
+        assertEquals(null, database.chats().chat(ACCOUNT, chatId))
+    }
 
     @Test
     fun aLoginSnapshotLandsInTheDatabase() = runTest {

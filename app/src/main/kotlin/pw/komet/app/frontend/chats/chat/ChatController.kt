@@ -1285,22 +1285,6 @@ class ChatController(
         return settings.allowsOn(emoji, ChatReactionSettings.presentWithoutMine(message.reactions.map { it.emoji to it.count }, mine))
     }
 
-    /**
-     * The original's `_offeredQuickReactions`: the quick row keeps its order but drops what the
-     * chat refuses, topped up from the rest of [all] so it stays as long; nothing when reactions
-     * are off.
-     */
-    fun offeredReactions(message: ChatMessage, quick: List<String>, all: List<String>): Pair<List<String>, List<String>> {
-        if (reactionSettings?.isActive == false) return emptyList<String>() to emptyList()
-        val allowed = all.filter { reactionAllowed(message, it) }
-        val offered = quick.filter { reactionAllowed(message, it) }.toMutableList()
-        for (emoji in allowed) {
-            if (offered.size >= quick.size) break
-            if (emoji !in offered) offered.add(emoji)
-        }
-        return offered to allowed
-    }
-
     /** False when the chat does not take [emoji] on this message; nothing is sent then. */
     fun toggleReaction(message: ChatMessage, emoji: String): Boolean {
         if (!reactionAllowed(message, emoji)) return false
