@@ -23,7 +23,7 @@ object WebAppOrigin {
     /** Hands an answer to the page — only to the top document of [origin] — as MAX's `WebApp.sendEvent(method, data)`. */
     fun deliveryScript(origin: String, method: String, data: JsonObject, private: Boolean): String =
         "if (window === window.top && location.origin === ${JsonPrimitive(origin)}) " +
-            "{ window.__kometWebAppDeliver(${JsonPrimitive(method)}, $data, $private); }"
+            "{ window.__kometWebAppDeliver(${JsonPrimitive(method)}, ${JsonPrimitive(data.toString())}, $private); }"
 
     /**
      * Defines what MAX's pages call — `WebViewHandler`, `PrivateWebViewHandler`, `AndroidPerf` —

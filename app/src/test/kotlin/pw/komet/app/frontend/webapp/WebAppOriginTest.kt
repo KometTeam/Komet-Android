@@ -23,7 +23,7 @@ class WebAppOriginTest {
     }
 
     @Test
-    fun anAnswerGoesToTheTopDocumentOfTheOriginAsAnObject() {
+    fun anAnswerGoesToTheTopDocumentOfTheOriginAsAJsonString() {
         val script = WebAppOrigin.deliveryScript(
             "https://app.example.ru",
             "WebAppGetLaunchContext",
@@ -35,7 +35,7 @@ class WebAppOriginTest {
         )
         assertEquals(
             "if (window === window.top && location.origin === \"https://app.example.ru\") " +
-                "{ window.__kometWebAppDeliver(\"WebAppGetLaunchContext\", {\"requestId\":\"r\\\"1\",\"entryPoint\":\"url\"}, false); }",
+                "{ window.__kometWebAppDeliver(\"WebAppGetLaunchContext\", \"{\\\"requestId\\\":\\\"r\\\\\\\"1\\\",\\\"entryPoint\\\":\\\"url\\\"}\", false); }",
             script,
         )
         assertTrue(WebAppOrigin.SHIM.contains("window.WebViewHandler"))
