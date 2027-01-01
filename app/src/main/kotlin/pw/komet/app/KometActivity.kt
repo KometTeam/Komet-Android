@@ -11,6 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import pw.komet.app.backend.session.SessionManager
+import pw.komet.app.backend.session.SessionPhase
 import pw.komet.app.core.diagnostics.FrameTracer
 import pw.komet.app.core.push.LaunchRequests
 import pw.komet.app.core.security.AppLock
@@ -20,6 +22,15 @@ class KometActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) take(intent)
+        lifecycleScope.launch {
+            SessionManager.phase.collect { phase ->
+                when (phase) {
+                    SessionPhase.Starting -> Unit
+                    SessionPhase.SignedOut -> LaunchRequests.sessionReady(null)
+                    is SessionPhase.SignedIn -> LaunchRequests.sessionReady(phase.account.accountId)
+                }
+            }
+        }
         setContent {
             KometApp()
         }

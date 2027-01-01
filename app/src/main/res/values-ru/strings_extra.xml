@@ -743,6 +743,11 @@
     <string name="channel_link_prefix">max.ru/</string>
     <string name="channel_link_checking_eligibility">Проверяем, можно ли сделать канал публичным…</string>
     <string name="channel_link_digital_id">Чтобы сделать канал публичным, нужен цифровой ID Госуслуг.</string>
+    <string name="digital_id_create">Создать Цифровой ID</string>
+    <string name="digital_id_callback_refused">Ссылка для возврата недействительна или относится к другому аккаунту.</string>
+    <string name="digital_id_callback_failed">Не удалось завершить привязку Госуслуг. Попробуйте ещё раз в разделе «Цифровой ID».</string>
+    <string name="digital_id_return_hint">Ссылка для возврата могла открыться в MAX или браузере. В настройках Komet выберите «Открывать по умолчанию», разрешите открытие ссылок max.ru и повторите попытку.</string>
+    <string name="digital_id_link_settings">Настройки</string>
     <string name="channel_link_limit">Вы достигли лимита публичных каналов.</string>
     <string name="channel_link_check_failed">Не удалось выполнить проверку. Попробуйте ещё раз.</string>
     <string name="channel_link_name">Публичное имя</string>

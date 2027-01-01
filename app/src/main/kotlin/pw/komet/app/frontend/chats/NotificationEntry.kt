@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pw.komet.app.core.push.BackgroundConnection
 import pw.komet.app.core.push.LaunchRequests
+import pw.komet.app.data.links.DigitalIdCallback
 import pw.komet.app.frontend.LocalAccountSession
 import pw.komet.app.frontend.links.rememberMaxLinkOpener
 import pw.komet.app.frontend.chats.chat.ChatScreen
@@ -44,7 +45,7 @@ fun NotificationEntry(navigator: ScreenNavigator) {
         if (locked) return@LaunchedEffect
         val address = link ?: return@LaunchedEffect
         LaunchRequests.consumeLink(address)
-        navigator.popToRoot()
+        if (DigitalIdCallback.parse(address) == null) navigator.popToRoot()
         links.open(address)
     }
     val share by LaunchRequests.share.collectAsStateWithLifecycle()

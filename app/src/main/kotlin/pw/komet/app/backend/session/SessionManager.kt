@@ -158,6 +158,7 @@ object SessionManager {
             SdkRuntime.state.collectLatest { code ->
                 if (code != Ksdk.STATE_READY) {
                     Api.setAuthorized(false)
+                    account?.takeIf { it.accountId == accountId }?.webApps?.awaitLogin()
                     return@collectLatest
                 }
                 applySdkLogin(accountId)
@@ -170,6 +171,9 @@ object SessionManager {
         val session = (account ?: restoring)?.takeIf { it.accountId == accountId } ?: return
         surviving("login snapshot") {
             val snapshot = SdkRuntime.calls.run { clientLoginSnapshot() }
+            if (!replay) surviving("mini app login") {
+                session.webApps.applyLogin(snapshot.generation, snapshot.config?.server)
+            }
             val chats = SdkRuntime.calls.run { chatsFromLogin() }
             if (!replay) session.liveStreams.applyLogin(snapshot.generation, chats)
             session.applyLogin(SdkLogin.response(snapshot, chats))

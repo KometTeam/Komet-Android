@@ -39,6 +39,11 @@ class WebAppOriginTest {
             script,
         )
         assertTrue(WebAppOrigin.SHIM.contains("window.WebViewHandler"))
+        assertFalse(WebAppOrigin.SHIM.contains("window.PrivateWebViewHandler"))
+        val enabled = WebAppOrigin.privateChannelScript("https://app.example.ru", true)
+        assertTrue(enabled.contains("location.origin === \"https://app.example.ru\""))
+        assertTrue(enabled.contains("window.PrivateWebViewHandler ="))
+        assertTrue(WebAppOrigin.privateChannelScript("https://app.example.ru", false).contains("delete window.PrivateWebViewHandler"))
         assertEquals("\"x\"", JsonPrimitive("x").toString())
     }
 }

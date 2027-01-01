@@ -1,16 +1,20 @@
 package pw.komet.app.core.push
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
-import pw.komet.app.BuildConfig
-import android.content.ContentResolver
 import android.net.Uri
+import android.os.Bundle
 import androidx.core.content.IntentCompat
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import pw.komet.app.BuildConfig
 import pw.komet.app.KometActivity
+import pw.komet.app.backend.session.SessionManager
+import pw.komet.app.backend.session.SessionPhase
+import pw.komet.app.data.links.DigitalIdCallback
 
 /**
  * What the system asked the app to do — open the chat a notification names, or send what
@@ -20,6 +24,9 @@ object LaunchRequests {
     private const val ACTION_OPEN_CHAT = "pw.komet.app.OPEN_CHAT"
     private const val EXTRA_CHAT_ID = "chatId"
     private const val EXTRA_ACCOUNT_ID = "accountId"
+    private const val DIGITAL_ID = "DIGITAL_ID"
+    private const val USER_ID = "USER_ID"
+    private const val PHOTO_DATA = "PHOTO_DATA"
 
     data class OpenChat(val accountId: Long, val chatId: Long)
 
@@ -43,6 +50,8 @@ object LaunchRequests {
     val share: StateFlow<Share?> = _share.asStateFlow()
 
     private val _link = MutableStateFlow<String?>(null)
+    private var restoringCallback: String? = null
+    private var callbackAccountId: Long? = null
 
     /** A `max.ru`, `komet://` or `max://` address opened from outside the app. */
     val link: StateFlow<String?> = _link.asStateFlow()
@@ -54,15 +63,23 @@ object LaunchRequests {
             .putExtra(EXTRA_ACCOUNT_ID, accountId)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
-    fun accept(intent: Intent?) {
+    fun accept(intent: Intent?, phase: SessionPhase = SessionManager.phase.value) {
         if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) {
             acceptShare(intent)
             return
         }
         if (intent?.action == Intent.ACTION_VIEW && intent.hasExtra(EXTRA_CHAT_ID)) intent.action = ACTION_OPEN_CHAT
         if (intent?.action == Intent.ACTION_VIEW) {
-            intent.dataString?.let { _link.value = it }
             intent.action = null
+            val url = intent.dataString
+            val callback = url?.let(DigitalIdCallback::parse)
+            if (callback != null) {
+                acceptCallback(intent, callback, phase)
+            } else if (url != null) {
+                restoringCallback = null
+                callbackAccountId = null
+                _link.value = url
+            }
             return
         }
         if (intent?.action != ACTION_OPEN_CHAT) return
@@ -79,7 +96,41 @@ object LaunchRequests {
     }
 
     fun consumeLink(link: String) {
-        _link.compareAndSet(link, null)
+        if (_link.compareAndSet(link, null)) callbackAccountId = null
+    }
+
+    internal fun sessionReady(accountId: Long?) {
+        if (callbackAccountId != null && accountId != callbackAccountId) {
+            callbackAccountId = null
+            _link.value = null
+        }
+        val url = restoringCallback ?: return
+        restoringCallback = null
+        if (accountId == null) return
+        callbackAccountId = accountId
+        _link.value = url
+    }
+
+    private fun acceptCallback(intent: Intent, callback: DigitalIdCallback, phase: SessionPhase) {
+        intent.data = null
+        try {
+            if (phase == SessionPhase.SignedOut) return
+            restoringCallback = callbackUrl(callback, intent.extras) ?: return
+            if (phase is SessionPhase.SignedIn) sessionReady(phase.account.accountId)
+        } finally {
+            intent.replaceExtras(null as Bundle?)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun callbackUrl(callback: DigitalIdCallback, extras: Bundle?): String? {
+        if (extras == null) return callback.url
+        if (!extras.containsKey(DIGITAL_ID) && !extras.containsKey(USER_ID) && !extras.containsKey(PHOTO_DATA)) return callback.url
+        return callback.withPhoto(
+            digitalId = extras.get(DIGITAL_ID) as? String ?: return null,
+            userId = extras.get(USER_ID) as? Long ?: return null,
+            photo = extras.get(PHOTO_DATA) as? ByteArray ?: return null,
+        )
     }
 
     fun consumeShare(share: Share) {

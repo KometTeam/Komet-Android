@@ -2,6 +2,12 @@ package pw.komet.app.backend.session
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import kolibri.sdk.ConfigBanner
+import kolibri.sdk.ConfigBannerItem
+import kolibri.sdk.ConfigServerDelta
+import kolibri.sdk.WebAppPrivateAccess
+import kolibri.sdk.hasPrivateWebAppBridge
+import kolibri.sdk.webAppAllowedEvents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -29,6 +35,7 @@ import pw.komet.app.core.database.KometDatabase
 import pw.komet.app.core.database.SyncKeys
 import pw.komet.app.core.database.put
 import pw.komet.app.data.chats.ChatEntityMapper
+import pw.komet.app.data.webapp.DigitalIdLaunch
 
 private const val ACCOUNT_A = 100L
 private const val ACCOUNT_B = 200L
@@ -101,6 +108,83 @@ class AccountSessionTest {
         )
         database.syncState().put(accountId, SyncKeys.CHAT_MARKER, accountId.toString())
         await { session.drafts.draft(SHARED_CHAT) }
+    }
+
+    @Test
+    fun digitalIdGrantsAreScopedToTheSnapshotGenerationAndNeverInferredFromAnEntry() = runTest {
+        val apps = session(ACCOUNT_A).webApps
+        val defaults = ConfigServerDelta(
+            digitalIdBotId = "0", contactsSettingsMove = false, webAppPr = emptyList(), webAppPrV2 = emptyList(),
+        )
+        val snapshot = ConfigServerDelta(
+            digitalIdBotId = "44",
+            contactsSettingsMove = true,
+            webAppPr = listOf("7", "8"),
+            webAppPrV2 = listOf(WebAppPrivateAccess("7", 0), WebAppPrivateAccess("7", 5), WebAppPrivateAccess("9", 32)),
+            inviteLink = "unrelated",
+            settingsEntryBanners = listOf(ConfigBanner(listOf(ConfigBannerItem(appId = "44", startParam = "start")))),
+        )
+        apps.applyLogin("2", snapshot)
+        val initial = apps.digitalIdConfig.value
+        assertEquals(snapshot.copy(inviteLink = null, settingsEntryBanners = null), initial)
+        assertEquals(DigitalIdLaunch(44, "start"), apps.digitalIdLaunch())
+        assertEquals(0L, initial.webAppAllowedEvents("7"))
+        assertEquals(1L, initial.webAppAllowedEvents("8"))
+        assertEquals(32L, initial.webAppAllowedEvents("9"))
+        assertFalse(initial.hasPrivateWebAppBridge("9"))
+        assertFalse(initial.hasPrivateWebAppBridge("44"))
+        apps.applyDelta("1", defaults)
+        assertEquals(initial, apps.digitalIdConfig.value)
+
+        apps.applyDelta("2", ConfigServerDelta(contactsSettingsMove = false, webAppPrV2 = listOf(WebAppPrivateAccess("9", 4))))
+        apps.applyLogin("2", snapshot)
+        val updated = apps.digitalIdConfig.value
+        assertEquals(false, updated.contactsSettingsMove)
+        assertEquals(1L, updated.webAppAllowedEvents("7"))
+        assertTrue(updated.hasPrivateWebAppBridge("9"))
+        assertEquals(DigitalIdLaunch(44, "start"), apps.digitalIdLaunch())
+        apps.applyDelta("2", ConfigServerDelta(webAppPr = emptyList(), webAppPrV2 = emptyList()))
+        assertFalse(apps.digitalIdConfig.value.hasPrivateWebAppBridge("7"))
+        assertFalse(apps.digitalIdConfig.value.hasPrivateWebAppBridge("9"))
+
+        apps.applyLogin("3", null)
+        assertEquals(defaults, apps.digitalIdConfig.value)
+        assertEquals(DigitalIdLaunch(8250447L), apps.digitalIdLaunch())
+        assertFalse(apps.digitalIdConfig.value.hasPrivateWebAppBridge("8250447"))
+    }
+
+    @Test
+    fun digitalIdRestoresOnlyThisAccountsConfigAndBannerWithoutReusingTheGeneration() = runTest {
+        val apps = session(ACCOUNT_A).webApps
+        val url = "https://example.org/id"
+        val banner = ConfigBanner(listOf(ConfigBannerItem(icon = "digital", url = url)))
+        apps.applyLogin("5", ConfigServerDelta(digitalIdBotId = "5", webAppPr = listOf("7")))
+        apps.applyDelta("5", ConfigServerDelta(digitalIdBotId = "0", settingsEntryBanners = listOf(banner)))
+        val restored = session(ACCOUNT_A).also { it.hydrate() }.webApps
+        val other = session(ACCOUNT_B).also { it.hydrate() }.webApps
+        assertTrue(restored.digitalIdConfig.value.hasPrivateWebAppBridge("7"))
+        assertEquals(DigitalIdLaunch(null, url = url), restored.digitalIdLaunch())
+        assertFalse(other.digitalIdConfig.value.hasPrivateWebAppBridge("7"))
+        assertEquals(DigitalIdLaunch(8250447L), other.digitalIdLaunch())
+        restored.applyLogin("5", ConfigServerDelta())
+        assertFalse(restored.digitalIdConfig.value.hasPrivateWebAppBridge("7"))
+        assertEquals(DigitalIdLaunch(8250447L), restored.digitalIdLaunch())
+    }
+
+    @Test
+    fun changesWhileReadingTheSnapshotAreAppliedOnlyToTheirOwnGeneration() = runTest {
+        val apps = session(ACCOUNT_A).webApps
+        val snapshot = ConfigServerDelta(digitalIdBotId = "11", webAppPr = listOf("7"))
+        apps.applyDelta("1", ConfigServerDelta(digitalIdBotId = "12"))
+        apps.applyLogin("2", snapshot)
+        assertEquals(DigitalIdLaunch(11L), apps.digitalIdLaunch())
+        apps.awaitLogin()
+        apps.applyDelta("3", ConfigServerDelta(digitalIdBotId = "22"))
+        apps.applyDelta("3", ConfigServerDelta(webAppPr = emptyList()))
+        assertEquals(DigitalIdLaunch(11L), apps.digitalIdLaunch())
+        apps.applyLogin("3", snapshot)
+        assertEquals(DigitalIdLaunch(22L), apps.digitalIdLaunch())
+        assertFalse(apps.digitalIdConfig.value.hasPrivateWebAppBridge("7"))
     }
 
     @Test

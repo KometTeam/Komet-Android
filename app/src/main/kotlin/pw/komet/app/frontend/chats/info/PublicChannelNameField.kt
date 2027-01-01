@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import pw.komet.app.R
 import pw.komet.app.data.chats.ChannelNameCheck
 import pw.komet.app.data.chats.PublicChannelEligibility
+import pw.komet.app.frontend.webapp.WebAppEntryPoint
+import pw.komet.app.frontend.webapp.rememberDigitalIdOpener
 
 private val LinkInset = 16.dp
 private val LinkGap = 8.dp
@@ -40,6 +42,12 @@ internal fun ChannelEligibilityMessage(result: PublicChannelEligibility?) {
         color = if (result == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
         modifier = Modifier.padding(horizontal = LinkInset, vertical = LinkGap).semantics { liveRegion = LiveRegionMode.Polite },
     )
+    if (result == PublicChannelEligibility.DigitalIdRequired) {
+        TextButton(
+            onClick = rememberDigitalIdOpener(WebAppEntryPoint.CREATE_CHANNEL),
+            modifier = Modifier.padding(horizontal = LinkInset),
+        ) { Text(stringResource(R.string.digital_id_create)) }
+    }
 }
 
 @Composable

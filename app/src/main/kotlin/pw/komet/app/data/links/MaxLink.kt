@@ -47,7 +47,15 @@ sealed interface MaxLink {
      * A bot's mini app: named by its public address ([lookup], asked of LINK_INFO for the bot) or
      * by id ([botId], from `:webapp:root` and `:settings/webapp`); [startParam] is `startapp`.
      */
-    data class WebApp(val lookup: String?, val botId: Long?, val startParam: String?, val chatId: Long? = null) : MaxLink
+    data class WebApp(
+        val lookup: String?,
+        val botId: Long?,
+        val startParam: String?,
+        val chatId: Long? = null,
+        val entryPoint: String? = null,
+    ) : MaxLink
+
+    class Callback(val value: DigitalIdCallback) : MaxLink
 
     companion object {
         private val segment = Regex("^[A-Za-z0-9_]+$")
@@ -66,6 +74,7 @@ sealed interface MaxLink {
         }
 
         fun parse(input: String): MaxLink? {
+            DigitalIdCallback.parse(input)?.let { return Callback(it) }
             val uri = canonical(input) ?: return null
             val segments = uri.rawPath.orEmpty().split('/').filter { it.isNotEmpty() }
             val params = query(uri.rawQuery)
@@ -86,20 +95,19 @@ sealed interface MaxLink {
             }
             if (lower == ":auth") return Auth(qrLink(input, url))
             if (lower == ":qr-scanner" && segments.size == 1) return QrScanner
-            if (lower == ":webapp:root" && segments.size == 1) {
+            val startApp = params["start_param"] ?: params["startapp"] ?: params["startApp"]
+            val entryPoint = decoded(params["entry_point"])
+            if ((lower == ":webapp:root" && segments.size == 1) ||
+                (lower == ":settings" && segments.size == 2 && segments[1].lowercase() == "webapp")
+            ) {
                 val botId = params["bot_id"]?.toLongOrNull()?.takeIf { it > 0 } ?: return null
-                return WebApp(null, botId, decoded(params["entry_point"]), params["chat_id"]?.toLongOrNull()?.takeIf { it != 0L })
-            }
-            if (lower == ":settings" && segments.size == 2 && segments[1].lowercase() == "webapp") {
-                val botId = params["bot_id"]?.toLongOrNull()?.takeIf { it > 0 } ?: return null
-                return WebApp(null, botId, null)
+                return WebApp(null, botId, decoded(startApp), params["chat_id"]?.toLongOrNull()?.takeIf { it != 0L }, entryPoint)
             }
             if (first.startsWith(":")) return null
             return when {
                 segments.size == 1 -> publicName(first)?.let { name ->
-                    val startApp = params["startapp"] ?: params["startApp"]
                     if (startApp != null) {
-                        WebApp("https://max.ru/$name", null, decoded(startApp.substringBefore('&')))
+                        WebApp("https://max.ru/$name", null, decoded(startApp), entryPoint = entryPoint)
                     } else {
                         Content(Kind.Public, url, url, baseUrl = "https://max.ru/$name", startPayload = startPayload(params))
                     }

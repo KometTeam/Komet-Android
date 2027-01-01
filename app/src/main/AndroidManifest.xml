@@ -8,6 +8,7 @@
 
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
 
     <!-- Reading the gallery: storage until 32, the two media permissions on 33, and from 34
          a third that makes a partial "selected photos" grant survive the process. -->

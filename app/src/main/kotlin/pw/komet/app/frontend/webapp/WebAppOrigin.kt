@@ -63,11 +63,19 @@ object WebAppOrigin {
     postEvent: function(name, data){ post(name, data, false); },
     resolveShare: function(){}
   };
-  window.PrivateWebViewHandler = {
-    postEvent: function(name, data){ post(name, data, true); },
-    resolveShare: function(){}
-  };
   if (!window.AndroidPerf) { window.AndroidPerf = { trackFcp: function(){} }; }
 })();
 """
+
+    fun privateChannelScript(origin: String, enabled: Boolean): String {
+        val action = if (!enabled) "delete window.PrivateWebViewHandler;" else """
+            window.PrivateWebViewHandler = {
+              postEvent: function(name, data) {
+                __kometWebAppNative.postMessage(JSON.stringify([String(name), data == null ? null : String(data), true]));
+              },
+              resolveShare: function(){}
+            };
+        """.trimIndent()
+        return "if (window === window.top && location.origin === ${JsonPrimitive(origin)}) { $action }"
+    }
 }

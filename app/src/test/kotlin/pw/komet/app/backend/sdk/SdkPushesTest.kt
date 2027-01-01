@@ -1,6 +1,8 @@
 package pw.komet.app.backend.sdk
 
 import kolibri.sdk.KolibriEvent
+import kolibri.sdk.WebAppPrivateAccess
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -45,10 +47,37 @@ class SdkPushesTest {
                 },
             )
         }
-        val push = SdkPushes.of(KolibriEvent("config.changed", "1", data)) as ServerPush.Unsupported
+        val push = SdkPushes.of(KolibriEvent("config.changed", "1", data)) as ServerPush.ConfigChanged
 
         assertEquals(134, push.rawOpcode)
+        assertEquals("1", push.generation)
+        assertNull(push.server)
         assertEquals(JsonPrimitive(-1), push.payload["config"]!!.jsonObject["chats"]!!.jsonObject["-3"]!!.jsonObject["dontDisturbUntil"])
+    }
+
+    @Test
+    fun typedConfigDeltasKeepTheirGenerationAndDistinguishAbsentFromClearedLists() {
+        val data = Json.parseToJsonElement(
+            """
+            {"profile":"android","generation":"18446744073709551615","config":{"server":{
+              "digital_id_bot_id":"0","contacts_settings_move":false,"web_app_pr":[],
+              "web_app_pr_v2":[{"bot_id":"101","allowed_events":0},{"bot_id":"101","allowed_events":5}],
+              "settings_entry_banners":[{"items":[{"url":"fixture-url","start_param":"fixture-param"}]}]
+            }}}
+            """,
+        )
+        val signal = SdkEvents().read(KolibriEvent("config.changed", "9", data)) as SdkSignal.Push
+        val push = signal.push as ServerPush.ConfigChanged
+        assertEquals("18446744073709551615", push.generation)
+        val server = requireNotNull(push.server)
+        assertEquals("0", server.digitalIdBotId)
+        assertEquals(false, server.contactsSettingsMove)
+        assertEquals(emptyList<String>(), server.webAppPr)
+        assertEquals(listOf(WebAppPrivateAccess("101", 0), WebAppPrivateAccess("101", 5)), server.webAppPrV2)
+        val banner = server.settingsEntryBanners?.single()?.items?.single()
+        assertEquals("fixture-url", banner?.url)
+        assertEquals("fixture-param", banner?.startParam)
+        assertTrue("fixture-" !in signal.toString())
     }
 
     @Test

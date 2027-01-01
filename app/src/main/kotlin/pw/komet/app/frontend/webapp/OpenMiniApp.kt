@@ -1,5 +1,6 @@
 package pw.komet.app.frontend.webapp
 
+import androidx.compose.runtime.Composable
 import pw.komet.app.data.webapp.EntryApp
 import pw.komet.app.frontend.widgets.ScreenNavigator
 
@@ -14,12 +15,19 @@ fun ScreenNavigator.openMiniApp(
     entryPoint: String = WebAppEntryPoint.WEB_APP,
     chatId: Long? = null,
     startParam: String? = null,
+    digitalId: Boolean = false,
 ) {
     if (botId <= 0L) return
-    push("WebApp") {
-        WebAppScreen(title = title, entryPoint = entryPoint, onClose = { pop() }) { apps ->
+    val name = if (digitalId) "DigitalId" else "WebApp"
+    val content: @Composable () -> Unit = {
+        WebAppScreen(title = title, entryPoint = entryPoint, digitalId = digitalId, onClose = { pop() }) { apps ->
             apps.launch(botId, startParam, chatId)
         }
+    }
+    if (digitalId && entryPoint == WebAppEntryPoint.EXTERNAL_CALLBACK && stack.lastOrNull()?.screenName == name) {
+        replaceTop(name, content)
+    } else {
+        push(name, content)
     }
 }
 

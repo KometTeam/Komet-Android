@@ -39,7 +39,6 @@ import pw.komet.app.frontend.chats.search.SearchSource
 import pw.komet.app.frontend.chats.search.SdkSearchSource
 import pw.komet.app.frontend.chats.info.SharedContentSource
 import pw.komet.app.frontend.chats.info.SdkSharedContent
-import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.collectLatest
@@ -221,17 +220,27 @@ class AccountSession(
      * the only other time it was read.
      */
     private fun followOtherDevices() {
-        scope.launch {
-            Api.pushes.filterIsInstance<ServerPush.Unsupported>().collect { push ->
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            Api.pushes.collect { push ->
+                val payload = when (push) {
+                    is ServerPush.ConfigChanged -> {
+                        push.server?.let { server ->
+                            surviving("mini app config") { webApps.applyDelta(push.generation, server) }
+                        }
+                        push.payload
+                    }
+                    is ServerPush.Unsupported -> push.payload
+                    else -> return@collect
+                }
                 surviving("sync push ${push.rawOpcode}") {
                     if (BuildConfig.DEBUG && push.rawOpcode in SYNC_OPCODES) Log.d(SYNC_TAG, "push ${push.rawOpcode}")
                     when (push.rawOpcode) {
-                        Opcode.NOTIF_PROFILE.wireValue -> profile.applyPush(push.payload)
-                        Opcode.NOTIF_CONTACT.wireValue -> contacts.applyPush(push.payload)?.let { profile.applyContact(it) }
-                        Opcode.NOTIF_CHAT.wireValue -> chats.applyChatPush(push.payload)
+                        Opcode.NOTIF_PROFILE.wireValue -> profile.applyPush(payload)
+                        Opcode.NOTIF_CONTACT.wireValue -> contacts.applyPush(payload)?.let { profile.applyContact(it) }
+                        Opcode.NOTIF_CHAT.wireValue -> chats.applyChatPush(payload)
                         Opcode.NOTIF_CONFIG.wireValue -> {
-                            chats.applyConfigPush(push.payload)
-                            privacy.applyConfigPush(push.payload)
+                            chats.applyConfigPush(payload)
+                            privacy.applyConfigPush(payload)
                         }
                     }
                 }
@@ -271,6 +280,7 @@ class AccountSession(
         contacts.hydrate()
         profile.hydrate()
         privacy.hydrate()
+        webApps.hydrate()
         crypto.hydrate()
         stories.hydrate()
         return chats.hydrate()

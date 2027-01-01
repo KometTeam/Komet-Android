@@ -2,14 +2,18 @@ package pw.komet.app.frontend.webapp
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import kolibri.sdk.ConfigServerDelta
+import kolibri.sdk.WebAppPrivateAccess
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -21,6 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import pw.komet.app.core.database.KometDatabase
 import pw.komet.app.data.crypto.SecretStorage
+import pw.komet.app.data.webapp.MobileIdFailure
 import pw.komet.app.data.webapp.WebAppPhone
 import pw.komet.app.data.webapp.WebAppStorage
 
@@ -32,6 +37,7 @@ class WebAppBridgeTest {
     private val sent = mutableListOf<Triple<String, JsonObject, Boolean>>()
     private var now = 1_000_000L
     private val host = FakeHost()
+    private var config = ConfigServerDelta()
     private lateinit var bridge: WebAppBridge
 
     private object Wrapping : SecretStorage {
@@ -45,7 +51,7 @@ class WebAppBridgeTest {
             .allowMainThreadQueries()
             .build()
         storage = WebAppStorage(1L, database, Wrapping)
-        bridge = WebAppBridge(77L, WebAppEntryPoint.URL, storage, host, clock = { now }) { method, data, private ->
+        bridge = WebAppBridge(77L, WebAppEntryPoint.URL, storage, host, config = { config }, clock = { now }) { method, data, private ->
             sent += Triple(method, data, private)
         }
         bridge.documentStarted()
@@ -59,6 +65,97 @@ class WebAppBridgeTest {
     private fun JsonObject.text(key: String) = get(key)?.jsonPrimitive?.content
 
     private fun errorOf(answer: JsonObject) = answer["error"]?.jsonObject?.text("code")
+
+    @Test
+    fun mobileIdIsPrivateAndRequiresBitZeroForThisBotOnEveryRequest() = runBlocking {
+        val method = "WebAppVerifyMobileId"
+        val raw = """{"requestId":"x","url":"https://id.example/check"}"""
+        config = ConfigServerDelta(webAppPr = listOf("77"))
+        bridge.handle(method, raw, false)
+        assertEquals("client.verify_mobile_id.not_supported", errorOf(last()))
+        assertEquals(false, sent.last().third)
+        assertTrue(host.verified.isEmpty())
+        bridge.handle(method, raw, true)
+        assertEquals(true, sent.last().third)
+        assertEquals(method, sent.last().first)
+        assertEquals("x", last().text("requestId"))
+        assertEquals(JsonPrimitive(200), last()["statusCode"])
+        assertEquals("one, two", last()["headers"]!!.jsonObject.text("X-Test"))
+        assertEquals("eA==", last().text("data"))
+        config = ConfigServerDelta(
+            webAppPr = listOf("77"),
+            webAppPrV2 = listOf(WebAppPrivateAccess("77", 4), WebAppPrivateAccess("77", 1)),
+        )
+        bridge.handle(method, raw, true)
+        assertEquals("client.verify_mobile_id.not_supported", errorOf(last()))
+        bridge.handle("WebAppVerifyTrustedDevice", raw, true)
+        assertEquals("client.verify_trusted_device.not_supported", errorOf(last()))
+        bridge.handle("WebAppAntiFraud", raw, true)
+        assertEquals("client.antifraud.not_supported", errorOf(last()))
+        val count = sent.size
+        config = ConfigServerDelta(webAppPr = listOf("88"))
+        bridge.handle(method, raw, true)
+        assertEquals(count, sent.size)
+        assertEquals(listOf("https://id.example/check"), host.verified)
+    }
+
+    @Test
+    fun mobileIdFailuresHavePrivateErrorCodesAndNeverLeakToAnotherPage() = runBlocking {
+        config = ConfigServerDelta(webAppPrV2 = listOf(WebAppPrivateAccess("77", 1)))
+        val method = "WebAppVerifyMobileId"
+        val raw = """{"requestId":"x","url":"https://id.example/check"}"""
+        for (invalid in listOf("not json", """{"requestId":"x"}""", """{"requestId":"x","url":29}""")) {
+            bridge.handle(method, invalid, true)
+            assertEquals("client.verify_mobile_id.json_decode_error", errorOf(last()))
+        }
+        assertTrue(host.verified.isEmpty())
+        for (reason in listOf("no_cellular", "cancelled", "json_decode_error", "unknown")) {
+            host.mobileAnswer = { throw MobileIdFailure(reason) }
+            bridge.handle(method, raw, true)
+            assertEquals("client.verify_mobile_id.$reason", errorOf(last()))
+            assertEquals("x", last().text("requestId"))
+            assertEquals(true, sent.last().third)
+        }
+        val before = sent.size
+        val pending = CompletableDeferred<JsonObject>()
+        host.mobileAnswer = { pending.await() }
+        val call = async { bridge.handle(method, raw, true) }
+        yield()
+        bridge.documentStarted()
+        pending.complete(JsonObject(emptyMap()))
+        call.await()
+        assertEquals(before, sent.size)
+    }
+
+    @Test
+    fun revokingMobileIdWhileTheRequestRunsPreventsDeliveryOfTheResponseBody() = runBlocking {
+        val method = "WebAppVerifyMobileId"
+        val raw = """{"requestId":"x","url":"https://id.example/check"}"""
+        config = ConfigServerDelta(webAppPr = listOf("77"))
+        host.mobileAnswer = {
+            config = ConfigServerDelta(webAppPrV2 = listOf(WebAppPrivateAccess("77", 4)))
+            buildJsonObject { put("data", "secret") }
+        }
+        bridge.handle(method, raw, true)
+        assertEquals("client.verify_mobile_id.not_supported", errorOf(last()))
+        assertNull(last()["data"])
+        config = ConfigServerDelta(webAppPr = listOf("77"))
+        host.mobileAnswer = {
+            config = ConfigServerDelta()
+            buildJsonObject { put("data", "secret") }
+        }
+        bridge.handle(method, raw, true)
+        assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun capturePreferenceReachesTheHostAndIsEchoedBack() = runBlocking {
+        for (enabled in listOf(false, true)) {
+            bridge.handle("WebAppSetupScreenCaptureBehavior", """{"requestId":"x","isScreenCaptureEnabled":$enabled}""", false)
+            assertEquals(enabled, host.capture)
+            assertEquals(JsonPrimitive(enabled), last()["isScreenCaptureEnabled"])
+        }
+    }
 
     @Test
     fun aCallIsAnsweredWithItsRequestIdAndAnUnknownOneWithMaxsError() = runBlocking {
@@ -176,6 +273,15 @@ class WebAppBridgeTest {
     }
 
     private inner class FakeHost : WebAppHost {
+        var capture = true
+        val verified = mutableListOf<String>()
+        var mobileAnswer: suspend () -> JsonObject = {
+            buildJsonObject {
+                put("statusCode", 200)
+                put("headers", buildJsonObject { put("X-Test", "one, two") })
+                put("data", "eA==")
+            }
+        }
         val opened = mutableListOf<String>()
         var phoneAnswer = CompletableDeferred(true)
         var biometryReason: String? = null
@@ -220,6 +326,10 @@ class WebAppBridgeTest {
             return true
         }
         override fun openSystemSettings() = Unit
-        override suspend fun mobileId(url: String): JsonObject? = null
+        override fun setScreenCaptureEnabled(enabled: Boolean) { capture = enabled }
+        override suspend fun mobileId(url: String): JsonObject {
+            verified += url
+            return mobileAnswer()
+        }
     }
 }

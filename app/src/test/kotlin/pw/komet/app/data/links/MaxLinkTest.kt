@@ -2,6 +2,7 @@ package pw.komet.app.data.links
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import pw.komet.app.data.links.MaxLink.Content
 import pw.komet.app.data.links.MaxLink.Kind
@@ -127,11 +128,25 @@ class MaxLinkTest {
         )
         assertEquals(MaxLink.WebApp("https://max.ru/shop_bot", null, null), MaxLink.parse("max.ru/shop_bot?startApp="))
         assertEquals(
-            MaxLink.WebApp(null, 77L, "settings", 42L),
+            MaxLink.WebApp(null, 77L, null, 42L, "settings"),
             MaxLink.parse("komet://:webapp:root?bot_id=77&entry_point=settings&chat_id=42"),
+        )
+        assertEquals(
+            MaxLink.WebApp(null, 77L, "a&b", entryPoint = "settings"),
+            MaxLink.parse("max://:webapp:root?bot_id=77&entry_point=settings&start_param=a%26b"),
+        )
+        assertEquals(
+            MaxLink.WebApp(null, 77L, "app", entryPoint = "menu"),
+            MaxLink.parse("https://max.ru/:settings/webapp?bot_id=77&startapp=app&entry_point=menu"),
         )
         assertEquals(MaxLink.WebApp(null, 77L, null), MaxLink.parse("https://max.ru/:settings/webapp?bot_id=77"))
         assertNull(MaxLink.parse("https://max.ru/:settings/webapp?bot_id=x"))
+    }
+
+    @Test
+    fun aGosuslugiReturnTakesPriorityOverAUserOrMiniAppLink() {
+        assertTrue(MaxLink.parse("https://max.ru/?uid=7&externalCallback=1") is MaxLink.Callback)
+        assertTrue(MaxLink.parse("max://:webapp:root?bot_id=42&externalCallback=1") is MaxLink.Callback)
     }
 
     @Test

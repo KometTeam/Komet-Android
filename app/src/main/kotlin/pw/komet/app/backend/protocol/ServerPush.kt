@@ -1,5 +1,6 @@
 package pw.komet.app.backend.protocol
 
+import kolibri.sdk.ConfigServerDelta
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
@@ -105,6 +106,15 @@ sealed interface ServerPush {
         val ownKnown: Boolean,
     ) : ServerPush {
         override val opcode = Opcode.NOTIF_MSG_REACTIONS_CHANGED
+        override val rawOpcode = opcode.wireValue
+    }
+
+    class ConfigChanged(
+        val generation: String,
+        val server: ConfigServerDelta?,
+        val payload: JsonObject,
+    ) : ServerPush {
+        override val opcode = Opcode.NOTIF_CONFIG
         override val rawOpcode = opcode.wireValue
     }
 

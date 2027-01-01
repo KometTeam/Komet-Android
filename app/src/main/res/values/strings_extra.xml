@@ -731,6 +731,11 @@
     <string name="channel_link_prefix">max.ru/</string>
     <string name="channel_link_checking_eligibility">Checking whether you can make this channel public…</string>
     <string name="channel_link_digital_id">You need a Gosuslugi Digital ID to make a channel public.</string>
+    <string name="digital_id_create">Create Digital ID</string>
+    <string name="digital_id_callback_refused">This return link is invalid or belongs to another account.</string>
+    <string name="digital_id_callback_failed">Couldn’t finish linking Gosuslugi. Try again from Digital ID.</string>
+    <string name="digital_id_return_hint">The return link may have opened in MAX or your browser. In Komet’s “Open by default” settings, turn on “Open supported links” for max.ru, then try again.</string>
+    <string name="digital_id_link_settings">Settings</string>
     <string name="channel_link_limit">You’ve reached the limit for public channels.</string>
     <string name="channel_link_check_failed">Couldn’t complete the check. Please try again.</string>
     <string name="channel_link_name">Public name</string>

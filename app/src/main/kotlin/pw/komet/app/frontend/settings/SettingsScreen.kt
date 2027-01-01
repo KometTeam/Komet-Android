@@ -71,6 +71,8 @@ import pw.komet.app.BuildConfig
 import pw.komet.app.R
 import pw.komet.app.data.webapp.EntryApp
 import pw.komet.app.frontend.webapp.openEntryApp
+import pw.komet.app.frontend.webapp.rememberDigitalIdOpener
+import pw.komet.app.frontend.webapp.WebAppEntryPoint
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import pw.komet.app.frontend.update.UpdateSheet
@@ -166,7 +168,11 @@ fun SettingsScreen(
         Column(Modifier.padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(8.dp))
             SettingsCard {
-                NotPortedTile(Symbols.badge, R.string.digital_id_title, notPorted)
+                SettingsNavTile(
+                    icon = Symbols.badge,
+                    label = stringResource(R.string.digital_id_title),
+                    onTap = rememberDigitalIdOpener(WebAppEntryPoint.SETTINGS),
+                )
                 SettingsDivider()
                 val sferumTitle = stringResource(R.string.settings_tab_sferum_title)
                 SettingsNavTile(

@@ -2,8 +2,6 @@ package pw.komet.app.data.webapp
 
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import pw.komet.app.backend.protocol.longValue
-import pw.komet.app.backend.protocol.textValue
 import pw.komet.app.backend.sdk.SdkCalls
 
 /**
@@ -12,12 +10,19 @@ import pw.komet.app.backend.sdk.SdkCalls
  */
 interface WebAppSource {
     suspend fun launch(botId: Long, startParam: String?, chatId: Long?): WebAppLaunch
+    suspend fun externalCallback(url: String): WebAppReturn
 
     /** Asked only after the user agreed in MAX's "Share phone number?" sheet. */
     suspend fun phone(botId: Long): WebAppPhone
 }
 
 class SdkWebAppSource(private val sdk: SdkCalls) : WebAppSource {
+    override suspend fun externalCallback(url: String): WebAppReturn {
+        val result = sdk.run { this.externalCallback(url) }
+        val botId = result.botId?.toLongOrNull()?.takeIf { it > 0L } ?: throw WebAppUnavailable()
+        return WebAppReturn(botId, result.startParam)
+    }
+
     override suspend fun launch(botId: Long, startParam: String?, chatId: Long?): WebAppLaunch {
         val input = buildJsonObject {
             put("bot_id", botId.toString())

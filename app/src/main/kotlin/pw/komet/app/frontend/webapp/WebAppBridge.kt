@@ -1,11 +1,17 @@
 package pw.komet.app.frontend.webapp
 
+import kolibri.sdk.ConfigServerDelta
+import kolibri.sdk.hasPrivateWebAppBridge
+import kolibri.sdk.webAppAllowedEvents
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -13,6 +19,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import pw.komet.app.backend.protocol.booleanValue
 import pw.komet.app.backend.protocol.textValue
+import pw.komet.app.data.webapp.MobileIdFailure
 import pw.komet.app.data.webapp.WebAppPhone
 import pw.komet.app.data.webapp.WebAppStorage
 import pw.komet.app.data.webapp.WebAppStorageKind
@@ -24,6 +31,8 @@ object WebAppEntryPoint {
     const val URL = "url"
     const val INLINE_BUTTON = "inline_button"
     const val SETTINGS = "settings"
+    const val CREATE_CHANNEL = "from_create_channel"
+    const val EXTERNAL_CALLBACK = "external_callback"
     const val MONEY = "money_button_more"
 }
 
@@ -63,7 +72,8 @@ interface WebAppHost {
     /** Asks for camera and/or microphone, in the app first and then the system; null when it cannot ask. */
     suspend fun requestPermissions(camera: Boolean, mic: Boolean, reason: String?): Boolean?
     fun openSystemSettings()
-    suspend fun mobileId(url: String): JsonObject?
+    fun setScreenCaptureEnabled(enabled: Boolean)
+    suspend fun mobileId(url: String): JsonObject
 }
 
 /**
@@ -80,7 +90,7 @@ class WebAppBridge(
     private val entryPoint: String,
     private val storage: WebAppStorage,
     private val host: WebAppHost,
-    private val privateChannel: Boolean = false,
+    private val config: () -> ConfigServerDelta = { ConfigServerDelta() },
     private val clock: () -> Long = System::currentTimeMillis,
     private val deliver: (method: String, data: JsonObject, private: Boolean) -> Unit,
 ) {
@@ -114,18 +124,26 @@ class WebAppBridge(
     private val recentGesture: Boolean get() = lastGesture != 0L && clock() - lastGesture < GESTURE_WINDOW_MILLIS
 
     suspend fun handle(method: String, raw: String?, private: Boolean) {
-        if (private && !privateChannel) return
+        val access = config()
+        if (private && !access.hasPrivateWebAppBridge(botId.toString())) return
         val document = generation
         if (method in gestureGated && !recentGesture) return
         val data = if (raw.isNullOrEmpty()) {
             JsonObject(emptyMap())
         } else {
             runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrElse {
+                if (private && method == MOBILE_ID && access.allowsMobileId()) {
+                    Call(document, method, null, true).fail("json_decode_error")
+                }
                 return
             }
         }
         val requestId = data["requestId"].textValue()
         val call = Call(document, method, requestId, private)
+        if (private || method in privateMethods) {
+            if (!private || method != MOBILE_ID || !access.allowsMobileId()) return call.fail("not_supported")
+            return verifyMobileId(call, data)
+        }
         try {
             dispatch(call, data)
         } catch (cancelled: CancellationException) {
@@ -135,12 +153,41 @@ class WebAppBridge(
         }
     }
 
+    private fun ConfigServerDelta.allowsMobileId(): Boolean =
+        hasPrivateWebAppBridge(botId.toString()) && webAppAllowedEvents(botId.toString()) and 1L != 0L
+
+    private suspend fun verifyMobileId(call: Call, data: JsonObject) {
+        val url = (data["url"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        if (call.requestId.isNullOrBlank() || url.isNullOrBlank()) return call.fail("json_decode_error")
+        val result = try {
+            host.mobileId(url)
+        } catch (failure: MobileIdFailure) {
+            return call.fail(failure.reason)
+        } catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            return call.fail("cancelled")
+        } catch (_: Exception) {
+            return call.fail("unknown")
+        }
+        if (!config().allowsMobileId()) return call.fail("not_supported")
+        call.answer {
+            put("statusCode", result["statusCode"] ?: JsonNull)
+            put("headers", result["headers"] ?: JsonObject(emptyMap()))
+            put("data", result["data"] ?: JsonPrimitive(""))
+        }
+    }
+
     private suspend fun dispatch(call: Call, data: JsonObject) {
         when (call.method) {
             "WebAppClose" -> host.close()
             "WebAppSetupBackButton" -> handlesBack = data["isVisible"].booleanValue()
             "WebAppSetupClosingBehavior" -> confirmsClose = data["needConfirmation"].booleanValue()
-            "WebAppSetupScreenCaptureBehavior" -> call.answer { put("isScreenCaptureEnabled", data["isScreenCaptureEnabled"].booleanValue()) }
+            "WebAppSetupScreenCaptureBehavior" -> {
+                val enabled = (data["isScreenCaptureEnabled"] as? JsonPrimitive)?.booleanOrNull
+                    ?: return call.fail("json_decode_error")
+                host.setScreenCaptureEnabled(enabled)
+                call.answer { put("isScreenCaptureEnabled", enabled) }
+            }
             "WebAppGetLaunchContext" -> call.answer { put("entryPoint", entryPoint) }
             "WebAppGetViewportSize" -> {
                 val (width, height) = host.viewport()
@@ -233,15 +280,6 @@ class WebAppBridge(
             "WebAppNfcGetInfo" -> call.answer {
                 put("available", false)
                 put("enabled", false)
-            }
-            "WebAppVerifyMobileId" -> {
-                val url = data["url"].textValue()?.takeIf { it.isNotEmpty() } ?: return call.fail("not_supported")
-                val result = host.mobileId(url) ?: return call.fail("not_supported")
-                call.answer {
-                    put("statusCode", result["statusCode"] ?: JsonNull)
-                    put("headers", result["headers"] ?: JsonObject(emptyMap()))
-                    put("data", result["data"] ?: JsonPrimitive(""))
-                }
             }
             "WebAppChangeScreenBrightness", "WebAppNfcEmulateNfcTag", "WebAppNfcOpenSystemSettings",
             "WebAppPermissionsOpenMaxSettings" -> call.fail("not_supported")
@@ -361,6 +399,7 @@ class WebAppBridge(
 
     private fun send(document: Int, method: String, data: JsonObject, private: Boolean) {
         if (document != generation) return
+        if (private && !config().hasPrivateWebAppBridge(botId.toString())) return
         deliver(method, data, private)
     }
 
@@ -375,10 +414,10 @@ class WebAppBridge(
         }
 
         fun fail(reason: String, slug: String? = null) {
-            if (requestId == null) return
+            if (requestId == null && (method != MOBILE_ID || !private)) return
             val code = "client.${slug ?: slugs[method] ?: "unsupported_method"}.$reason"
             send(document, method, buildJsonObject {
-                put("requestId", requestId)
+                requestId?.let { put("requestId", it) }
                 putJsonObject("error") { put("code", code) }
             }, private)
         }
@@ -394,6 +433,8 @@ class WebAppBridge(
         private const val BIOMETRY = "biometry"
         const val CAMERA = "camera"
         const val MIC = "mic"
+        private const val MOBILE_ID = "WebAppVerifyMobileId"
+        private val privateMethods = setOf(MOBILE_ID, "WebAppVerifyTrustedDevice", "WebAppAntifraud", "WebAppAntiFraud")
 
         private val orientations = setOf("portrait", "landscape")
 
@@ -447,7 +488,10 @@ class WebAppBridge(
             "WebAppNfcGetInfo" to "nfc_get_info",
             "WebAppNfcEmulateNfcTag" to "nfc_emulate_nfc_tag",
             "WebAppNfcOpenSystemSettings" to "nfc_open_system_settings",
-            "WebAppVerifyMobileId" to "verify_mobile_id",
+            MOBILE_ID to "verify_mobile_id",
+            "WebAppVerifyTrustedDevice" to "verify_trusted_device",
+            "WebAppAntifraud" to "antifraud",
+            "WebAppAntiFraud" to "antifraud",
             "WebAppOrientationLock" to "orientation_lock",
             "WebAppOrientationUnlock" to "orientation_unlock",
             "WebAppPermissionsGetInfo" to "permissions_get_info",

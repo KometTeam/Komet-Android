@@ -9,7 +9,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import pw.komet.app.backend.ApiException
-import pw.komet.app.backend.Opcode
 import pw.komet.app.backend.protocol.ContentMessagePayload
 import pw.komet.app.backend.protocol.ServerPush
 import pw.komet.app.backend.protocol.ServerPushDecoder
@@ -46,7 +45,7 @@ object SdkPushes {
         }
         if (event.kind == "config.changed") {
             val change = runCatching { event.decodeData(EventConfigChanged.serializer()) }.getOrNull() ?: return null
-            return ServerPushDecoder.decode(Opcode.NOTIF_CONFIG.wireValue, SdkLogin.configPush(change.config).toString())
+            return ServerPush.ConfigChanged(change.generation, change.config.server, SdkLogin.configPush(change.config))
         }
         val packet = (event.data as? JsonObject)?.get("packet") as? JsonObject ?: return null
         val opcode = packet["opcode"]?.jsonPrimitive?.intOrNull ?: return null

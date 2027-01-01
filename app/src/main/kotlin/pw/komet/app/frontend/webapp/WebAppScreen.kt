@@ -17,6 +17,8 @@ import android.os.Build
 import android.os.Message
 import android.view.MotionEvent
 import android.view.View
+import android.view.Window
+import android.view.WindowManager
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -78,9 +80,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import kolibri.sdk.ConfigServerDelta
+import kolibri.sdk.hasPrivateWebAppBridge
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -91,8 +98,8 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import pw.komet.app.R
 import pw.komet.app.core.security.Biometrics
-import pw.komet.app.data.links.MaxLink
 import pw.komet.app.data.media.GalleryPermissions
+import pw.komet.app.data.webapp.AndroidMobileId
 import pw.komet.app.data.webapp.WebAppDownloads
 import pw.komet.app.data.webapp.WebAppLaunch
 import pw.komet.app.data.webapp.WebAppPhone
@@ -102,6 +109,7 @@ import pw.komet.app.frontend.chats.TextSharePickerScreen
 import pw.komet.app.frontend.links.rememberMaxLinkOpener
 import pw.komet.app.frontend.settings.QrScanScreen
 import pw.komet.app.frontend.widgets.Haptics
+import pw.komet.app.frontend.widgets.LocalScreenHidden
 import pw.komet.app.frontend.widgets.LocalScreenNavigator
 import pw.komet.app.frontend.widgets.LocalShowNotification
 import pw.komet.app.frontend.widgets.SymbolIcon
@@ -128,6 +136,7 @@ fun WebAppScreen(
     title: String,
     entryPoint: String,
     onClose: () -> Unit,
+    digitalId: Boolean = false,
     load: suspend (WebAppRepository) -> WebAppLaunch,
 ) {
     val context = LocalContext.current
@@ -140,6 +149,12 @@ fun WebAppScreen(
     val cs = MaterialTheme.colorScheme
     val closeScreen by rememberUpdatedState(onClose)
     val asker = remember { WebAppAsker() }
+    val handoff = if (digitalId) rememberDigitalIdHandoff() else null
+    val leavePage by rememberUpdatedState<(String) -> Unit> { address ->
+        if (!linkOpener.open(address)) {
+            if (handoff != null) handoff(address) else openExternalUrl(context, address)
+        }
+    }
 
     var attempt by remember { mutableIntStateOf(0) }
     var launch by remember { mutableStateOf<WebAppLaunch?>(null) }
@@ -231,6 +246,14 @@ fun WebAppScreen(
 
     val localDeviceId by produceState<String?>(null) { value = DeviceIdentity.deviceId(context.applicationContext) }
     val currentLaunch = launch
+    var secure by remember(currentLaunch) { mutableStateOf(false) }
+    if (secure && !LocalScreenHidden.current.value) {
+        val window = activity?.window
+        DisposableEffect(window) {
+            window?.let(WebAppCapture::protect)
+            onDispose { window?.let(WebAppCapture::release) }
+        }
+    }
     val host = remember(currentLaunch) {
         currentLaunch ?: return@remember null
         object : WebAppHost {
@@ -253,8 +276,7 @@ fun WebAppScreen(
             override suspend fun requestPhone(): WebAppPhone = account.webApps.requestPhone(botId)
 
             override suspend fun openLink(url: String, maxLink: Boolean) {
-                if ((maxLink || MaxLink.parse(url) != null) && linkOpener.open(url)) return
-                openExternalUrl(context, url)
+                leavePage(url)
             }
 
             override suspend fun share(text: String): Boolean {
@@ -391,7 +413,12 @@ fun WebAppScreen(
                 context.startActivity(GalleryPermissions.appSettings(context))
             }
 
-            override suspend fun mobileId(url: String): JsonObject? = null
+            override fun setScreenCaptureEnabled(enabled: Boolean) {
+                secure = !enabled
+            }
+
+            private val mobileId = AndroidMobileId(context)
+            override suspend fun mobileId(url: String): JsonObject = mobileId.verify(url)
         }
     }
 
@@ -484,14 +511,13 @@ fun WebAppScreen(
                         entryPoint = entryPoint,
                         host = host,
                         storage = account.webApps.storage,
+                        config = account.webApps.digitalIdConfig,
                         onBridge = { bridge = it },
                         onWebView = { webView = it },
                         onProgress = { progress = it },
                         onViewport = { viewport = it },
                         onFailed = { failed = true },
-                        onLeave = { url ->
-                            if (MaxLink.parse(url) == null || !linkOpener.open(url)) openExternalUrl(context, url)
-                        },
+                        onLeave = leavePage,
                         onPermission = { request ->
                             val camera = PermissionRequest.RESOURCE_VIDEO_CAPTURE in request.resources
                             val mic = PermissionRequest.RESOURCE_AUDIO_CAPTURE in request.resources
@@ -556,6 +582,7 @@ private fun WebAppPage(
     entryPoint: String,
     host: WebAppHost,
     storage: pw.komet.app.data.webapp.WebAppStorage,
+    config: StateFlow<ConfigServerDelta>,
     onBridge: (WebAppBridge?) -> Unit,
     onWebView: (WebView?) -> Unit,
     onProgress: (Float) -> Unit,
@@ -567,6 +594,9 @@ private fun WebAppPage(
 ) {
     val scope = rememberCoroutineScope()
     val origin = remember(launch) { WebAppOrigin.of(launch.url)!! }
+    val access by config.collectAsStateWithLifecycle()
+    val privateChannel = access.hasPrivateWebAppBridge(launch.botId.toString())
+    val privateScript = remember(origin) { WebAppPrivateScript(origin) }
     val leave by rememberUpdatedState(onLeave)
     val permission by rememberUpdatedState(onPermission)
     val files by rememberUpdatedState(onFiles)
@@ -579,11 +609,9 @@ private fun WebAppPage(
             val webView = WebView(context)
             WebAppProfiles.apply(webView, accountId)
             var pageBridge: WebAppBridge? = null
-            val bridge = WebAppBridge(launch.botId, entryPoint, storage, host) { method, data, private ->
-                webView.post {
-                    if (!trusted || !WebAppOrigin.same(webView.url, origin)) return@post
-                    webView.evaluateJavascript(WebAppOrigin.deliveryScript(origin, method, data, private), null)
-                }
+            val bridge = WebAppBridge(launch.botId, entryPoint, storage, host, config = { config.value }) { method, data, private ->
+                if (!trusted || !WebAppOrigin.same(webView.url, origin)) return@WebAppBridge
+                webView.evaluateJavascript(WebAppOrigin.deliveryScript(origin, method, data, private), null)
             }
             pageBridge = bridge
             webView.setTag(R.id.webapp_bridge, bridge)
@@ -596,6 +624,7 @@ private fun WebAppPage(
                 allowContentAccess = false
             }
             WebViewCompat.addDocumentStartJavaScript(webView, WebAppOrigin.SHIM, setOf(origin))
+            privateScript.update(webView, privateChannel)
             WebViewCompat.addWebMessageListener(webView, "__kometWebAppNative", setOf(origin)) { _, message, sourceOrigin, isMainFrame, _ ->
                 if (!isMainFrame || !trusted || !WebAppOrigin.same(sourceOrigin.toString(), origin)) return@addWebMessageListener
                 val raw = message.data ?: return@addWebMessageListener
@@ -616,11 +645,17 @@ private fun WebAppPage(
                 onViewport(((right - left) / density).toInt() to ((bottom - top) / density).toInt())
             }
             webView.webViewClient = object : WebViewClient() {
+                @Deprecated("API 23")
+                override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean = navigate(url)
+
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     if (!request.isForMainFrame) return false
-                    val url = request.url.toString()
+                    return navigate(request.url.toString())
+                }
+
+                private fun navigate(url: String): Boolean {
                     if (WebAppOrigin.same(url, origin)) return false
-                    leave(url)
+                    if (trusted) leave(url)
                     return true
                 }
 
@@ -653,15 +688,22 @@ private fun WebAppPage(
                 ): Boolean = files(filePathCallback, fileChooserParams)
 
                 override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+                    if (!trusted) return false
+                    val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
                     val catcher = WebView(view.context)
                     catcher.webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                            leave(request.url.toString())
+                        @Deprecated("API 23")
+                        override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean = open(view, url)
+
+                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                            open(view, request.url.toString())
+
+                        private fun open(view: WebView, url: String): Boolean {
+                            if (trusted) leave(url)
                             view.post { view.destroy() }
                             return true
                         }
                     }
-                    val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
                     transport.webView = catcher
                     resultMsg.sendToTarget()
                     return true
@@ -674,7 +716,10 @@ private fun WebAppPage(
             webView.loadUrl(launch.url)
             webView
         },
+        update = { privateScript.update(it, privateChannel) },
         onRelease = { webView ->
+            trusted = false
+            privateScript.remove()
             pageBridgeOf(webView)?.dispose()
             onBridge(null)
             onWebView(null)
@@ -682,6 +727,50 @@ private fun WebAppPage(
             webView.destroy()
         },
     )
+}
+
+private class WebAppPrivateScript(private val origin: String) {
+    private var handler: ScriptHandler? = null
+
+    fun update(page: WebView, enabled: Boolean) {
+        if (enabled == (handler != null)) return
+        val script = WebAppOrigin.privateChannelScript(origin, enabled)
+        if (enabled) {
+            handler = WebViewCompat.addDocumentStartJavaScript(page, script, setOf(origin))
+        } else {
+            remove()
+        }
+        if (WebAppOrigin.same(page.url, origin)) page.evaluateJavascript(script, null)
+    }
+
+    fun remove() {
+        handler?.remove()
+        handler = null
+    }
+}
+
+internal object WebAppCapture {
+    private const val Flag = WindowManager.LayoutParams.FLAG_SECURE
+    private val owners = mutableMapOf<Window, Int>()
+
+    fun protect(window: Window) {
+        val count = owners[window] ?: 0
+        if (count == 0) {
+            if (window.attributes.flags and Flag != 0) return
+            window.addFlags(Flag)
+        }
+        owners[window] = count + 1
+    }
+
+    fun release(window: Window) {
+        val count = owners[window] ?: return
+        if (count > 1) {
+            owners[window] = count - 1
+        } else {
+            owners.remove(window)
+            window.clearFlags(Flag)
+        }
+    }
 }
 
 private fun pageBridgeOf(webView: WebView): WebAppBridge? = webView.getTag(R.id.webapp_bridge) as? WebAppBridge

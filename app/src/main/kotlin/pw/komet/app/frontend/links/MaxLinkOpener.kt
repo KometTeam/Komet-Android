@@ -1,5 +1,6 @@
 package pw.komet.app.frontend.links
 
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -10,8 +11,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import pw.komet.app.R
+import pw.komet.app.backend.Api
+import pw.komet.app.backend.session.SessionManager
+import pw.komet.app.core.security.AppLock
+import pw.komet.app.data.webapp.WebAppCallbacks
+import pw.komet.app.data.webapp.WebAppUnavailable
 import pw.komet.app.frontend.webapp.WebAppEntryPoint
 import pw.komet.app.frontend.webapp.openMiniApp
 import pw.komet.app.backend.text
@@ -51,7 +58,10 @@ private data class StartPrompt(val dialogId: Long, val name: String?, val payloa
  * are drawn where this is called.
  */
 @Composable
-fun rememberMaxLinkOpener(navigator: ScreenNavigator? = LocalScreenNavigator.current): MaxLinkOpener {
+fun rememberMaxLinkOpener(
+    navigator: ScreenNavigator? = LocalScreenNavigator.current,
+    digitalIdEntryPoint: String? = null,
+): MaxLinkOpener {
     val context = LocalContext.current
     val account = LocalAccountSession.current
     val showNotification = LocalShowNotification.current
@@ -117,8 +127,42 @@ fun rememberMaxLinkOpener(navigator: ScreenNavigator? = LocalScreenNavigator.cur
             null -> null
         }
         if (botId == null || botId <= 0L) return showNotification(miniAppFailed)
-        val title = name?.trim()?.ifEmpty { null } ?: account.contacts.get(botId)?.name?.trim()?.ifEmpty { null } ?: appFallback
-        target.openMiniApp(botId, title, WebAppEntryPoint.URL, link.chatId ?: (account.accountId xor botId), link.startParam)
+        val digitalId = digitalIdEntryPoint != null || botId == account.webApps.digitalIdLaunch().botId
+        val title = if (digitalId) context.getString(R.string.digital_id_title)
+            else name?.trim()?.ifEmpty { null } ?: account.contacts.get(botId)?.name?.trim()?.ifEmpty { null } ?: appFallback
+        target.openMiniApp(
+            botId = botId,
+            title = title,
+            entryPoint = digitalIdEntryPoint ?: link.entryPoint ?: WebAppEntryPoint.URL,
+            chatId = link.chatId ?: (account.accountId xor botId),
+            startParam = link.startParam,
+            digitalId = digitalId,
+        )
+    }
+
+    suspend fun openCallback(link: MaxLink.Callback) {
+        val target = navigator ?: return
+        AppLock.locked.first { !it }
+        if (SessionManager.account !== account) return
+        val result = account.webApps.callbacks.handle(link.value, SystemClock.elapsedRealtime()) {
+            Api.authorized.first { it }
+            AppLock.locked.first { !it }
+            if (SessionManager.account !== account) throw WebAppUnavailable()
+        }
+        AppLock.locked.first { !it }
+        if (SessionManager.account !== account) return
+        when (result) {
+            WebAppCallbacks.Result.Duplicate -> Unit
+            WebAppCallbacks.Result.Refused -> showNotification(context.getString(R.string.digital_id_callback_refused))
+            WebAppCallbacks.Result.Failed -> showNotification(context.getString(R.string.digital_id_callback_failed))
+            is WebAppCallbacks.Result.Open -> target.openMiniApp(
+                botId = result.target.botId,
+                title = context.getString(R.string.digital_id_title),
+                entryPoint = WebAppEntryPoint.EXTERNAL_CALLBACK,
+                startParam = result.target.startParam,
+                digitalId = true,
+            )
+        }
     }
 
     suspend fun openContent(link: MaxLink.Content) {
@@ -228,6 +272,7 @@ fun rememberMaxLinkOpener(navigator: ScreenNavigator? = LocalScreenNavigator.cur
                     is MaxLink.Auth -> webQr.ask(link.qrLink, fromLink = true)
                     MaxLink.QrScanner -> openScanner()
                     is MaxLink.WebApp -> openWebApp(link)
+                    is MaxLink.Callback -> openCallback(link)
                 }
             }
         }
