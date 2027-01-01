@@ -172,9 +172,11 @@ object SdkLogin {
                                 JsonArray(
                                     banner.items.orEmpty().map { item ->
                                         buildJsonObject {
-                                            put("appid", item.appId.toLongOrNull()?.let(::JsonPrimitive) ?: JsonPrimitive(item.appId))
+                                            item.appId?.let { id -> put("appid", id.toLongOrNull()?.let(::JsonPrimitive) ?: JsonPrimitive(id)) }
                                             item.icon?.let { put("icon", it) }
                                             item.title?.let { put("title", it) }
+                                            item.url?.let { put("url", it) }
+                                            item.startParam?.let { put("startParam", it) }
                                         }
                                     },
                                 ),
