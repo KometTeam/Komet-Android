@@ -18,6 +18,8 @@ import android.os.Build
 import android.os.Message
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.Window
 import android.view.WindowManager
 import android.webkit.PermissionRequest
@@ -610,6 +612,7 @@ private fun WebAppPage(
         modifier = Modifier.fillMaxSize(),
         factory = { context ->
             val webView = WebView(context)
+            webView.layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
             WebAppProfiles.apply(webView, accountId)
             var pageBridge: WebAppBridge? = null
             val bridge = WebAppBridge(launch.botId, entryPoint, storage, host, config = { config.value }) { method, data, private ->
