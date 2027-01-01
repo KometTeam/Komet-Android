@@ -2,7 +2,7 @@
 <!--
     The server's hosts and its CDN (*.oneme.ru) are signed under the Mincifry root, which Android
     does not ship: downloads of files, voices and round notes trust it there, and only there.
-    Everything else keeps the platform default.
+    Only ep.oneme.ru also needs the HARICA root on devices that lack it.
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
@@ -12,5 +12,13 @@
             <certificates src="system" />
             <certificates src="@raw/mincifry_root" />
         </trust-anchors>
+        <domain-config>
+            <domain includeSubdomains="false">ep.oneme.ru</domain>
+            <trust-anchors>
+                <certificates src="system" />
+                <certificates src="@raw/mincifry_root" />
+                <certificates src="@raw/harica_tls_rsa_root_ca_2021" />
+            </trust-anchors>
+        </domain-config>
     </domain-config>
 </network-security-config>
