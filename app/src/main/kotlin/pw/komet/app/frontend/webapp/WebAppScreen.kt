@@ -1,6 +1,7 @@
 package pw.komet.app.frontend.webapp
 
 import pw.komet.app.backend.DeviceIdentity
+import pw.komet.app.backend.sdk.SdkRuntime
 import androidx.compose.runtime.produceState
 import android.Manifest
 import android.annotation.SuppressLint
@@ -244,7 +245,9 @@ fun WebAppScreen(
         onDispose { activity?.requestedOrientation = initialOrientation }
     }
 
-    val localDeviceId by produceState<String?>(null) { value = DeviceIdentity.deviceId(context.applicationContext) }
+    val localDeviceId by produceState<String?>(null) {
+        value = SdkRuntime.sessionDeviceId(context.applicationContext) ?: DeviceIdentity.deviceId(context.applicationContext)
+    }
     val currentLaunch = launch
     var secure by remember(currentLaunch) { mutableStateOf(false) }
     if (secure && !LocalScreenHidden.current.value) {

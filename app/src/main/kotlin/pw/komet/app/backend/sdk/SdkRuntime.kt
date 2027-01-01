@@ -104,6 +104,19 @@ object SdkRuntime {
     /** Makes the client once (again after [close]) and starts its pump; the account is not signed in here. */
     suspend fun client(context: Context): KolibriClient = acquire(context, signingIn = false)
 
+    /** The signed-in session's device id, the one its handshake sent; waits for the session to be ready. */
+    suspend fun sessionDeviceId(context: Context): String? {
+        Api.authorized.first { it }
+        val client = client(context)
+        return withContext(Dispatchers.IO) {
+            try {
+                client.clientDeviceId().takeIf { it.isNotEmpty() }
+            } catch (e: KolibriSdkException) {
+                null
+            }
+        }
+    }
+
     private suspend fun acquire(context: Context, signingIn: Boolean): KolibriClient = clients.acquire(
         create = {
             appContext = context.applicationContext
