@@ -5,7 +5,9 @@ every APK in a directory with its address, length and SHA-256 (the original's up
     update_manifest.py --dir dist --version 0.2.0 --build 61 --base-url https://host/prefix \
         [--notes-file notes.txt] --out dist/latest.json
 
-Each APK is expected under <base-url>/<version>/<file name>.
+Each APK is expected under <base-url>/<version>/<file name>. Use --github instead of
+--base-url for update.json under a GitHub release. The published timestamp is UTC epoch
+milliseconds, defaulting to the time of generation.
 
     update_manifest.py --newer new.json --than current.json
 
@@ -18,6 +20,7 @@ import json
 import os
 import re
 import sys
+import time
 
 
 def version_key(manifest):
@@ -52,12 +55,18 @@ def main():
     parser.add_argument("--dir", required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--build", type=int, required=True)
-    parser.add_argument("--base-url", required=True)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--base-url")
+    target.add_argument("--github", action="store_true")
+    parser.add_argument("--published", type=int, default=time.time_ns() // 1_000_000)
     parser.add_argument("--notes-file")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
-    base = args.base_url.rstrip("/")
+    if args.github:
+        base = f"https://github.com/KometTeam/Komet-Android/releases/download/v{args.version}"
+    else:
+        base = f"{args.base_url.rstrip('/')}/{args.version}"
     assets = []
     for name in sorted(os.listdir(args.dir)):
         if not name.endswith(".apk"):
@@ -69,7 +78,7 @@ def main():
                 digest.update(block)
         assets.append({
             "name": name,
-            "url": f"{base}/{args.version}/{name}",
+            "url": f"{base}/{name}",
             "size": os.path.getsize(path),
             "sha256": digest.hexdigest(),
         })
@@ -85,6 +94,7 @@ def main():
         "version": args.version,
         "build": args.build,
         "tag": f"v{args.version}",
+        "published": args.published,
         "notes": notes,
         "assets": assets,
     }

@@ -6,14 +6,20 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.event_name == 'push' && 'komet-releases' || format('build-{0}', github.ref) }}
+  queue: max
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      name: ${{ steps.version.outputs.name }}
+      code: ${{ steps.version.outputs.code }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -99,26 +105,36 @@ jobs:
         continue-on-error: true
 
       - name: Keystore
+        id: signing
         if: github.event_name != 'pull_request'
         env:
           KEYSTORE_BASE64: ${{ secrets.KOMET_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KOMET_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KOMET_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KOMET_KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::KOMET_KEYSTORE_BASE64 is not set; a release must not be signed with the debug key"
-            exit 1
+          if [[ -z "$KEYSTORE_BASE64" || -z "$KEYSTORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
+            echo "::notice::Signing is not configured; skipping the release build and publication"
+            exit 0
           fi
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/komet.jks"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
 
       - name: Version
         id: version
-        if: github.event_name != 'pull_request'
+        if: steps.signing.outputs.ready == 'true'
         run: |
-          tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v0.1.0)
-          echo "name=${tag#v}" >> "$GITHUB_OUTPUT"
-          echo "Building ${tag#v}"
+          tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' 2>/dev/null || echo v0.1.0)
+          [[ "$tag" =~ ^v[0-9]+(\.[0-9]+)*$ ]] || exit 1
+          name=${tag#v}
+          code=$(( $(git rev-list --count HEAD) + 174 ))
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then name="$name-beta.$code"; fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "Building $name"
 
       - name: Assemble release
-        if: github.event_name != 'pull_request'
+        if: steps.signing.outputs.ready == 'true'
         env:
           KOMET_KEYSTORE: ${{ runner.temp }}/komet.jks
           KOMET_KEYSTORE_PASSWORD: ${{ secrets.KOMET_KEYSTORE_PASSWORD }}
@@ -129,10 +145,10 @@ jobs:
           ./gradlew :app:assembleRelease --stacktrace
           -x lintVitalAnalyzeRelease -x lintVitalRelease
           -Pkomet.versionName=${{ steps.version.outputs.name }}
-          -Pkomet.versionCode=$(( $(git rev-list --count HEAD) + 174 ))
+          -Pkomet.versionCode=${{ steps.version.outputs.code }}
 
       - name: Name the release APKs
-        if: github.event_name != 'pull_request'
+        if: steps.signing.outputs.ready == 'true'
         run: |
           mkdir dist
           for apk in app/build/outputs/apk/release/*.apk; do
@@ -141,13 +157,12 @@ jobs:
           done
 
       - uses: actions/upload-artifact@v4
-        if: github.event_name != 'pull_request'
+        if: steps.signing.outputs.ready == 'true'
         with:
           name: komet-${{ steps.version.outputs.name }}
           path: dist/*.apk
           if-no-files-found: error
           retention-days: 7
-        continue-on-error: true
 
       - name: Unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
@@ -158,3 +173,32 @@ jobs:
           name: test-reports
           path: '**/build/reports/tests/'
           retention-days: 7
+
+  beta:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.outputs.name != ''
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: komet-${{ needs.build.outputs.name }}
+          path: dist
+
+      - name: Publish beta and prune old betas
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.name }}
+          CODE: ${{ needs.build.outputs.code }}
+        run: |
+          previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*-beta.[0-9]*' HEAD^ 2>/dev/null ||
+            git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' HEAD^ 2>/dev/null || true)
+          git log --format='- %s' "${previous:+$previous..}HEAD" > "$RUNNER_TEMP/notes.txt"
+          bash tool/publish_github_release.sh "$VERSION" "$CODE"

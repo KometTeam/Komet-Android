@@ -12,8 +12,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.security.MessageDigest
 import kotlin.coroutines.coroutineContext
 import pw.komet.app.core.net.declaredLength
@@ -33,10 +31,9 @@ object UpdateInstaller {
 
     suspend fun downloadAndInstall(context: Context, update: AppUpdate, onProgress: (Float) -> Unit): UpdateInstallStatus {
         val app = context.applicationContext
-        val asset = update.apkFor(Build.SUPPORTED_ABIS.toList())?.takeIf { it.trustworthy(BuildConfig.UPDATE_URL) }
-            ?: return UpdateInstallStatus.NoAsset
+        val asset = update.trustedApk() ?: return UpdateInstallStatus.NoAsset
         val file = try {
-            download(app, asset, update.fileKey, onProgress)
+            download(app, asset, update, onProgress)
         } catch (_: ChecksumMismatch) {
             return UpdateInstallStatus.Corrupted
         } catch (e: Exception) {
@@ -72,8 +69,7 @@ object UpdateInstaller {
      * the earlier build was installed over and over, the offer coming back each time.
      */
     suspend fun downloaded(context: Context, update: AppUpdate): File? = withContext(Dispatchers.IO) {
-        val asset = update.apkFor(Build.SUPPORTED_ABIS.toList())?.takeIf { it.trustworthy(BuildConfig.UPDATE_URL) }
-            ?: return@withContext null
+        val asset = update.trustedApk() ?: return@withContext null
         val file = target(context.applicationContext, update.fileKey).takeIf { it.isFile && it.length() > 0 }
             ?: return@withContext null
         val sizeOk = file.length() == asset.size
@@ -96,32 +92,30 @@ object UpdateInstaller {
 
     private val AppUpdate.fileKey: String get() = "$tag-$build"
 
-    private suspend fun download(context: Context, asset: UpdateAsset, tag: String, onProgress: (Float) -> Unit): File =
+    private fun AppUpdate.trustedApk() =
+        apkFor(Build.SUPPORTED_ABIS.toList())?.takeIf { it.trustworthy(BuildConfig.UPDATE_URL, channel) }
+
+    private suspend fun download(context: Context, asset: UpdateAsset, update: AppUpdate, onProgress: (Float) -> Unit): File =
         withContext(Dispatchers.IO) {
-            val file = target(context, tag)
+            val file = target(context, update.fileKey)
             file.parentFile?.listFiles()?.forEach { if (it != file) it.delete() }
             val part = File(file.path + ".part")
-            val connection = URL(asset.url).openConnection() as HttpURLConnection
             try {
-                connection.connectTimeout = TIMEOUT_MILLIS
-                connection.readTimeout = TIMEOUT_MILLIS
-                connection.setRequestProperty("User-Agent", "KometUpdateInstaller")
-                if (connection.responseCode != HttpURLConnection.HTTP_OK) throw IllegalStateException("HTTP ${connection.responseCode}")
-                val total = connection.declaredLength.takeIf { it > 0 } ?: asset.size
                 val digest = MessageDigest.getInstance("SHA-256")
                 var received = 0L
-                connection.inputStream.use { input ->
-                    part.outputStream().use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            coroutineContext.ensureActive()
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            digest.update(buffer, 0, read)
-                            output.write(buffer, 0, read)
-                            received += read
-                            if (received > asset.size) throw ChecksumMismatch()
-                            if (total > 0) {
+                withUpdateResponse(update.channel, asset.url, TIMEOUT_MILLIS, "KometUpdateInstaller") { connection ->
+                    val total = connection.declaredLength.takeIf { it > 0 } ?: asset.size
+                    connection.inputStream.use { input ->
+                        part.outputStream().use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                digest.update(buffer, 0, read)
+                                output.write(buffer, 0, read)
+                                received += read
+                                if (received > asset.size) throw ChecksumMismatch()
                                 val fraction = (received.toFloat() / total).coerceIn(0f, 1f)
                                 withContext(Dispatchers.Main) { onProgress(fraction) }
                             }
@@ -135,7 +129,6 @@ object UpdateInstaller {
                 if (!part.renameTo(file)) throw IllegalStateException("rename")
                 file
             } finally {
-                connection.disconnect()
                 if (part.exists()) part.delete()
             }
         }

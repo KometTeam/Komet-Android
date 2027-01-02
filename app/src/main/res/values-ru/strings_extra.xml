@@ -152,6 +152,19 @@
     <string name="settings_fps_overlay_subtitle">Показ текущего фреймрейта поверх интерфейса</string>
     <string name="settings_source">Источник</string>
     <string name="settings_checking_updates">Проверка обновлений</string>
+    <string name="update_channel">Канал обновлений</string>
+    <string name="update_stable">Стабильный</string>
+    <string name="update_stable_unavailable">Стабильный канал недоступен в этой сборке. Его выбор отключит проверку обновлений.</string>
+    <string name="update_beta">Бета</string>
+    <string name="update_beta_hint">В бета-канале приложение проверяет на GitHub стабильные и тестовые версии. В тестовых версиях возможны ошибки.</string>
+    <string name="update_channel_today">Обновление сегодня</string>
+    <string name="update_channel_yesterday">Обновление вчера</string>
+    <plurals name="update_channel_days">
+        <item quantity="one">Обновление %1$d день назад</item>
+        <item quantity="few">Обновление %1$d дня назад</item>
+        <item quantity="many">Обновление %1$d дней назад</item>
+        <item quantity="other">Обновление %1$d дня назад</item>
+    </plurals>
     <string name="settings_sign_out">Выйти из аккаунта</string>
     <string name="settings_sign_out_confirm_title">Выйти из аккаунта?</string>
     <string name="settings_sign_out_confirm_message">Данные аккаунта будут удалены с этого устройства.</string>

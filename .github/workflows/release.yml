@@ -6,11 +6,15 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version name, e.g. 0.2.0'
+        description: 'Version name, e.g. 0.7.0 or 0.7.0-beta.123'
         required: true
 
 permissions:
   contents: write
+
+concurrency:
+  group: komet-releases
+  queue: max
 
 jobs:
   release:
@@ -88,15 +92,16 @@ jobs:
 
       - name: Version
         id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
             name="${GITHUB_REF_NAME#v}"
           else
-            name="${{ inputs.version }}"
-            name="${name#v}"
+            name="${INPUT_VERSION#v}"
           fi
           # "v0.6.0" typed by hand made the tag vv0.6.0, a version no update check could read.
-          if ! echo "$name" | grep -Eq '^[0-9]+(\.[0-9]+)*(-[A-Za-z0-9.]+)?$'; then
+          if ! [[ "$name" =~ ^[0-9]+(\.[0-9]+)*(-[A-Za-z0-9]+([.-][A-Za-z0-9]+)*)?$ ]]; then
             echo "::error::'$name' is not a version like 0.6.0"
             exit 1
           fi
@@ -159,27 +164,13 @@ jobs:
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="${{ steps.version.outputs.tag }}"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/*.apk --clobber
-          else
-            # A tag already pushed is named alone: with --target the API refuses the workflow's token
-            # whenever the tagged commit changes a workflow file.
-            target=()
-            git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null || target=(--target "${{ github.sha }}")
-            if [ -n "$(tr -d '[:space:]' < "$RUNNER_TEMP/notes.txt")" ]; then
-              notes=(--notes-file "$RUNNER_TEMP/notes.txt")
-            else
-              notes=(--generate-notes)
-            fi
-            gh release create "$tag" dist/*.apk --title "Komet ${{ steps.version.outputs.name }}" "${notes[@]}" "${target[@]}"
-          fi
+        run: bash tool/publish_github_release.sh "${{ steps.version.outputs.name }}" "${{ steps.version.outputs.code }}"
 
       # The in-app updater reads <KOMET_UPDATE_URL>/latest.json. The APKs go up first, then the
       # manifest (no-cache), so it never names a file that is not there yet. Skipped while the
       # bucket is not configured.
       - name: Publish to S3
+        if: "!contains(steps.version.outputs.name, '-')"
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.KOMET_S3_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.KOMET_S3_SECRET_ACCESS_KEY }}
@@ -197,6 +188,7 @@ jobs:
           version="${{ steps.version.outputs.name }}"
           python3 tool/update_manifest.py --dir dist --version "$version" \
             --build "${{ steps.version.outputs.code }}" --base-url "$UPDATE_URL" \
+            --published "$(jq -r '.published' dist/update.json)" \
             --notes-file "$RUNNER_TEMP/notes.txt" --out "$RUNNER_TEMP/latest.json"
           extra=()
           [ -n "$S3_ENDPOINT" ] && extra+=(--endpoint-url "$S3_ENDPOINT")

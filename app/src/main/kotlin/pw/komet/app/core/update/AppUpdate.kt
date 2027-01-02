@@ -1,5 +1,6 @@
 package pw.komet.app.core.update
 
+import java.util.TimeZone
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -9,15 +10,19 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
+enum class UpdateChannel { Stable, Beta }
+
+internal fun releaseAgeDays(published: Long?, now: Long, zone: TimeZone): Int? {
+    if (published == null || published <= 0L || published > now) return null
+    fun localDay(millis: Long) = (millis + zone.getOffset(millis)) / 86_400_000L
+    return (localDay(now) - localDay(published)).toInt()
+}
+
 /** One release file: its name, where it lies, how long it is and its SHA-256, as `latest.json` lists it. */
 data class UpdateAsset(val name: String, val url: String, val size: Long, val sha256: String) {
-    /**
-     * Fit to install: its length and SHA-256 named, and fetched over https from the host updates
-     * come from. An empty hash or a size of 0 used to skip the check, and the address could be
-     * anywhere — the manifest's own publisher writes all three, so nothing it makes is refused.
-     */
-    fun trustworthy(updateUrl: String): Boolean {
+    fun trustworthy(updateUrl: String, channel: UpdateChannel = UpdateChannel.Stable): Boolean {
         if (size <= 0 || !SHA256.matches(sha256)) return false
+        if (channel == UpdateChannel.Beta) return GitHubUpdates.isReleaseAsset(url)
         val address = runCatching { java.net.URI(url) }.getOrNull() ?: return false
         val home = runCatching { java.net.URI(updateUrl) }.getOrNull() ?: return false
         return address.scheme == "https" && address.host != null && address.host.equals(home.host, ignoreCase = true)
@@ -35,6 +40,8 @@ data class AppUpdate(
     val tag: String,
     val notes: String,
     val assets: List<UpdateAsset>,
+    val channel: UpdateChannel = UpdateChannel.Stable,
+    val published: Long? = null,
 ) {
     /** The APK built for the first ABI the device runs, else the universal one (the original's `resolveApk`). */
     fun apkFor(abis: List<String>): UpdateAsset? =
@@ -61,7 +68,8 @@ data class AppUpdate(
                     sha256 = asset.string("sha256")?.trim()?.lowercase().orEmpty(),
                 )
             }
-            return AppUpdate(version, build, tag, root.string("notes")?.trim().orEmpty(), assets)
+            val published = root.string("published")?.toLongOrNull()?.takeIf { it > 0 }
+            return AppUpdate(version, build, tag, root.string("notes")?.trim().orEmpty(), assets, published = published)
         }
 
         /** Newer by version, or by build when the versions are equal — the original's `_isNewer`. */

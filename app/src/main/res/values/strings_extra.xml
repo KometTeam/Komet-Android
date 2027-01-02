@@ -154,6 +154,17 @@
     <string name="settings_fps_overlay_subtitle">Shows the current frame rate over the interface</string>
     <string name="settings_source">Source</string>
     <string name="settings_checking_updates">Checking for updates</string>
+    <string name="update_channel">Update channel</string>
+    <string name="update_stable">Stable</string>
+    <string name="update_stable_unavailable">Stable updates are unavailable in this build. Selecting Stable turns off update checks.</string>
+    <string name="update_beta">Beta</string>
+    <string name="update_beta_hint">Checks GitHub for stable and test releases. Test releases may have bugs.</string>
+    <string name="update_channel_today">Updated today</string>
+    <string name="update_channel_yesterday">Updated yesterday</string>
+    <plurals name="update_channel_days">
+        <item quantity="one">Updated %1$d day ago</item>
+        <item quantity="other">Updated %1$d days ago</item>
+    </plurals>
     <string name="settings_sign_out">Sign out</string>
     <string name="settings_sign_out_confirm_title">Sign out?</string>
     <string name="settings_sign_out_confirm_message">The account data will be removed from this device.</string>

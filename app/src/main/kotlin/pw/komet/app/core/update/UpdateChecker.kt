@@ -5,53 +5,65 @@ import android.os.Build
 import androidx.core.content.edit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pw.komet.app.BuildConfig
-import java.net.HttpURLConnection
-import java.net.URL
 
 enum class UpdateCheckStatus { Available, UpToDate, Failed }
 
 class UpdateCheckResult(val status: UpdateCheckStatus, val update: AppUpdate? = null)
 
-/**
- * The original's `UpdateChecker`: `latest.json` under the address the build was given
- * ([BuildConfig.UPDATE_URL], none turning updates off), fetched with a minute's cache-buster and
- * `no-cache`, and offered only when newer than this build. By itself it looks at most every six
- * hours and stays quiet about a version the user skipped; the settings row asks at once.
- */
 object UpdateChecker {
     private const val PREFS = "komet_update"
+    private const val BETA = "update_beta"
     private const val LAST_CHECK = "update_last_check_ms"
     private const val SKIPPED_TAG = "update_skipped_tag"
     private const val INTERVAL_MILLIS = 6L * 60 * 60 * 1000
     private const val TIMEOUT_MILLIS = 15_000
 
-    val configured: Boolean get() = BuildConfig.UPDATE_URL.isNotEmpty()
+    val stableAvailable: Boolean get() = BuildConfig.UPDATE_URL.isNotEmpty()
+
+    fun channel(context: Context): UpdateChannel {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return if (prefs.getBoolean(BETA, false)) UpdateChannel.Beta else UpdateChannel.Stable
+    }
+
+    fun select(context: Context, channel: UpdateChannel) {
+        if (channel(context) == channel) return
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putBoolean(BETA, channel == UpdateChannel.Beta)
+            remove(LAST_CHECK)
+        }
+    }
 
     /** The automatic check: the interval and a skipped version both apply. */
     suspend fun check(context: Context): AppUpdate? {
-        if (!configured) return null
+        val channel = channel(context)
+        if (channel == UpdateChannel.Stable && !stableAvailable) return null
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         val last = prefs.getLong(LAST_CHECK, 0L)
         if (last != 0L && now - last in 0 until INTERVAL_MILLIS) return null
         val update = try {
-            fetchNewer(context)
+            fetchNewer(context, channel)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             return null
         }
+        if (channel(context) != channel) return null
         prefs.edit { putLong(LAST_CHECK, now) }
         return update?.takeIf { prefs.getString(SKIPPED_TAG, null) != it.tag }
     }
 
     /** The settings row: no interval, no skipping. */
     suspend fun checkNow(context: Context): UpdateCheckResult {
-        if (!configured) return UpdateCheckResult(UpdateCheckStatus.Failed)
+        val channel = channel(context)
+        if (channel == UpdateChannel.Stable && !stableAvailable) return UpdateCheckResult(UpdateCheckStatus.Failed)
         return try {
-            val update = fetchNewer(context)
+            val update = fetchNewer(context, channel)
+            if (channel(context) != channel) return UpdateCheckResult(UpdateCheckStatus.Failed)
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putLong(LAST_CHECK, System.currentTimeMillis()) }
             if (update == null) UpdateCheckResult(UpdateCheckStatus.UpToDate) else UpdateCheckResult(UpdateCheckStatus.Available, update)
         } catch (e: CancellationException) {
@@ -65,36 +77,57 @@ object UpdateChecker {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString(SKIPPED_TAG, tag) }
     }
 
-    private suspend fun fetchNewer(context: Context): AppUpdate? {
-        val update = AppUpdate.parse(fetchManifest())
-            ?.let { it.copy(assets = it.assets.filter { asset -> asset.trustworthy(BuildConfig.UPDATE_URL) }) }
-            ?: throw IllegalStateException("malformed manifest")
+    internal suspend fun publicationDates(onPublished: (UpdateChannel, Long) -> Unit) = coroutineScope {
+        if (stableAvailable) launch {
+            optionalRead { stableManifest()?.published }?.let { onPublished(UpdateChannel.Stable, it) }
+        }
+        val github = optionalRead { githubReleases() }
+        github?.published?.let { onPublished(UpdateChannel.Beta, it) }
+        if (!stableAvailable) github?.stablePublished?.let { onPublished(UpdateChannel.Stable, it) }
+    }
+
+    private suspend fun <T> optionalRead(read: suspend () -> T?): T? = try {
+        read()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
+    private suspend fun githubReleases(): GitHubUpdates.Latest? = withContext(Dispatchers.IO) {
+        GitHubUpdates.parse(fetchJson(UpdateChannel.Beta, GitHubUpdates.RELEASES, "application/vnd.github+json"))
+    }
+
+    private suspend fun stableManifest(): AppUpdate? = withContext(Dispatchers.IO) {
+        if (!stableAvailable) return@withContext null
+        val minute = System.currentTimeMillis() / 60_000
+        AppUpdate.parse(fetchJson(UpdateChannel.Stable, "${BuildConfig.UPDATE_URL}/latest.json?t=$minute"))
+    }
+
+    private suspend fun fetchNewer(context: Context, channel: UpdateChannel): AppUpdate? = withContext(Dispatchers.IO) {
+        val update = when (channel) {
+            UpdateChannel.Stable -> stableManifest()
+            UpdateChannel.Beta -> {
+                val url = githubReleases()?.manifest ?: error("No published update manifest")
+                AppUpdate.parse(fetchJson(channel, url))
+            }
+        } ?: error("Malformed manifest")
+        val assets = update.assets.filter { it.trustworthy(BuildConfig.UPDATE_URL, channel) }
+        check(assets.isNotEmpty()) { "No trustworthy assets" }
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
         @Suppress("DEPRECATION")
         val build = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode.toInt() else info.versionCode
-        return update.takeIf { AppUpdate.isNewer(info.versionName.orEmpty(), build, it) }
+        update.copy(assets = assets, channel = channel).takeIf { AppUpdate.isNewer(info.versionName.orEmpty(), build, it) }
     }
 
-    private suspend fun fetchManifest(): String = withContext(Dispatchers.IO) {
-        val minute = System.currentTimeMillis() / 60_000
-        val connection = URL("${BuildConfig.UPDATE_URL}/latest.json?t=$minute").openConnection() as HttpURLConnection
-        try {
-            connection.connectTimeout = TIMEOUT_MILLIS
-            connection.readTimeout = TIMEOUT_MILLIS
-            connection.setRequestProperty("User-Agent", "KometUpdateChecker")
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("Cache-Control", "no-cache")
-            connection.useCaches = false
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) throw IllegalStateException("HTTP ${connection.responseCode}")
+    private fun fetchJson(channel: UpdateChannel, url: String, accept: String = "application/json"): String =
+        withUpdateResponse(channel, url, TIMEOUT_MILLIS, "KometUpdateChecker", accept) { connection ->
             connection.inputStream.use { input ->
                 val bytes = input.readNBytesCompat(MAX_MANIFEST_BYTES + 1)
                 if (bytes.size > MAX_MANIFEST_BYTES) throw IllegalStateException("manifest too large")
                 bytes.toString(Charsets.UTF_8)
             }
-        } finally {
-            connection.disconnect()
         }
-    }
 }
 
 private const val MAX_MANIFEST_BYTES = 256 * 1024

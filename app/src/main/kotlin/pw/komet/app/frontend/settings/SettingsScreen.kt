@@ -57,7 +57,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -73,11 +72,8 @@ import pw.komet.app.data.webapp.EntryApp
 import pw.komet.app.frontend.webapp.openEntryApp
 import pw.komet.app.frontend.webapp.rememberDigitalIdOpener
 import pw.komet.app.frontend.webapp.WebAppEntryPoint
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
+import pw.komet.app.frontend.update.UpdateCheckSheet
 import pw.komet.app.frontend.update.UpdateSheet
-import pw.komet.app.core.update.UpdateCheckStatus
-import pw.komet.app.core.update.UpdateChecker
 import pw.komet.app.core.update.AppUpdate
 import androidx.compose.foundation.layout.PaddingValues
 import pw.komet.app.frontend.chats.chat.note.openNote
@@ -264,10 +260,8 @@ fun SettingsScreen(
             Spacer(Modifier.height(12.dp))
             val kometSettings = stringResource(R.string.settings_komet)
             SettingsCard {
-                if (UpdateChecker.configured) {
-                    UpdateCheckTile()
-                    SettingsDivider()
-                }
+                UpdateCheckTile()
+                SettingsDivider()
                 SettingsNavTile(
                     label = "Komet",
                     leading = {
@@ -538,32 +532,20 @@ private fun NotPortedTile(
     SettingsNavTile(icon = icon, label = text, isLast = isLast, onTap = { notPorted(text) })
 }
 
-/** The original's "Check for updates" row: shown only when the build knows where updates lie. */
 @Composable
 private fun UpdateCheckTile() {
-    val context = LocalContext.current
-    val showNotification = LocalShowNotification.current
-    val scope = rememberCoroutineScope()
-    val upToDate = stringResource(R.string.update_up_to_date)
-    val failed = stringResource(R.string.update_check_failed)
-    var checking by remember { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf(false) }
     var found by remember { mutableStateOf<AppUpdate?>(null) }
     SettingsNavTile(
         icon = Symbols.system_update,
-        label = stringResource(if (checking) R.string.update_checking else R.string.update_check),
-        onTap = {
-            if (checking) return@SettingsNavTile
-            checking = true
-            scope.launch {
-                val result = UpdateChecker.checkNow(context)
-                checking = false
-                when (result.status) {
-                    UpdateCheckStatus.Available -> found = result.update
-                    UpdateCheckStatus.UpToDate -> showNotification(upToDate)
-                    UpdateCheckStatus.Failed -> showNotification(failed)
-                }
-            }
-        },
+        label = stringResource(R.string.update_check),
+        onTap = { choosing = true },
     )
+    if (choosing) {
+        UpdateCheckSheet { update ->
+            choosing = false
+            found = update
+        }
+    }
     found?.let { UpdateSheet(it) { found = null } }
 }
