@@ -136,7 +136,7 @@ private fun UpdateChannelPicker(
             UpdateChannelRow(
                 title = stringResource(R.string.update_beta),
                 age = betaAge,
-                hint = stringResource(R.string.update_beta_hint),
+                hint = null,
                 selected = channel == UpdateChannel.Beta,
                 enabled = !checking,
                 onSelect = { onSelect(UpdateChannel.Beta) },

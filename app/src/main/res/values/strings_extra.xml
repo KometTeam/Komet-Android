@@ -158,7 +158,6 @@
     <string name="update_stable">Stable</string>
     <string name="update_stable_unavailable">Stable updates are unavailable in this build. Selecting Stable turns off update checks.</string>
     <string name="update_beta">Beta</string>
-    <string name="update_beta_hint">Checks GitHub for stable and test releases. Test releases may have bugs.</string>
     <string name="update_channel_today">Updated today</string>
     <string name="update_channel_yesterday">Updated yesterday</string>
     <plurals name="update_channel_days">

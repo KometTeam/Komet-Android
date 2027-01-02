@@ -156,7 +156,6 @@
     <string name="update_stable">Стабильный</string>
     <string name="update_stable_unavailable">Стабильный канал недоступен в этой сборке. Его выбор отключит проверку обновлений.</string>
     <string name="update_beta">Бета</string>
-    <string name="update_beta_hint">В бета-канале приложение проверяет на GitHub стабильные и тестовые версии. В тестовых версиях возможны ошибки.</string>
     <string name="update_channel_today">Обновление сегодня</string>
     <string name="update_channel_yesterday">Обновление вчера</string>
     <plurals name="update_channel_days">
